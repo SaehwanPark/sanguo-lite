@@ -9,12 +9,12 @@
 
 **삼국지 라이트(`sanguo-lite`)**는 고전 《삼국지 2》의 빠른 템포와 직관적인 전략의 재미를 계승하면서, 현대 웹 환경에 맞게 UX 마찰을 줄이고 데이터 확장성을 높이는 오픈소스 전략 게임입니다.
 
-* **간결하고 투명한 게임플레이:** 도시별 행동, 내정 위임, 장수별 고유 특기 1종, 확률·피해량 프리뷰를 단계적으로 구현합니다.
-* **텍스트 & 벡터 중심 미니멀 비주얼:** SVG 기반 **중국 전도(전략 맵)** 및 **전술 헥스(Hex) 맵**을 구현할 예정입니다.
+* **간결하고 투명한 게임플레이:** 도시별 행동, 내정 위임, 장수별 고유 특기 1종, 확률·피해량 프리뷰를 제공합니다.
+* **텍스트 & 벡터 중심 미니멀 비주얼:** SVG 기반 **전략 지도** 및 **전술 헥스(Hex) 맵**에서 도시와 부대를 선택합니다.
 * **탈착식 데이터 주도(Data-Driven) 구조:** 시나리오, 장수, 도시, 이벤트를 엔진 코드와 분리된 외부 JSON으로 관리합니다.
-* **결정론적 함수형 코어 & AI 우선 검증:** 순수 상태 전이와 시드 기반 RNG를 사용하고, MCP 시뮬레이션과 브라우저 검증을 프로젝트 완료 단계에 추가합니다.
+* **결정론적 함수형 코어 & AI 우선 검증:** 순수 상태 전이와 시드 기반 RNG, MCP 시뮬레이션, 리플레이 감사와 브라우저 검증을 사용합니다.
 
-M1 도메인 코어와 M2 MCP 리플레이 하네스를 완료했고, M3 내정·위임·인사·외교·헥스 전투·AI·보급 결산·조건 이벤트 및 대표 명령 열의 리플레이 감사를 통과했습니다. PR 병합 후 M4 브라우저 화면과 M5 다중 시드 검증·Tauri 패키징을 진행합니다. 현재 완료된 범위와 검증 결과는 [체크리스트](CHECKLIST.md)에서 확인할 수 있습니다.
+M1 도메인 코어, M2 MCP 리플레이 하네스와 M3 게임 핵심 루프를 구현했습니다. M4에서는 브라우저에서 새 게임, 내정·출정·전술 전투, 외교, 이벤트와 리플레이 검토를 연결합니다. 현재 검증 결과는 [체크리스트](CHECKLIST.md)와 연결된 PR에서 확인할 수 있으며, 다음 단계는 다중 시드 밸런스 감사와 Tauri 패키징입니다.
 
 ---
 
@@ -26,14 +26,14 @@ sanguo-lite/
 │   ├── core/       # 순수 TypeScript 도메인 모델, 상태 전이, 시드 RNG, 데이터 검증
 │   ├── data/       # 시나리오·장수·도시·특기·이벤트 JSON
 │   ├── mcp/        # MCP stdio 시뮬레이션·리플레이·감사 하네스
-│   └── web/        # M4에서 추가할 브라우저 UI
+│   └── web/        # Preact 브라우저 UI와 리플레이 세션
 └── docs/           # 프로젝트 프로포절 및 시스템/시각 명세서
 ```
 
 * **Language:** TypeScript (`strict: true`)
 * **Core Engine:** Pure Functional State Machine + Seeded Deterministic RNG
-* **Frontend:** M4 planned — lightweight reactive UI + vector SVG maps
-* **Testing & Audit:** Domain contract tests, automatic faction turns, MCP replay audit, and JSON checks are available; visual verification is planned
+* **Frontend:** Preact + Vite, SVG strategy and tactical maps, browser replay viewer
+* **Testing & Audit:** Domain and browser-session tests, MCP replay audit, scenario checks, and viewport interaction checks
 
 ---
 
@@ -56,6 +56,12 @@ npm run validate:data
 
 # MCP 시뮬레이션 서버 실행 (클라이언트가 stdio로 연결)
 npm run mcp
+```
+
+브라우저에서 플레이하려면 개발 서버를 실행하고 `http://127.0.0.1:4175/`를 엽니다. 배포용 정적 파일은 `npm run build:web`로 `dist/web/`에 생성합니다.
+
+```bash
+npm run dev
 ```
 
 MCP 호스트에는 명령 `npm`, 인자 `run mcp`, 작업 디렉터리 저장소 루트를 지정합니다. 프로토콜 응답은 stdout을 사용하므로 서버 로그는 stderr에 기록됩니다.

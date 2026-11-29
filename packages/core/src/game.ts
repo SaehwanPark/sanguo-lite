@@ -23,6 +23,7 @@ const DEVELOPMENT_COST = 100;
 const DEVELOPMENT_GAIN = 5;
 const MAX_DEVELOPMENT = 100;
 const MAX_CITY_TROOPS = 30_000;
+const MAX_TRANSPORT_TROOPS = 20_000;
 const TROOP_RECRUITMENT_COUNTS = [1_000, 2_000, 3_000, 4_000, 5_000] as const;
 const GOLD_PER_TROOP = 1;
 const FOOD_PER_TROOP = 2;
@@ -41,6 +42,90 @@ export function listLegalCommands(state: GameState, factionId: FactionId): reado
     return listBattleCommands(state, factionId);
   }
   return listCommandsForFaction(state, factionId, false);
+}
+
+export function estimateGeneralSearchSuccessChance(state: GameState, cityId: CityId): number | null {
+  const city = state.cities[cityId];
+  if (city === undefined) return null;
+  const searcher = bestGeneralInCity(state, cityId, city.factionId, "intellect");
+  return searcher === undefined ? null : clamp(45 + Math.floor(searcher.stats.intellect / 2), 40, 95);
+}
+
+export function estimateGeneralRecruitmentSuccessChance(state: GameState, cityId: CityId, generalId: GeneralId): number | null {
+  const city = state.cities[cityId];
+  const general = state.generals[generalId];
+  if (city === undefined || general === undefined || general.cityId !== cityId || general.factionId !== null || !general.isKnown) {
+    return null;
+  }
+  const recruiter = bestGeneralInCity(state, cityId, city.factionId, "charisma");
+  if (recruiter === undefined) return null;
+  const recruitmentBonus = traitBonus(state, recruiter, "recruitment");
+  return clamp(40 + Math.floor(recruiter.stats.charisma / 2) + recruitmentBonus - Math.floor(general.loyalty / 3), 10, 90);
+}
+
+export function estimateDiplomacySuccessChance(
+  state: GameState,
+  targetFactionId: FactionId,
+  objective: "alliance" | "truce",
+): number | null {
+  const faction = state.factions[state.activeFactionId];
+  const targetFaction = state.factions[targetFactionId];
+  if (faction === undefined || targetFaction === undefined || targetFactionId === faction.id) return null;
+  const speaker = bestGeneralInFaction(state, faction.id, "charisma");
+  const targetRuler = state.generals[targetFaction.rulerGeneralId];
+  if (speaker === undefined || targetRuler === undefined) return null;
+  const relation = relationBetween(state.diplomacy, faction.id, targetFactionId);
+  const diplomaticModifier = objective === "truce" ? 15 : relation === "hostile" ? -15 : 0;
+  return clamp(50 + Math.floor((speaker.stats.charisma - targetRuler.stats.charisma) / 2) + diplomaticModifier, 10, 90);
+}
+
+export function estimateBattleAttackCasualties(
+  state: GameState,
+  attackerGeneralId: GeneralId,
+  targetGeneralId: GeneralId,
+): { readonly minimum: number; readonly maximum: number } | null {
+  const battle = state.battle;
+  const attacker = battle?.units[attackerGeneralId];
+  const target = battle?.units[targetGeneralId];
+  const general = state.generals[attackerGeneralId];
+  if (battle === null || battle === undefined || attacker === undefined || target === undefined || general === undefined) return null;
+  const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
+  return {
+    minimum: calculateBattleAttackCasualties(attacker.troops, general.stats.might, target.troops, terrain, 80),
+    maximum: calculateBattleAttackCasualties(attacker.troops, general.stats.might, target.troops, terrain, 120),
+  };
+}
+
+export function estimateBattleTacticSuccessChance(
+  state: GameState,
+  generalId: GeneralId,
+  targetGeneralId: GeneralId,
+  tactic: "fire" | "confuse",
+): number | null {
+  const battle = state.battle;
+  const general = state.generals[generalId];
+  const targetGeneral = state.generals[targetGeneralId];
+  if (battle === null || battle === undefined || general === undefined || targetGeneral === undefined
+    || battle.units[generalId] === undefined || battle.units[targetGeneralId] === undefined) return null;
+  return battleTacticSuccessChance(state, general, targetGeneral, tactic);
+}
+
+export function estimateBattleFireCasualties(
+  state: GameState,
+  generalId: GeneralId,
+  targetGeneralId: GeneralId,
+): { readonly minimum: number; readonly maximum: number } | null {
+  const battle = state.battle;
+  const attacker = battle?.units[generalId];
+  const target = battle?.units[targetGeneralId];
+  const general = state.generals[generalId];
+  if (battle === null || battle === undefined || attacker === undefined || target === undefined || general === undefined) return null;
+  const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
+  const bonus = traitBonus(state, general, "tactics");
+  return {
+    minimum: calculateBattleFireCasualties(attacker.troops, general.stats.intellect, bonus, target.troops, terrain, 80),
+    maximum: calculateBattleFireCasualties(attacker.troops, general.stats.intellect, bonus, target.troops, terrain, 120),
+  };
 }
 
 export function listDelegatedActions(state: GameState): readonly GameCommand[] {
@@ -196,6 +281,14 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
           commands.push({ type: "recruitTroops", cityId: city.id, count });
         }
       }
+      const transportCapacity = Math.min(MAX_TRANSPORT_TROOPS, city.troops);
+      for (const target of city.adjacentCityIds.map((targetCityId) => state.cities[targetCityId])) {
+        if (target === undefined || target.factionId !== faction.id || target.troops >= MAX_CITY_TROOPS) continue;
+        const maximum = Math.min(transportCapacity, MAX_CITY_TROOPS - target.troops);
+        for (let count = 1_000; count <= maximum; count += 1_000) {
+          commands.push({ type: "transportTroops", sourceCityId: city.id, targetCityId: target.id, count });
+        }
+      }
       const hiddenGenerals = Object.values(state.generals).some(
         (general) => general.cityId === city.id && general.factionId === null && !general.isKnown,
       );
@@ -268,6 +361,8 @@ export function stepGame(state: GameState, command: GameCommand, rng: RngState):
       return improveCityStat(state, command.cityId, "irrigation", rng);
     case "recruitTroops":
       return recruitTroops(state, command.cityId, command.count, rng);
+    case "transportTroops":
+      return transportTroops(state, command.sourceCityId, command.targetCityId, command.count, rng);
     case "setCityDelegation":
       return setCityDelegation(state, command.cityId, command.policy, rng);
     case "searchGeneral":
@@ -738,6 +833,46 @@ function recruitTroops(state: GameState, cityId: CityId, count: number, rng: Rng
   };
 }
 
+function transportTroops(
+  state: GameState,
+  sourceCityId: CityId,
+  targetCityId: CityId,
+  count: number,
+  rng: RngState,
+): StepGameResult {
+  const context = getAvailableOwnedCity(state, sourceCityId);
+  if (!context.ok) return context.result;
+  const { city: sourceCity, faction } = context;
+  const targetCity = state.cities[targetCityId];
+  if (targetCity === undefined) return reject({ code: "city-not-found", cityId: targetCityId });
+  if (sourceCityId === targetCityId || !sourceCity.adjacentCityIds.includes(targetCityId)) {
+    return reject({ code: "city-not-adjacent", sourceCityId, targetCityId });
+  }
+  if (targetCity.factionId !== faction.id) {
+    return reject({ code: "city-not-owned", cityId: targetCityId, factionId: faction.id });
+  }
+  if (!Number.isInteger(count) || count < 1_000 || count > MAX_TRANSPORT_TROOPS || count % 1_000 !== 0 || count > sourceCity.troops) {
+    return reject({ code: "invalid-troop-count", count });
+  }
+  if (targetCity.troops + count > MAX_CITY_TROOPS) {
+    return reject({ code: "city-troop-capacity-exceeded", cityId: targetCityId, maximum: MAX_CITY_TROOPS });
+  }
+
+  return {
+    ok: true,
+    nextState: {
+      ...state,
+      cities: {
+        ...state.cities,
+        [sourceCity.id]: { ...sourceCity, troops: sourceCity.troops - count, actedThisTurn: true },
+        [targetCity.id]: { ...targetCity, troops: targetCity.troops + count },
+      },
+    },
+    nextRng: rng,
+    events: [{ type: "troopsTransported", sourceCityId, targetCityId, factionId: faction.id, count }],
+  };
+}
+
 function setCityDelegation(
   state: GameState,
   cityId: CityId,
@@ -797,7 +932,7 @@ function searchGeneral(state: GameState, cityId: CityId, rng: RngState): StepGam
   if (searcher === undefined) {
     return reject({ code: "no-general-recruiter", cityId });
   }
-  const successChance = clamp(45 + Math.floor(searcher.stats.intellect / 2), 40, 95);
+  const successChance = estimateGeneralSearchSuccessChance(state, cityId)!;
   const random = nextInt(rng, 1, 100);
   const newFaction = { ...faction, gold: faction.gold - GENERAL_SEARCH_COST };
   const nextCities = { ...state.cities, [cityId]: { ...city, actedThisTurn: true } };
@@ -853,14 +988,7 @@ function recruitGeneral(state: GameState, cityId: CityId, generalId: GameState["
     return reject({ code: "insufficient-gold", required: GENERAL_RECRUITMENT_COST, available: faction.gold });
   }
 
-  const traitBonus = recruiter.traitId === null
-    ? 0
-    : state.traits.find((trait) => trait.id === recruiter.traitId && trait.effect === "recruitment")?.bonus ?? 0;
-  const successChance = clamp(
-    40 + Math.floor(recruiter.stats.charisma / 2) + traitBonus - Math.floor(general.loyalty / 3),
-    10,
-    90,
-  );
+  const successChance = estimateGeneralRecruitmentSuccessChance(state, cityId, generalId)!;
   const random = nextInt(rng, 1, 100);
   const newFaction = { ...faction, gold: faction.gold - GENERAL_RECRUITMENT_COST };
   const nextCities = { ...state.cities, [cityId]: { ...city, actedThisTurn: true } };
@@ -937,12 +1065,7 @@ function negotiate(
   if (speaker === undefined || targetRuler === undefined) {
     return reject({ code: "faction-not-found", factionId: targetFactionId });
   }
-  const diplomaticModifier = objective === "truce" ? 15 : relation === "hostile" ? -15 : 0;
-  const successChance = clamp(
-    50 + Math.floor((speaker.stats.charisma - targetRuler.stats.charisma) / 2) + diplomaticModifier,
-    10,
-    90,
-  );
+  const successChance = estimateDiplomacySuccessChance(state, targetFactionId, objective)!;
   const random = nextInt(rng, 1, 100);
   const updatedFaction = {
     ...faction,
@@ -1170,8 +1293,7 @@ function attackBattleUnit(
   const attackerGeneral = state.generals[attackerGeneralId]!;
   const roll = nextInt(rng, 80, 120);
   const targetTerrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
-  const baseCasualties = Math.floor(attacker.troops * (50 + attackerGeneral.stats.might) / 1_000);
-  const casualties = Math.min(target.troops, Math.max(100, Math.floor(baseCasualties * roll.value / 100 * terrainDefense(targetTerrain))));
+  const casualties = calculateBattleAttackCasualties(attacker.troops, attackerGeneral.stats.might, target.troops, targetTerrain, roll.value);
   const moraleLoss = Math.max(1, Math.ceil(casualties / 250));
   const updatedBattle: BattleState = {
     ...battle,
@@ -1211,6 +1333,42 @@ function terrainDefense(terrain: BattleTerrain): number {
     case "fort": return 0.7;
     case "plain": return 1;
   }
+}
+
+function calculateBattleAttackCasualties(
+  attackerTroops: number,
+  attackerMight: number,
+  targetTroops: number,
+  targetTerrain: BattleTerrain,
+  powerRoll: number,
+): number {
+  const baseCasualties = Math.floor(attackerTroops * (50 + attackerMight) / 1_000);
+  return Math.min(targetTroops, Math.max(100, Math.floor(baseCasualties * powerRoll / 100 * terrainDefense(targetTerrain))));
+}
+
+function calculateBattleFireCasualties(
+  attackerTroops: number,
+  attackerIntellect: number,
+  tacticsBonus: number,
+  targetTroops: number,
+  targetTerrain: BattleTerrain,
+  powerRoll: number,
+): number {
+  const terrainBonus = targetTerrain === "forest" ? 1.25 : targetTerrain === "river" ? 0.9 : 1;
+  const baseCasualties = Math.floor(attackerTroops * (25 + Math.floor(attackerIntellect / 2) + tacticsBonus * 2) / 1_000);
+  return Math.min(targetTroops, Math.max(100, Math.floor(baseCasualties * powerRoll / 100 * terrainBonus)));
+}
+
+function battleTacticSuccessChance(
+  state: GameState,
+  general: GameState["generals"][string],
+  targetGeneral: GameState["generals"][string],
+  tactic: "fire" | "confuse",
+): number {
+  const tacticsBonus = traitBonus(state, general, "tactics");
+  return tactic === "fire"
+    ? clamp(40 + Math.floor(general.stats.intellect / 2) + tacticsBonus - Math.floor(targetGeneral.stats.might / 6), 10, 90)
+    : clamp(35 + Math.floor(general.stats.intellect / 2) + tacticsBonus - Math.floor(targetGeneral.stats.intellect / 3), 10, 90);
 }
 
 function getActiveBattleUnit(
@@ -1278,9 +1436,7 @@ function useBattleTactic(
 
   const targetGeneral = state.generals[targetGeneralId]!;
   const tacticsBonus = traitBonus(state, general, "tactics");
-  const successChance = tactic === "fire"
-    ? clamp(40 + Math.floor(general.stats.intellect / 2) + tacticsBonus - Math.floor(targetGeneral.stats.might / 6), 10, 90)
-    : clamp(35 + Math.floor(general.stats.intellect / 2) + tacticsBonus - Math.floor(targetGeneral.stats.intellect / 3), 10, 90);
+  const successChance = battleTacticSuccessChance(state, general, targetGeneral, tactic);
   const chanceRoll = nextInt(rng, 1, 100);
   const success = chanceRoll.value <= successChance;
   let nextRng = chanceRoll.nextState;
@@ -1293,9 +1449,7 @@ function useBattleTactic(
     nextRng = powerRoll.nextState;
     powerRollValue = powerRoll.value;
     const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
-    const terrainBonus = terrain === "forest" ? 1.25 : terrain === "river" ? 0.9 : 1;
-    const baseCasualties = Math.floor(unit.troops * (25 + Math.floor(general.stats.intellect / 2) + tacticsBonus * 2) / 1_000);
-    casualties = Math.min(target.troops, Math.max(100, Math.floor(baseCasualties * powerRoll.value / 100 * terrainBonus)));
+    casualties = calculateBattleFireCasualties(unit.troops, general.stats.intellect, tacticsBonus, target.troops, terrain, powerRoll.value);
     moraleChange = -Math.max(1, Math.ceil(casualties / 200));
     nextTarget = {
       ...target,

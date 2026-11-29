@@ -1,22 +1,28 @@
 {
   "name": "sanguo-lite",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "build:web": "vite build --config packages/web/vite.config.ts",
+    "dev": "vite --config packages/web/vite.config.ts --host 127.0.0.1",
+    "preview:web": "vite preview --config packages/web/vite.config.ts --host 127.0.0.1",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test packages/core/test/*.test.mjs packages/data/test/*.test.mjs packages/mcp/test/*.test.mjs",
+    "test": "npm run build && node --test packages/core/test/*.test.mjs packages/data/test/*.test.mjs packages/mcp/test/*.test.mjs packages/web/test/*.test.mjs",
     "validate:data": "npm run build && node scripts/validate-data.mjs",
     "mcp": "npm run build && node dist/packages/mcp/src/server.js"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
+    "@preact/preset-vite": "^2.10.6",
     "@types/node": "^22.20.7",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vite": "^8.4.0"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
+    "preact": "^11.2.0",
     "zod": "^4.6.7"
   }
 }
