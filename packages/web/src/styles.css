@@ -320,6 +320,9 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 
 .dialog-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px; background: rgba(7, 11, 15, .74); backdrop-filter: blur(6px); }
 .event-dialog { width: min(480px, 92vw); padding: 27px 30px 21px; border: 1px solid rgba(209, 177, 113, .35); border-radius: 20px; background: radial-gradient(circle at 50% 0%, rgba(193, 154, 88, .13), transparent 36%), #18252d; box-shadow: 0 24px 70px rgba(0, 0, 0, .45); }
+.replace-dialog { width: min(520px, 92vw); }
+.replace-actions { display: flex; justify-content: center; gap: 10px; margin-top: 20px; }
+.replace-actions button { min-height: 38px; padding: 0 18px; }
 .dialog-ornament { margin-bottom: 20px; color: #a79360; text-align: center; font: 10px var(--mono); letter-spacing: .2em; }
 .event-dialog > .eyebrow { text-align: center; color: #c9ac6e; }
 .event-dialog h2 { margin: 4px 0 10px; color: #f1ead9; text-align: center; font-size: 23px; }

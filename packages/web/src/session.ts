@@ -16,6 +16,7 @@ import type {
 import type { ReplayDocument, ReplayEvent, ReplayOutcome } from "../../core/src/replay.js";
 
 const SAVED_REPLAY_KEY = "sanguo-lite:last-replay";
+const SAVED_GAME_KEY = "sanguo-lite:current-game";
 
 export interface BrowserGameSession {
   readonly scenario: ScenarioData;
@@ -47,10 +48,7 @@ export async function createBrowserSession(
   seed: number,
   playerFactionId: FactionId,
 ): Promise<BrowserGameSession> {
-  const digestBuffer = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scenarioSource));
-  const scenarioDigest = [...new Uint8Array(digestBuffer)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
+  const scenarioDigest = await digestScenario(scenarioSource);
   const state = createInitialState(scenario, playerFactionId);
   const rng = createRng(seed);
   const replay: ReplayDocument = {
@@ -64,6 +62,32 @@ export async function createBrowserSession(
     snapshots: [{ afterCommandCount: 0, state, rng }],
   };
   return { scenario, state, rng, replay };
+}
+
+export async function restoreBrowserSession(
+  scenario: ScenarioData,
+  scenarioSource: string,
+  replay: ReplayDocument,
+): Promise<BrowserGameSession | null> {
+  try {
+    if (!isReplayDocument(replay) || replay.commands.length === 0 || replay.scenarioId !== scenario.id) {
+      return null;
+    }
+    if (replay.scenarioDigest !== await digestScenario(scenarioSource)) {
+      return null;
+    }
+
+    let restored = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId);
+    for (const entry of replay.commands) {
+      if (entry.index !== restored.replay.commands.length) {
+        return null;
+      }
+      restored = appendCommand(restored, entry.command).session;
+    }
+    return JSON.stringify(restored.replay) === JSON.stringify(replay) ? restored : null;
+  } catch {
+    return null;
+  }
 }
 
 export function applyBrowserCommand(session: BrowserGameSession, command: GameCommand): BrowserApplyResult {
@@ -202,6 +226,48 @@ export function saveReplayDocument(replay: ReplayDocument): boolean {
   }
 }
 
+export function saveGameSession(replay: ReplayDocument): boolean {
+  if (replay.commands.length === 0) {
+    return false;
+  }
+  try {
+    localStorage.setItem(SAVED_GAME_KEY, JSON.stringify(replay));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readSavedGameSession(): ReplayDocument | null {
+  try {
+    const serialized = localStorage.getItem(SAVED_GAME_KEY);
+    if (serialized === null) {
+      return null;
+    }
+    const value: unknown = JSON.parse(serialized);
+    return isReplayDocument(value) && value.commands.length > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasSavedGameSession(): boolean {
+  try {
+    return localStorage.getItem(SAVED_GAME_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSavedGameSession(): boolean {
+  try {
+    localStorage.removeItem(SAVED_GAME_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function readSavedReplay(): ReplayDocument | null {
   try {
     const serialized = localStorage.getItem(SAVED_REPLAY_KEY);
@@ -232,4 +298,11 @@ function isReplayDocument(value: unknown): value is ReplayDocument {
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)
     && replay.snapshots.length === replay.commands.length + 1;
+}
+
+async function digestScenario(scenarioSource: string): Promise<string> {
+  const digestBuffer = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scenarioSource));
+  return [...new Uint8Array(digestBuffer)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 }

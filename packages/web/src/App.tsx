@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { CityId, FactionId, GameCommand, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import {
   estimateBattleAttackCasualties,
@@ -15,8 +15,13 @@ import scenarioJson from "../../data/scenarios/guandu-200.json" with { type: "js
 import scenarioSource from "../../data/scenarios/guandu-200.json?raw";
 import {
   applyBrowserCommand,
+  clearSavedGameSession,
   createBrowserSession,
+  hasSavedGameSession,
   readSavedReplay,
+  readSavedGameSession,
+  restoreBrowserSession,
+  saveGameSession,
   saveReplayDocument,
 } from "./session.js";
 import type { BrowserGameSession } from "./session.js";
@@ -133,8 +138,12 @@ export function App() {
   const [reviewReplay, setReviewReplay] = useState<ReplayDocument | null>(null);
   const [replayStep, setReplayStep] = useState(0);
   const [savedReplay, setSavedReplay] = useState<ReplayDocument | null>(null);
+  const [confirmNewGame, setConfirmNewGame] = useState(false);
   const [notice, setNotice] = useState("도시를 선택해 다음 명령을 준비하세요.");
   const [isLoading, setIsLoading] = useState(true);
+  const newGameButton = useRef<HTMLButtonElement>(null);
+  const cancelNewGameButton = useRef<HTMLButtonElement>(null);
+  const confirmNewGameButton = useRef<HTMLButtonElement>(null);
 
   const beginGame = async (factionId = selectedFactionId, nextSeed = seed) => {
     setIsLoading(true);
@@ -156,9 +165,38 @@ export function App() {
   };
 
   useEffect(() => {
-    const stored = readSavedReplay();
-    setSavedReplay(stored);
-    void beginGame(factionIds[0]!, 809);
+    setSavedReplay(readSavedReplay());
+    const startOrRestore = async () => {
+      const startDefault = async (message: string) => {
+        const didClear = clearSavedGameSession();
+        await beginGame(factionIds[0]!, 809);
+        setNotice(didClear ? message : `${message} 기존 저장을 지우지 못해 다음 진입 때 다시 확인합니다.`);
+      };
+      if (!hasSavedGameSession()) {
+        await beginGame(factionIds[0]!, 809);
+        return;
+      }
+      const saved = readSavedGameSession();
+      if (saved === null) {
+        await startDefault("저장된 진행을 읽지 못해 기본 시나리오로 새 판을 시작했습니다.");
+        return;
+      }
+      const restored = await restoreBrowserSession(scenario, scenarioSource, saved);
+      if (restored !== null) {
+        setSession(restored);
+        setSelectedFactionId(restored.replay.activeFactionId);
+        setSeed(restored.replay.seed);
+        setSelectedTargetFactionId(scenario.factions.find((faction) => faction.id !== restored.replay.activeFactionId)?.id ?? restored.replay.activeFactionId);
+        setSelectedCityId((Object.values(restored.state.cities).find((city) => city.factionId === restored.state.playerFactionId)?.id ?? "city_xuchang") as CityId);
+        setSelectedGeneralId(null);
+        setPageMode("game");
+        setNotice(`${restored.state.year}년 ${restored.state.month}월 진행을 복원했습니다. 명령 ${restored.replay.commands.length}개를 재현했습니다.`);
+        setIsLoading(false);
+        return;
+      }
+      await startDefault("저장된 진행이 현재 시나리오와 맞지 않아 기본 시나리오로 새 판을 시작했습니다.");
+    };
+    void startOrRestore();
   }, []);
 
   const liveState = session?.state ?? null;
@@ -183,12 +221,14 @@ export function App() {
     if (session === null || pageMode === "audit") return;
     const result = applyBrowserCommand(session, command);
     setSession(result.session);
+    const didAutosave = result.session.replay.commands.length === 0 || saveGameSession(result.session.replay);
     if (result.ok) {
-      setNotice(result.events.length > 0
+      const resultNotice = result.events.length > 0
         ? result.events.map((item) => labelForEvent(item.type)).join(" · ")
-        : `${labelForCommand(command)} 명령을 실행했습니다.`);
+        : `${labelForCommand(command)} 명령을 실행했습니다.`;
+      setNotice(didAutosave ? resultNotice : `${resultNotice} 진행 저장에 실패했습니다. 리플레이를 JSON으로 내보내세요.`);
     } else {
-      setNotice(result.error);
+      setNotice(didAutosave ? result.error : `${result.error} 진행 저장에 실패했습니다. 리플레이를 JSON으로 내보내세요.`);
     }
     if (command.type === "march") {
       setSelectedGeneralId(command.generalId);
@@ -224,6 +264,55 @@ export function App() {
     anchor.download = `sanguo-lite-${session.replay.seed}-${session.replay.commands.length}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
+  };
+
+  const startNewGame = () => {
+    if (session !== null && session.replay.commands.length > 0) {
+      setConfirmNewGame(true);
+      return;
+    }
+    void beginGame();
+  };
+
+  const cancelNewGame = () => {
+    if (session !== null) {
+      setSelectedFactionId(session.replay.activeFactionId);
+      setSeed(session.replay.seed);
+    }
+    setConfirmNewGame(false);
+    window.requestAnimationFrame(() => newGameButton.current?.focus());
+  };
+
+  useEffect(() => {
+    if (!confirmNewGame) return;
+    cancelNewGameButton.current?.focus();
+    const handleDialogKeys = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelNewGame();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      if (event.shiftKey && document.activeElement === cancelNewGameButton.current) {
+        event.preventDefault();
+        confirmNewGameButton.current?.focus();
+      } else if (!event.shiftKey && document.activeElement === confirmNewGameButton.current) {
+        event.preventDefault();
+        cancelNewGameButton.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handleDialogKeys);
+    return () => window.removeEventListener("keydown", handleDialogKeys);
+  }, [confirmNewGame]);
+
+  const replaceCurrentGame = () => {
+    if (!clearSavedGameSession()) {
+      setNotice("저장된 진행을 교체하지 못해 새 게임을 시작하지 않았습니다. 현재 판은 그대로 유지됩니다.");
+      return;
+    }
+    setConfirmNewGame(false);
+    window.requestAnimationFrame(() => newGameButton.current?.focus());
+    void beginGame();
   };
 
   const endTurnCommand: GameCommand = { type: "endTurn" };
@@ -264,7 +353,7 @@ export function App() {
             <span>시드</span>
             <input aria-label="게임 시드" type="number" value={seed} min={0} max={4_294_967_295} onInput={(event) => setSeed(Number(event.currentTarget.value))} />
           </label>
-          <button className="quiet-button" type="button" onClick={() => void beginGame()} data-testid="new-game">새 게임</button>
+          <button ref={newGameButton} className="quiet-button" type="button" onClick={startNewGame} disabled={isLoading} aria-haspopup="dialog" aria-controls="new-game-dialog" data-testid="new-game">새 게임</button>
           <button className="turn-button" type="button" disabled={!canEndTurn || isLoading} onClick={() => apply(endTurnCommand)} data-testid="end-turn" data-state={canEndTurn ? "ready" : "disabled"}>
             다음 달 <span aria-hidden="true">↗</span>
           </button>
@@ -363,6 +452,20 @@ export function App() {
 
       {state?.phase === "event" && event !== undefined && pageMode === "game" && (
         <EventDialog state={state} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} />
+      )}
+      {confirmNewGame && (
+        <div className="dialog-backdrop" data-testid="new-game-modal" onKeyDown={(event) => { if (event.key === "Escape") cancelNewGame(); }}>
+          <section id="new-game-dialog" className="event-dialog replace-dialog" role="dialog" aria-modal="true" aria-labelledby="new-game-title" aria-describedby="new-game-description">
+            <div className="dialog-ornament">存 · {session?.state.year}년 {session?.state.month}월</div>
+            <p className="eyebrow">현재 진행 저장됨</p>
+            <h2 id="new-game-title">새 게임을 시작할까요?</h2>
+            <p className="event-narrative" id="new-game-description">현재 판의 자동 저장을 새 시나리오로 교체합니다. 취소하면 지금 진행과 명령 기록이 그대로 남습니다.</p>
+            <div className="replace-actions">
+              <button ref={cancelNewGameButton} type="button" className="quiet-button" onClick={cancelNewGame} data-testid="cancel-new-game">취소</button>
+              <button ref={confirmNewGameButton} type="button" className="turn-button" onClick={replaceCurrentGame} data-testid="confirm-new-game">새 게임 시작</button>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );
