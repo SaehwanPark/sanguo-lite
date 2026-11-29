@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
+import { planAutomaticActions } from "../../../dist/packages/core/src/automation.js";
 import { listLegalCommands, stepGame } from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
@@ -129,7 +130,7 @@ test("transporting troops moves forces between adjacent owned cities and uses th
   assert.equal(transported.ok, true);
   assert.equal(transported.nextState.cities.city_xuchang.troops, 15_000);
   assert.equal(transported.nextState.cities.city_xuchang.actedThisTurn, true);
-  assert.equal(transported.nextState.cities.city_chenliu.troops, 20_000);
+  assert.equal(transported.nextState.cities.city_chenliu.troops, 25_000);
   assert.equal(transported.nextState.cities.city_chenliu.actedThisTurn, false);
   assert.equal(transported.nextState.factions.fac_cao.gold, initial.factions.fac_cao.gold);
   assert.equal(transported.nextState.factions.fac_cao.food, initial.factions.fac_cao.food);
@@ -228,9 +229,9 @@ test("monthly settlement updates resources and supply before triggering a one-ti
   assert.equal(settled.nextState.phase, "event");
   assert.equal(settled.nextState.pendingEventId, "evt_supply_report");
   assert.equal(settled.nextState.factions.fac_cao.gold, 5_190);
-  assert.equal(settled.nextState.factions.fac_cao.food, 19_200);
+  assert.equal(settled.nextState.factions.fac_cao.food, 18_300);
   assert.equal(settled.nextState.factions.fac_yuan.gold, 5_100);
-  assert.equal(settled.nextState.factions.fac_yuan.food, 18_380);
+  assert.equal(settled.nextState.factions.fac_yuan.food, 18_780);
   assert.equal(settled.events.filter((event) => event.type === "monthlySettlement").length, 2);
   assert.ok(settled.events.some((event) => event.type === "eventTriggered" && event.eventId === "evt_supply_report"));
   assert.deepEqual(listLegalCommands(settled.nextState, "fac_cao"), [
@@ -264,6 +265,23 @@ test("AI strategy commands are recorded as selected actions and preserve player 
   });
 });
 
+test("automatic faction policy attacks a neighboring garrison when it can match its force", () => {
+  const initial = createInitialState(scenario, "fac_yuan");
+  const plan = planAutomaticActions(initial, createRng(2026));
+  assert.equal(plan.ok, true);
+  assert.equal(plan.commands[0].type, "aiAction");
+  assert.equal(plan.commands[0].factionId, "fac_cao");
+  assert.deepEqual(plan.commands[0].command, {
+    type: "march",
+    sourceCityId: "city_chenliu",
+    targetCityId: "city_puyang",
+    generalId: plan.commands[0].command.generalId,
+    troops: 20_000,
+  });
+  assert.ok(Object.values(initial.generals).some((general) => general.id === plan.commands[0].command.generalId && general.cityId === "city_chenliu"));
+  assert.equal(plan.nextState.phase, "strategy");
+});
+
 test("disconnected cities lose supply, morale, and troops at monthly settlement", () => {
   const initial = createInitialState(scenario, "fac_cao");
   const isolated = {
@@ -293,7 +311,7 @@ test("march starts an adjacent hex battle and retreat returns survivors to the s
   assert.equal(started.ok, true);
   assert.equal(started.nextState.phase, "battle");
   assert.equal(started.nextState.activeFactionId, "fac_cao");
-  assert.equal(started.nextState.cities.city_luoyang.troops, 9_000);
+  assert.equal(started.nextState.cities.city_luoyang.troops, 13_000);
   assert.equal(started.nextState.battle.tiles.length, 25);
   assert.equal(started.nextState.battle.units.gen_xuhuang.position.q, 0);
   assert.equal(started.events[0].type, "battleStarted");
@@ -313,8 +331,8 @@ test("march starts an adjacent hex battle and retreat returns survivors to the s
   assert.equal(retreated.ok, true);
   assert.equal(retreated.nextState.phase, "strategy");
   assert.equal(retreated.nextState.battle, null);
-  assert.equal(retreated.nextState.cities.city_luoyang.troops, 13_500);
-  assert.equal(retreated.nextState.cities.city_ye.troops, 24_000);
+  assert.equal(retreated.nextState.cities.city_luoyang.troops, 17_500);
+  assert.equal(retreated.nextState.cities.city_ye.troops, 20_000);
   assert.deepEqual(retreated.events.map((event) => event.type), ["battleRetreated", "battleResolved"]);
 });
 

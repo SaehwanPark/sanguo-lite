@@ -1,20 +1,20 @@
 # 삼국지 라이트 (SanGuo Lite)
 
-> **코에이 《삼국지 2》에서 영감을 받은 가볍고 직관적인 브라우저 기반 오픈소스 턴제 전략 게임**  
-> *A lightweight, zero-friction, data-driven Three Kingdoms turn-based strategy game for the browser.*
+> **코에이 《삼국지 2》에서 영감을 받은 가볍고 직관적인 브라우저·데스크톱 오픈소스 턴제 전략 게임**
+> *A lightweight, data-driven Three Kingdoms turn-based strategy game for the browser and desktop.*
 
 ---
 
 ## ✨ 프로젝트 소개 (Overview)
 
-**삼국지 라이트(`sanguo-lite`)**는 고전 《삼국지 2》의 빠른 템포와 직관적인 전략의 재미를 계승하면서, 현대 웹 환경에 맞게 UX 마찰을 줄이고 데이터 확장성을 높이는 오픈소스 전략 게임입니다.
+**삼국지 라이트(`sanguo-lite`)**는 고전 《삼국지 2》의 빠른 템포와 직관적인 전략의 재미를 계승하면서, 웹과 데스크톱에서 바로 시작할 수 있고 시나리오 데이터를 확장할 수 있는 오픈소스 전략 게임입니다.
 
 * **간결하고 투명한 게임플레이:** 도시별 행동, 내정 위임, 장수별 고유 특기 1종, 확률·피해량 프리뷰를 제공합니다.
 * **텍스트 & 벡터 중심 미니멀 비주얼:** SVG 기반 **전략 지도** 및 **전술 헥스(Hex) 맵**에서 도시와 부대를 선택합니다.
 * **탈착식 데이터 주도(Data-Driven) 구조:** 시나리오, 장수, 도시, 이벤트를 엔진 코드와 분리된 외부 JSON으로 관리합니다.
 * **결정론적 함수형 코어 & AI 우선 검증:** 순수 상태 전이와 시드 기반 RNG, MCP 시뮬레이션, 리플레이 감사와 브라우저 검증을 사용합니다.
 
-M1 도메인 코어, M2 MCP 리플레이 하네스, M3 게임 핵심 루프와 M4 브라우저 UI를 구현했습니다. 현재 M5에서 여러 시드의 리플레이를 감사하고 시나리오 균형을 점검하며, 같은 플레이 화면을 Tauri 데스크톱 앱으로 패키징하고 있습니다. 각 단계의 검증 결과는 [체크리스트](CHECKLIST.md)와 연결된 PR에서 확인할 수 있습니다.
+M1 도메인 코어, M2 MCP 리플레이 하네스, M3 게임 핵심 루프, M4 브라우저 UI를 완료했고 M5에서 Tauri 데스크톱 앱과 다중 시드 감사를 마무리하고 있습니다. 8개 시드를 양 세력별로 실행한 16개 시뮬레이션의 리플레이를 감사해 시나리오 시작 병력과 AI 전투 정책을 조정했습니다. 검증 결과와 재현 자료는 [체크리스트](CHECKLIST.md) 및 [M5 감사 보고서](artifacts/simulation-audit/m5/README.md)에서 확인할 수 있습니다.
 
 ---
 
@@ -27,13 +27,16 @@ sanguo-lite/
 │   ├── data/       # 시나리오·장수·도시·특기·이벤트 JSON
 │   ├── mcp/        # MCP stdio 시뮬레이션·리플레이·감사 하네스
 │   └── web/        # Preact 브라우저 UI와 리플레이 세션
+├── src-tauri/      # Tauri v2 데스크톱 패키징
+├── artifacts/      # 시뮬레이션 감사 보고서와 재현 리플레이
 └── docs/           # 프로젝트 프로포절 및 시스템/시각 명세서
 ```
 
 * **Language:** TypeScript (`strict: true`)
 * **Core Engine:** Pure Functional State Machine + Seeded Deterministic RNG
 * **Frontend:** Preact + Vite, SVG strategy and tactical maps, browser replay viewer
-* **Testing & Audit:** Domain and browser-session tests, MCP replay audit, scenario checks, and viewport interaction checks
+* **Desktop:** Tauri v2 app that packages the same Vite frontend
+* **Testing & Audit:** Domain and browser-session tests, 16-seed MCP replay audit, scenario checks, and viewport interaction checks
 
 ---
 
@@ -53,6 +56,7 @@ npm ci
 npm run typecheck
 npm test
 npm run validate:data
+npm run audit:simulations
 
 # MCP 시뮬레이션 서버 실행 (클라이언트가 stdio로 연결)
 npm run mcp
@@ -62,6 +66,16 @@ npm run mcp
 
 ```bash
 npm run dev
+```
+
+Tauri 데스크톱 앱을 개발하거나 패키징하려면 Rust와 플랫폼별 의존성이 필요합니다. [Tauri 공식 사전 요구 사항](https://v2.tauri.app/start/prerequisites/)을 설치한 뒤 실행합니다. Vite는 정적 웹 앱으로 번들링되며, Tauri의 설정에서 개발 서버 주소와 임베드할 산출물 경로를 지정합니다([프론트엔드 설정](https://v2.tauri.app/start/frontend/)).
+
+```bash
+# 데스크톱 앱을 개발 모드로 열기
+npm run tauri:dev
+
+# 현재 플랫폼용 데스크톱 패키지 만들기
+npm run tauri:build
 ```
 
 MCP 호스트에는 명령 `npm`, 인자 `run mcp`, 작업 디렉터리 저장소 루트를 지정합니다. 프로토콜 응답은 stdout을 사용하므로 서버 로그는 stderr에 기록됩니다.

@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { gunzipSync } from "node:zlib";
 import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
 import test from "node:test";
 
 async function callTool(client, name, args = {}) {
-  const result = await client.callTool({ name, arguments: args });
+  let result;
+  try {
+    result = await client.callTool({ name, arguments: args });
+  } catch (error) {
+    process.stderr.write(`MCP call ${name} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+    throw error;
+  }
   const text = result.content
     .filter((block) => block.type === "text")
     .map((block) => block.text)
@@ -76,7 +83,9 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     command: process.execPath,
     args: ["dist/packages/mcp/src/server.js"],
     cwd: process.cwd(),
+    stderr: "pipe",
   });
+  transport.stderr?.on("data", (chunk) => process.stderr.write(`MCP server: ${chunk.toString()}`));
 
   try {
     await client.connect(transport);
@@ -191,7 +200,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       command: { type: "searchGeneral", cityId: "city_xuchang" },
     });
     assert.equal(search.value.events[0].type, "generalDiscovered");
-    await callTool(client, "advance_turns", { sessionId: people.value.sessionId, turns: 1 });
+    await callTool(client, "advance_turns", { sessionId: people.value.sessionId, turns: 1, aiPolicy: "passive" });
     await callTool(client, "apply_command", {
       sessionId: people.value.sessionId,
       command: { type: "chooseEvent", choiceId: "choice_reward_general" },
@@ -207,7 +216,6 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     assert.equal(negotiation.value.events[0].type, "diplomacySucceeded");
     const peopleReplay = await callTool(client, "export_replay", { sessionId: people.value.sessionId });
-    assert.ok(peopleReplay.value.replay.commands.some((entry) => entry.command.type === "aiAction"));
     const peopleAudit = await callTool(client, "audit_replay", { replayJson: peopleReplay.value.json });
     assert.equal(peopleAudit.value.matches, true);
     assert.ok(peopleAudit.value.commandsReplayed > 4);
@@ -266,13 +274,14 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       sessionId: integrated.value.sessionId,
       command: { type: "chooseEvent", choiceId: "choice_reward_general" },
     });
-    const integratedReplay = await callTool(client, "export_replay", { sessionId: integrated.value.sessionId });
-    const integratedAudit = await callTool(client, "audit_replay", { replayJson: integratedReplay.value.json });
+    const integratedReplay = await callTool(client, "export_replay", { sessionId: integrated.value.sessionId, compression: "gzip-base64" });
+    const integratedReplayDocument = JSON.parse(gunzipSync(Buffer.from(integratedReplay.value.gzipBase64, "base64")).toString("utf8"));
+    const integratedAudit = await callTool(client, "audit_replay", { replayGzipBase64: integratedReplay.value.gzipBase64 });
     assert.equal(integratedAudit.value.matches, true);
-    assert.ok(integratedReplay.value.replay.domainEvents.some(({ event }) => event.type === "battleResolved"));
-    assert.ok(integratedReplay.value.replay.domainEvents.some(({ event }) => event.type === "eventTriggered"));
-    assert.ok(integratedReplay.value.replay.commands.some(({ command }) => command.type === "delegatedAction"));
-    assert.ok(integratedReplay.value.replay.commands.some(({ command }) => command.type === "aiAction"));
+    assert.ok(integratedReplayDocument.domainEvents.some(({ event }) => event.type === "battleResolved"));
+    assert.ok(integratedReplayDocument.domainEvents.some(({ event }) => event.type === "eventTriggered"));
+    assert.ok(integratedReplayDocument.commands.some(({ command }) => command.type === "delegatedAction"));
+    assert.ok(integratedReplayDocument.commands.some(({ command }) => command.type === "aiAction"));
 
     const tamperedReplay = structuredClone(exported.value.replay);
     tamperedReplay.snapshots[2].state.month = 12;
@@ -287,6 +296,6 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     assert.equal(invalid.isError, true);
   } finally {
-    await client.close();
+    await client.close().catch(() => {});
   }
 });

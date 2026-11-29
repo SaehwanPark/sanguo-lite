@@ -11,6 +11,8 @@ import type {
 
 export type AiPolicy = "auto" | "passive";
 
+const MAX_AUTOMATED_BATTLE_COMMANDS = 40;
+
 export type AutomaticActionsPlan =
   | {
       readonly ok: true;
@@ -65,6 +67,7 @@ export function planAutomaticActions(
         .filter((city) => city.factionId === factionId)
         .map((city) => city.id)
         .sort();
+      let marchedThisTurn = false;
       for (const cityId of cityIds) {
         if (state.phase !== "strategy") {
           break;
@@ -72,12 +75,18 @@ export function planAutomaticActions(
         const aiState = { ...state, activeFactionId: factionId as FactionId };
         const legal = listLegalCommands(aiState, factionId as FactionId);
         const action = chooseAiCityAction(aiState, factionId as FactionId, cityId, legal);
+        if (action?.type === "march" && marchedThisTurn) {
+          continue;
+        }
         if (action === null) {
           continue;
         }
         const command: GameCommand = { type: "aiAction", factionId: factionId as FactionId, command: action };
         if (!apply(command)) {
           return failure!;
+        }
+        if (action.type === "march") {
+          marchedThisTurn = true;
         }
         if (getState().phase === "battle") {
           const battlePlan = planAutomaticBattleActions(state, rng);
@@ -126,7 +135,7 @@ export function planAutomaticBattleActions(initialState: GameState, initialRng: 
     return true;
   };
 
-  for (let index = 0; index < 240; index += 1) {
+  for (let index = 0; index < MAX_AUTOMATED_BATTLE_COMMANDS; index += 1) {
     if (state.phase !== "battle" || state.battle === null) {
       return { ok: true, commands, nextState: state, nextRng: rng };
     }
@@ -205,7 +214,7 @@ function chooseAiCityAction(
     command.type === "march" && command.sourceCityId === cityId)
     .filter((command) => {
       const target = state.cities[command.targetCityId];
-      return target !== undefined && command.troops >= target.troops * 2;
+      return target !== undefined && command.troops >= target.troops;
     })
     .sort((left, right) => right.troops - left.troops || left.targetCityId.localeCompare(right.targetCityId));
   if (marches[0] !== undefined) {

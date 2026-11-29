@@ -9,10 +9,10 @@
   ],
   "cities": [
     { "id": "city_xuchang", "name": "허창", "factionId": "fac_cao", "adjacentCityIds": ["city_chenliu", "city_luoyang", "city_runan"], "development": 80, "commerce": 76, "irrigation": 72, "morale": 88, "troops": 20000, "isSupplied": true },
-    { "id": "city_chenliu", "name": "진류", "factionId": "fac_cao", "adjacentCityIds": ["city_xuchang", "city_luoyang", "city_puyang"], "development": 74, "commerce": 70, "irrigation": 67, "morale": 82, "troops": 15000, "isSupplied": true },
-    { "id": "city_luoyang", "name": "낙양", "factionId": "fac_cao", "adjacentCityIds": ["city_xuchang", "city_chenliu", "city_ye"], "development": 82, "commerce": 71, "irrigation": 66, "morale": 76, "troops": 14000, "isSupplied": true },
+    { "id": "city_chenliu", "name": "진류", "factionId": "fac_cao", "adjacentCityIds": ["city_xuchang", "city_luoyang", "city_puyang"], "development": 74, "commerce": 70, "irrigation": 67, "morale": 82, "troops": 20000, "isSupplied": true },
+    { "id": "city_luoyang", "name": "낙양", "factionId": "fac_cao", "adjacentCityIds": ["city_xuchang", "city_chenliu", "city_ye"], "development": 82, "commerce": 71, "irrigation": 66, "morale": 76, "troops": 18000, "isSupplied": true },
     { "id": "city_runan", "name": "여남", "factionId": "fac_cao", "adjacentCityIds": ["city_xuchang", "city_ye"], "development": 69, "commerce": 62, "irrigation": 80, "morale": 81, "troops": 12000, "isSupplied": true },
-    { "id": "city_ye", "name": "업", "factionId": "fac_yuan", "adjacentCityIds": ["city_luoyang", "city_runan", "city_nanpi", "city_puyang", "city_guandu"], "development": 84, "commerce": 80, "irrigation": 78, "morale": 90, "troops": 24000, "isSupplied": true },
+    { "id": "city_ye", "name": "업", "factionId": "fac_yuan", "adjacentCityIds": ["city_luoyang", "city_runan", "city_nanpi", "city_puyang", "city_guandu"], "development": 84, "commerce": 80, "irrigation": 78, "morale": 90, "troops": 20000, "isSupplied": true },
     { "id": "city_nanpi", "name": "남피", "factionId": "fac_yuan", "adjacentCityIds": ["city_ye", "city_puyang"], "development": 68, "commerce": 65, "irrigation": 71, "morale": 83, "troops": 13000, "isSupplied": true },
     { "id": "city_puyang", "name": "복양", "factionId": "fac_yuan", "adjacentCityIds": ["city_chenliu", "city_ye", "city_nanpi", "city_guandu"], "development": 75, "commerce": 72, "irrigation": 70, "morale": 85, "troops": 17000, "isSupplied": true },
     { "id": "city_guandu", "name": "관도", "factionId": "fac_yuan", "adjacentCityIds": ["city_ye", "city_puyang"], "development": 72, "commerce": 68, "irrigation": 74, "morale": 80, "troops": 16000, "isSupplied": true }

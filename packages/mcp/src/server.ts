@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { gunzipSync, gzipSync } from "node:zlib";
 import * as z from "zod/v4";
 import type { GameCommand } from "../../core/src/model.js";
 import { GameSessionManager, loadScenarioCatalog } from "./session-manager.js";
@@ -79,32 +80,85 @@ function createGameServer(manager: GameSessionManager): McpServer {
   server.registerTool(
     "advance_turns",
     {
-      description: "Advance turns with automatic or passive faction actions; every applied command is added to the replay.",
+      description: "Advance turns with automatic or passive faction actions and return the state plus replay counts. Use export_replay to retrieve the full replay.",
       inputSchema: z.object({
         sessionId: z.string().min(1),
         turns: z.number().int().min(1).max(100),
         aiPolicy: z.enum(["auto", "passive"]).optional(),
       }),
     },
-    async ({ sessionId, turns, aiPolicy }) => serviceResult(manager.advanceTurns(sessionId, turns, aiPolicy)),
+    async ({ sessionId, turns, aiPolicy }) => {
+      const result = manager.advanceTurns(sessionId, turns, aiPolicy);
+      if (!result.ok) {
+        return serviceResult(result);
+      }
+      const { turnsAdvanced, state, replay } = result.value;
+      return jsonResult({
+        turnsAdvanced,
+        state,
+        replayMetadata: {
+          scenarioId: replay.scenarioId,
+          scenarioDigest: replay.scenarioDigest,
+          seed: replay.seed,
+          commandCount: replay.commands.length,
+          eventCount: replay.domainEvents.length,
+          snapshotCount: replay.snapshots.length,
+        },
+      });
+    },
   );
 
   server.registerTool(
     "export_replay",
     {
-      description: "Export a JSON replay containing the scenario digest, seed, commands, domain events, and snapshots.",
-      inputSchema: z.object({ sessionId: z.string().min(1) }),
+      description: "Export a replay containing the scenario digest, seed, commands, domain events, and snapshots. Large replays can use gzip-base64 transfer.",
+      inputSchema: z.object({ sessionId: z.string().min(1), compression: z.enum(["json", "gzip-base64"]).optional() }),
     },
-    async ({ sessionId }) => serviceResult(manager.exportReplay(sessionId)),
+    async ({ sessionId, compression }) => {
+      const result = manager.exportReplay(sessionId);
+      if (!result.ok || compression !== "gzip-base64") {
+        return serviceResult(result);
+      }
+      const { replay, json } = result.value;
+      return jsonResult({
+        compression,
+        replayMetadata: {
+          formatVersion: replay.formatVersion,
+          scenarioId: replay.scenarioId,
+          scenarioDigest: replay.scenarioDigest,
+          seed: replay.seed,
+          activeFactionId: replay.activeFactionId,
+          commandCount: replay.commands.length,
+          eventCount: replay.domainEvents.length,
+          snapshotCount: replay.snapshots.length,
+        },
+        gzipBase64: gzipSync(Buffer.from(json)).toString("base64"),
+      });
+    },
   );
 
   server.registerTool(
     "audit_replay",
     {
-      description: "Replay a JSON audit record and report the first command or snapshot mismatch.",
-      inputSchema: z.object({ replayJson: z.string().min(2).max(5_000_000) }),
+      description: "Replay a JSON or gzip-base64 audit record and report the first command or snapshot mismatch.",
+      inputSchema: z.object({
+        replayJson: z.string().min(2).max(5_000_000).optional(),
+        replayGzipBase64: z.string().min(2).max(5_000_000).optional(),
+      }).refine((input) => (input.replayJson === undefined) !== (input.replayGzipBase64 === undefined), {
+        message: "Provide exactly one replay representation.",
+      }),
     },
-    async ({ replayJson }) => serviceResult(manager.auditReplay(replayJson)),
+    async ({ replayJson, replayGzipBase64 }) => {
+      if (replayJson !== undefined) {
+        return serviceResult(manager.auditReplay(replayJson));
+      }
+      try {
+        const json = gunzipSync(Buffer.from(replayGzipBase64!, "base64"), { maxOutputLength: 50_000_000 }).toString("utf8");
+        return serviceResult(manager.auditReplay(json));
+      } catch (error) {
+        return { ...jsonResult({ error: `Compressed replay could not be read: ${error instanceof Error ? error.message : String(error)}` }), isError: true };
+      }
+    },
   );
 
   return server;
