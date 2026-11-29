@@ -37,7 +37,7 @@ sanguo-lite/
 
 ## 🚀 시작하기 (Getting Started)
 
-> ⚠️ 현재 초기 아키텍처 및 코어 엔진을 구축 중인 프로젝트입니다.
+> 현재 초기 설계 단계입니다. 개발 서버는 구현 후에 실행할 수 있습니다.
 
 ```bash
 # 저장소 클론
@@ -63,6 +63,7 @@ npm run dev
 
 ## 📄 문서 및 라이선스 (Docs & License)
 
+* [마일스톤별 진행 체크리스트](CHECKLIST.md)
 * [프로젝트 프로포절](docs/project-proposal.md)
 * [시스템 및 시각 명세서](docs/system-and-visual-specification.md)
 * [에이전트 안내 및 개발 워크플로](AGENTS.md)
