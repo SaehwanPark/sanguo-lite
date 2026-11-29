@@ -1,6 +1,6 @@
 {
   "name": "sanguo-lite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,9 @@
     "build:web": "vite build --config packages/web/vite.config.ts",
     "dev": "vite --config packages/web/vite.config.ts --host 127.0.0.1",
     "preview:web": "vite preview --config packages/web/vite.config.ts --host 127.0.0.1",
+    "audit:simulations": "npm run build && node scripts/audit-simulations.mjs",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test packages/core/test/*.test.mjs packages/data/test/*.test.mjs packages/mcp/test/*.test.mjs packages/web/test/*.test.mjs",
     "validate:data": "npm run build && node scripts/validate-data.mjs",
@@ -16,6 +19,7 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
     "@preact/preset-vite": "^2.10.6",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^22.20.7",
     "typescript": "5.9.3",
     "vite": "^8.4.0"
