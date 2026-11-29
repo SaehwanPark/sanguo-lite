@@ -9,6 +9,12 @@ const scenarioSource = readFileSync(new URL("../../data/scenarios/guandu-200.jso
 const parsed = parseScenario(JSON.parse(scenarioSource));
 assert.equal(parsed.ok, true);
 const scenario = parsed.value;
+const choiceEventScenario = structuredClone(scenario);
+choiceEventScenario.events[0].choices = [
+  { id: "choice_store_gold", label: "보급 준비에 금 200을 쓴다", hint: "금 200 지출", effects: [{ type: "adjustFactionGold", factionId: "fac_cao", delta: -200 }] },
+  { id: "choice_reward_general", label: "장료를 치하한다", hint: "장료 충성도 상승", effects: [{ type: "adjustGeneralLoyalty", generalId: "gen_zhangliao", delta: 8 }] },
+];
+const choiceEventScenarioSource = JSON.stringify(choiceEventScenario);
 
 function apply(session, command) {
   const result = applyBrowserCommand(session, command);
@@ -60,7 +66,7 @@ test("retreat history names the defending city, return city, and exact retreat l
 });
 
 test("event previews and history show the same clamped player effect", async () => {
-  let session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  let session = await createBrowserSession(choiceEventScenario, choiceEventScenarioSource, 809, "fac_cao");
   session = apply(session, { type: "developCity", cityId: "city_xuchang" }).session;
   session = apply(session, { type: "endTurn" }).session;
   const event = session.state.events.find((candidate) => candidate.id === session.state.pendingEventId);
@@ -74,4 +80,42 @@ test("event previews and history show the same clamped player effect", async () 
   const resolved = result.events.find((entry) => entry.type === "eventChoiceResolved");
   assert.ok(resolved);
   assert.equal(summarizeDomainEvent(resolved, result.session.state, before), "선택 장료를 치하한다 · 장료 · 충성 +4 (96 → 100 · 상한)");
+});
+
+test("choice-free supply reports are recorded without opening a blocking event", async () => {
+  let session = await createBrowserSession(scenario, scenarioSource, 0, "fac_cao");
+  const result = apply(session, { type: "endTurn" });
+  session = result.session;
+  const report = session.replay.domainEvents.find((entry) => entry.event.type === "eventTriggered");
+
+  assert.equal(session.state.phase, "strategy");
+  assert.equal(session.state.pendingEventId, null);
+  assert.ok(report);
+  assert.match(summarizeDomainEvent(report.event, session.state, session.replay.snapshots[report.commandIndex]?.state), /관도의 군량 보고 · 지난달 군량 결산을 확인했습니다/);
+});
+
+test("diplomacy history names both factions, costs, relation changes, and truce expiry dates", async () => {
+  let session = await createBrowserSession(scenario, scenarioSource, 0, "fac_cao");
+  const beforeNegotiation = session.state;
+  const negotiated = apply(session, { type: "negotiate", targetFactionId: "fac_yuan", objective: "truce" });
+  session = negotiated.session;
+  const success = negotiated.events.find((event) => event.type === "diplomacySucceeded");
+  assert.ok(success);
+  assert.match(summarizeDomainEvent(success, session.state, beforeNegotiation), /조조군 · 원소군과 휴전 성립 · 200년 7월부터 출진 가능 · 金 −200/);
+
+  const failed = {
+    type: "diplomacyFailed", factionId: "fac_yuan", targetFactionId: "fac_cao", objective: "truce",
+    roll: 90, successChance: 65, goldSpent: 200,
+  };
+  assert.match(summarizeDomainEvent(failed, session.state, beforeNegotiation), /원소군 · 조조군의 휴전 제안 거절 · 金 −200/);
+
+  const cancelled = { type: "allianceCancelled", factionId: "fac_cao", targetFactionId: "fac_yuan", goldSpent: 200 };
+  assert.match(summarizeDomainEvent(cancelled, session.state, beforeNegotiation), /조조군 · 원소군과 동맹 해제 · 적대 관계 복귀 · 金 −200/);
+
+  const expired = { type: "truceExpired", factionA: "fac_cao", factionB: "fac_yuan", month: 2407 };
+  const expirationEntry = { commandIndex: 0, event: expired };
+  const nextMonthEntry = { commandIndex: 0, event: { type: "turnAdvanced", factionId: "fac_cao", previousYear: 200, previousMonth: 6, year: 200, month: 7 } };
+  const replay = { ...session.replay, domainEvents: [expirationEntry, nextMonthEntry] };
+  assert.deepEqual(replayEventDate(replay, expirationEntry), { year: 200, month: 7 });
+  assert.match(summarizeDomainEvent(expired, session.state, beforeNegotiation), /조조군 · 원소군 휴전 만료 · 적대 관계 복귀/);
 });

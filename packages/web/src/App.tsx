@@ -12,7 +12,7 @@ import {
   listRecruitableTroopCounts,
 } from "../../core/src/game.js";
 import type { ReplayDocument } from "../../core/src/replay.js";
-import { latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
+import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import scenarioJson from "../../data/scenarios/guandu-200.json" with { type: "json" };
 import scenarioSource from "../../data/scenarios/guandu-200.json?raw";
@@ -84,6 +84,17 @@ type PageMode = "game" | "audit";
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("ko-KR").format(value);
+}
+
+function diplomacyRelationBetween(state: GameState, factionA: FactionId, factionB: FactionId) {
+  return state.diplomacy.find((relation) =>
+    relation.factionA === factionA && relation.factionB === factionB
+      || relation.factionA === factionB && relation.factionB === factionA);
+}
+
+function truceAvailabilityLabel(relation: GameState["diplomacy"][number] | undefined): string | null {
+  if (relation === undefined || relation.status !== "neutral" || relation.expiresAtMonth === null) return null;
+  return `${formatAbsoluteMonth(relation.expiresAtMonth)}부터 출진 가능`;
 }
 
 function formatSigned(value: number): string {
@@ -1046,10 +1057,11 @@ function DiplomacyView({ state, playerFactionId, selectedFactionId, onSelectFact
         {targets.map((target) => {
           const relation = state.diplomacy.find((item) => (item.factionA === playerFactionId && item.factionB === target.id) || (item.factionB === playerFactionId && item.factionA === target.id));
           const status = relation?.status ?? "neutral";
+          const truceAvailability = truceAvailabilityLabel(relation);
           return <button type="button" className={`relation-card ${selectedFactionId === target.id ? "is-selected" : ""}`} key={target.id} aria-pressed={selectedFactionId === target.id} onClick={() => onSelectFaction(target.id)} data-testid={`relation-${target.id}`} data-state={status}>
               <span className="relation-emblem" style={{ backgroundColor: target.color }}>{target.name.slice(0, 1)}</span>
-              <span className="relation-main"><strong>{target.name}</strong><small>{status === "hostile" ? "적대 관계" : status === "allied" ? "동맹 관계" : "중립 관계"}</small></span>
-              <span className={`relation-state ${status}`}>{status === "hostile" ? "交戰" : status === "allied" ? "盟約" : "中立"}</span>
+              <span className="relation-main"><strong>{target.name}</strong><small>{truceAvailability === null ? status === "hostile" ? "적대 관계" : status === "allied" ? "동맹 관계" : "중립 관계" : `휴전 · ${truceAvailability}`}</small></span>
+              <span className={`relation-state ${status}`}>{status === "hostile" ? "交戰" : status === "allied" ? "盟約" : truceAvailability === null ? "中立" : "休戦"}</span>
             </button>;
         })}
       </div>
@@ -1172,7 +1184,8 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply }: {
   const breakAllianceAvailable = breakAlliance !== null && commandIsAvailable(legal, breakAlliance) && !diplomacyUsed;
   const truceChance = target === undefined ? null : estimateDiplomacySuccessChance(state, target.id, "truce");
   const allianceChance = target === undefined ? null : estimateDiplomacySuccessChance(state, target.id, "alliance");
-  const relationLabel = status === "hostile" ? "적대" : status === "allied" ? "동맹" : "중립";
+  const truceAvailability = truceAvailabilityLabel(relation);
+  const relationLabel = status === "hostile" ? "적대" : status === "allied" ? "동맹" : truceAvailability === null ? "중립" : "휴전";
 
   return (
     <div className="context-content diplomacy-inspector" data-testid="diplomacy-inspector" data-state={status}>
@@ -1187,6 +1200,7 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply }: {
         <span><small>교섭 담당 · 우리 세력</small><strong>{envoy?.name ?? "교섭 담당 장수 없음"} · 매력 {envoy?.stats.charisma ?? "—"}</strong></span>
       </div>
       <div className="diplomacy-target-role"><span>상대 군주</span><strong>{targetRuler?.name ?? "군주 정보 없음"} · 매력 {targetRuler?.stats.charisma ?? "—"}</strong></div>
+      {truceAvailability !== null && <p className="truce-status-note" data-testid="diplomacy-truce-status">{target?.name ?? "상대 세력"}와 휴전 중 · {truceAvailability}</p>}
       <section className="diplomacy-command-feature" aria-label={`${target?.name ?? "상대 세력"} 교섭 명령`}>
         <div className="subsection-heading"><span>교섭 명령</span><small>세력당 한 달 1회 · 금 200</small></div>
         {status === "allied"
@@ -1238,6 +1252,17 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
       && state.diplomacy.some((item) => (item.factionA === state.playerFactionId && item.factionB === neighbor.factionId
         || item.factionB === state.playerFactionId && item.factionA === neighbor.factionId) && item.status === "hostile")
       && Object.values(state.generals).some((general) => general.cityId === neighbor.id && general.factionId === neighbor.factionId));
+  const adjacentFactionIds = city === undefined || !isPlayerCity ? [] : [...new Set(city.adjacentCityIds.flatMap((neighborId) => {
+    const factionId = state.cities[neighborId]?.factionId;
+    return factionId === undefined || factionId === state.playerFactionId ? [] : [factionId];
+  }))];
+  const truceBlocks = adjacentFactionIds.flatMap((factionId) => {
+    const relation = diplomacyRelationBetween(state, state.playerFactionId, factionId);
+    const faction = state.factions[factionId];
+    return relation === undefined || relation.status !== "neutral" || relation.expiresAtMonth === null || faction === undefined
+      ? []
+      : [{ factionId, factionName: faction.name, expiresAtMonth: relation.expiresAtMonth }];
+  });
   const marchCommanders = cityGenerals.filter((general) => general.factionId === state.playerFactionId && !general.actedThisTurn);
   const [marchTargetCityId, setMarchTargetCityId] = useState<CityId | null>(null);
   const [marchCommanderId, setMarchCommanderId] = useState<GeneralId | null>(generalId);
@@ -1329,6 +1354,7 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
           <StatMeter label="치수" value={city.irrigation} accent="blue" />
         </div>
         <div className="city-resource-row"><div><small>민충성</small><strong>{city.morale}<em>/100</em></strong></div><div><small>주둔 병력</small><strong>{formatNumber(city.troops)}<em>명</em></strong></div><div><small>연결 도시</small><strong>{city.adjacentCityIds.length}<em>곳</em></strong></div></div>
+        {truceBlocks.map((truce) => <p className="truce-sortie-notice" key={truce.factionId} data-testid={`truce-sortie-blocked-${truce.factionId}`}>{truce.factionName}과 휴전 중 · {formatAbsoluteMonth(truce.expiresAtMonth)}부터 출진 가능</p>)}
         {marchTargets.length > 0 && (
           <div className="march-command-feature" data-testid="march-feature">
             <div className="subsection-heading"><span>출진 · 인접 적 도시</span><small data-testid="march-availability">{marchLegal ? `${marchTargets.length}곳 출진 가능` : marchUnavailableReason}</small></div>

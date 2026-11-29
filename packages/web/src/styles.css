@@ -166,6 +166,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .city-resource-row small { color: #7f8e8d; font-size: 9px; }
 .city-resource-row strong { color: #e5e4dc; font: 500 13px var(--mono); font-variant-numeric: tabular-nums; }
 .city-resource-row em { margin-left: 2px; color: #83908f; font: 9px "Noto Sans KR", sans-serif; }
+.truce-sortie-notice, .truce-status-note { margin: 4px 0 10px; padding: 8px 10px; border-left: 2px solid rgba(207, 172, 110, .72); border-radius: 0 8px 8px 0; background: rgba(207, 172, 110, .08); color: #e2d2aa; font-size: 9px; line-height: 1.5; }
 .command-section { margin-top: 5px; }
 .subsection-heading { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; color: #d4d5cd; font-size: 10px; font-weight: 700; }
 .subsection-heading small { color: #738382; font: 9px var(--mono); font-weight: 400; }
@@ -242,6 +243,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .diplomacy-role-card small { color: #a1aaa4; font-size: 9px; }
 .diplomacy-role-card strong { color: #e0dbce; font-size: 11px; }
 .diplomacy-target-role { padding: 0 2px 10px; border-bottom: 1px solid var(--line); }
+.truce-status-note { margin: 10px 0 0; }
 .diplomacy-command-feature { margin-top: 10px; }
 .diplomacy-command-feature .subsection-heading { margin-bottom: 7px; font-size: 11px; }
 .diplomacy-command-feature .subsection-heading small { color: #cbb477; font-size: 9px; }

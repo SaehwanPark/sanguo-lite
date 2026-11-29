@@ -203,19 +203,16 @@ test("searching reveals a hidden general and recruitment updates faction members
 
   const newMonth = stepGame(searched.nextState, { type: "endTurn" }, searched.nextRng);
   assert.equal(newMonth.ok, true);
-  assert.equal(newMonth.nextState.phase, "event");
-  const eventChoice = stepGame(newMonth.nextState, { type: "chooseEvent", choiceId: "choice_store_gold" }, newMonth.nextRng);
-  assert.equal(eventChoice.ok, true);
-  assert.equal(eventChoice.nextState.phase, "strategy");
-  assert.equal(eventChoice.nextState.factions.fac_cao.gold, 4_940);
-  const recruited = stepGame(eventChoice.nextState, {
+  assert.equal(newMonth.nextState.phase, "strategy");
+  assert.equal(newMonth.nextState.factions.fac_cao.gold, 5_140);
+  const recruited = stepGame(newMonth.nextState, {
     type: "recruitGeneral", cityId: "city_xuchang", generalId: "gen_liuye",
-  }, eventChoice.nextRng);
+  }, newMonth.nextRng);
 
   assert.equal(recruited.ok, true);
   assert.equal(recruited.nextState.generals.gen_liuye.factionId, "fac_cao");
   assert.equal(recruited.nextState.generals.gen_liuye.loyalty, 70);
-  assert.equal(recruited.nextState.factions.fac_cao.gold, 4_640);
+  assert.equal(recruited.nextState.factions.fac_cao.gold, 4_840);
   assert.equal(recruited.events[0].type, "generalRecruited");
 });
 
@@ -300,30 +297,24 @@ test("breaking an alliance spends one diplomacy action and restores legal sortie
   assert.ok(listLegalCommands(aiState, "fac_yuan").some((command) => command.type === "march"));
 });
 
-test("monthly settlement updates resources and supply before triggering a one-time event", () => {
+test("monthly settlement logs a choice-free supply report without blocking the next month", () => {
   const initial = createInitialState(scenario, "fac_cao");
   const settled = stepGame(initial, { type: "endTurn" }, createRng(81));
   assert.equal(settled.ok, true);
   assert.equal(settled.nextState.month, 2);
-  assert.equal(settled.nextState.phase, "event");
-  assert.equal(settled.nextState.pendingEventId, "evt_supply_report");
+  assert.equal(settled.nextState.phase, "strategy");
+  assert.equal(settled.nextState.pendingEventId, null);
+  assert.deepEqual(settled.nextState.triggeredEventIds, ["evt_supply_report"]);
+  assert.deepEqual(settled.nextState.resolvedEventIds, ["evt_supply_report"]);
   assert.equal(settled.nextState.factions.fac_cao.gold, 5_190);
   assert.equal(settled.nextState.factions.fac_cao.food, 18_300);
   assert.equal(settled.nextState.factions.fac_yuan.gold, 5_100);
   assert.equal(settled.nextState.factions.fac_yuan.food, 18_780);
   assert.equal(settled.events.filter((event) => event.type === "monthlySettlement").length, 2);
   assert.ok(settled.events.some((event) => event.type === "eventTriggered" && event.eventId === "evt_supply_report"));
-  assert.deepEqual(listLegalCommands(settled.nextState, "fac_cao"), [
-    { type: "chooseEvent", choiceId: "choice_store_gold" },
-    { type: "chooseEvent", choiceId: "choice_reward_general" },
-  ]);
+  assert.equal(listLegalCommands(settled.nextState, "fac_cao").some((command) => command.type === "chooseEvent"), false);
 
-  const resolved = stepGame(settled.nextState, { type: "chooseEvent", choiceId: "choice_store_gold" }, settled.nextRng);
-  assert.equal(resolved.ok, true);
-  assert.equal(resolved.nextState.phase, "strategy");
-  assert.equal(resolved.nextState.factions.fac_cao.gold, 4_990);
-  assert.deepEqual(resolved.nextState.resolvedEventIds, ["evt_supply_report"]);
-  const march = stepGame(resolved.nextState, { type: "endTurn" }, resolved.nextRng);
+  const march = stepGame(settled.nextState, { type: "endTurn" }, settled.nextRng);
   assert.equal(march.ok, true);
   assert.equal(march.nextState.month, 3);
   assert.equal(march.nextState.phase, "strategy");
@@ -681,7 +672,7 @@ test("city delegation runs its policy at turn end and disables direct city comma
   assert.equal(advanced.nextState.month, 2);
   assert.equal(advanced.nextState.cities.city_xuchang.commerce, 81);
   assert.equal(advanced.nextState.factions.fac_cao.gold, 5_140);
-  assert.equal(advanced.nextState.phase, "event");
+  assert.equal(advanced.nextState.phase, "strategy");
   assert.equal(advanced.nextState.cities.city_xuchang.actedThisTurn, false);
   assert.deepEqual(advanced.events.map((event) => event.type), [
     "cityCommerceImproved", "monthlySettlement", "monthlySettlement", "turnAdvanced", "eventTriggered",

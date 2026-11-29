@@ -125,26 +125,22 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     assert.equal(developed.value.state.cities.city_xuchang.development, 85);
     assert.equal(developed.value.events[0].type, "cityDevelopmentImproved");
 
-    const advanced = await callTool(client, "advance_turns", { sessionId, turns: 2, aiPolicy: "passive" });
+    const advanced = await callTool(client, "advance_turns", { sessionId, turns: 1, aiPolicy: "passive" });
     assert.equal(advanced.value.turnsAdvanced, 1);
     assert.equal(advanced.value.state.month, 2);
-    assert.equal(advanced.value.state.phase, "event");
-    await callTool(client, "apply_command", {
-      sessionId,
-      command: { type: "chooseEvent", choiceId: "choice_reward_general" },
-    });
+    assert.equal(advanced.value.state.phase, "strategy");
     const advancedAgain = await callTool(client, "advance_turns", { sessionId, turns: 1, aiPolicy: "passive" });
     assert.equal(advancedAgain.value.turnsAdvanced, 1);
     assert.equal(advancedAgain.value.state.month, 3);
 
     const exported = await callTool(client, "export_replay", { sessionId });
-    assert.equal(exported.value.replay.commands.length, 4);
+    assert.equal(exported.value.replay.commands.length, 3);
     assert.ok(exported.value.replay.domainEvents.length > 4);
-    assert.equal(exported.value.replay.snapshots.length, 5);
+    assert.equal(exported.value.replay.snapshots.length, 4);
 
     const audited = await callTool(client, "audit_replay", { replayJson: exported.value.json });
     assert.equal(audited.value.matches, true);
-    assert.equal(audited.value.commandsReplayed, 4);
+    assert.equal(audited.value.commandsReplayed, 3);
 
     const second = await callTool(client, "create_session", {
       scenarioId: "scen_guandu_200",
@@ -155,11 +151,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       sessionId: second.value.sessionId,
       command: { type: "developCity", cityId: "city_xuchang" },
     });
-    await callTool(client, "advance_turns", { sessionId: second.value.sessionId, turns: 2, aiPolicy: "passive" });
-    await callTool(client, "apply_command", {
-      sessionId: second.value.sessionId,
-      command: { type: "chooseEvent", choiceId: "choice_reward_general" },
-    });
+    await callTool(client, "advance_turns", { sessionId: second.value.sessionId, turns: 1, aiPolicy: "passive" });
     await callTool(client, "advance_turns", { sessionId: second.value.sessionId, turns: 1, aiPolicy: "passive" });
     const secondReplay = await callTool(client, "export_replay", { sessionId: second.value.sessionId });
     assert.deepEqual(secondReplay.value.replay, exported.value.replay);
@@ -201,10 +193,6 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     assert.equal(search.value.events[0].type, "generalDiscovered");
     await callTool(client, "advance_turns", { sessionId: people.value.sessionId, turns: 1, aiPolicy: "passive" });
-    await callTool(client, "apply_command", {
-      sessionId: people.value.sessionId,
-      command: { type: "chooseEvent", choiceId: "choice_reward_general" },
-    });
     const recruitment = await callTool(client, "apply_command", {
       sessionId: people.value.sessionId,
       command: { type: "recruitGeneral", cityId: "city_xuchang", generalId: "gen_liuye" },
@@ -218,7 +206,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const peopleReplay = await callTool(client, "export_replay", { sessionId: people.value.sessionId });
     const peopleAudit = await callTool(client, "audit_replay", { replayJson: peopleReplay.value.json });
     assert.equal(peopleAudit.value.matches, true);
-    assert.ok(peopleAudit.value.commandsReplayed > 4);
+    assert.ok(peopleAudit.value.commandsReplayed > 3);
 
     const battle = await callTool(client, "create_session", {
       scenarioId: "scen_guandu_200",

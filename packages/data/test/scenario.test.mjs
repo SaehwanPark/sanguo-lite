@@ -14,6 +14,8 @@ test("Guandu 200 data passes structural and cross-reference validation", () => {
   assert.equal(result.value.generals.length, 25);
   assert.equal(result.value.events.length, 1);
   assert.equal(result.value.events[0].trigger.requiredPlayerFactionId, "fac_cao");
+  assert.equal(result.value.events[0].choices.length, 0);
+  assert.doesNotMatch(result.value.events[0].narrative, /장료|전선을 지휘/);
   assert.deepEqual(result.value.campaignRules, { victoryCondition: "controlAllCities", defeatCondition: "noOwnedCities" });
 });
 
