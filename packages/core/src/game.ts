@@ -195,6 +195,7 @@ function listBattleCommands(state: GameState, factionId: FactionId): GameCommand
     for (const position of reachableBattlePositions(battle, unit, movementRange)) {
       commands.push({ type: "moveBattleUnit", generalId: unit.generalId, destination: position });
     }
+    commands.push({ type: "waitBattleUnit", generalId: unit.generalId });
     for (const target of units) {
       if (target.factionId === factionId || target.troops <= 0 || target.morale <= 0) {
         continue;
@@ -416,6 +417,8 @@ export function stepGame(state: GameState, command: GameCommand, rng: RngState):
       return march(state, command.sourceCityId, command.targetCityId, command.generalId, command.troops, rng);
     case "moveBattleUnit":
       return moveBattleUnit(state, command.generalId, command.destination, rng);
+    case "waitBattleUnit":
+      return waitBattleUnit(state, command.generalId, rng);
     case "attackBattleUnit":
       return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng);
     case "useBattleTactic":
@@ -1355,6 +1358,27 @@ function moveBattleUnit(
     nextState: { ...state, battle: nextBattle },
     nextRng: rng,
     events: [{ type: "battleUnitMoved", battleId: battle.id, generalId, from: unit.position, to: destination }],
+  };
+}
+
+function waitBattleUnit(
+  state: GameState,
+  generalId: GeneralId,
+  rng: RngState,
+): StepGameResult {
+  const context = getActiveBattleUnit(state, generalId);
+  if ("result" in context) {
+    return context.result;
+  }
+  const { battle, unit } = context;
+  return {
+    ok: true,
+    nextState: {
+      ...state,
+      battle: { ...battle, units: { ...battle.units, [generalId]: { ...unit, actedThisRound: true } } },
+    },
+    nextRng: rng,
+    events: [{ type: "battleUnitWaited", battleId: battle.id, generalId }],
   };
 }
 

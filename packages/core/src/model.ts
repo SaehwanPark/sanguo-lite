@@ -210,6 +210,7 @@ export type GameCommand =
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number }
   | { readonly type: "moveBattleUnit"; readonly generalId: GeneralId; readonly destination: HexCoordinate }
+  | { readonly type: "waitBattleUnit"; readonly generalId: GeneralId }
   | { readonly type: "attackBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
   | { readonly type: "useBattleTactic"; readonly generalId: GeneralId; readonly tactic: "fire" | "confuse" | "rally"; readonly targetGeneralId?: GeneralId }
   | { readonly type: "endBattleTurn" }
@@ -412,6 +413,11 @@ export type DomainEvent =
       readonly generalId: GeneralId;
       readonly from: HexCoordinate;
       readonly to: HexCoordinate;
+    }
+  | {
+      readonly type: "battleUnitWaited";
+      readonly battleId: BattleId;
+      readonly generalId: GeneralId;
     }
   | {
       readonly type: "battleAttackResolved";

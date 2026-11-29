@@ -235,6 +235,19 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       command: { type: "moveBattleUnit", generalId: "gen_xuhuang", destination: { q: 1, r: 2 } },
     });
     assert.equal(battleMove.value.events[0].type, "battleUnitMoved");
+    const defenderTurn = await callTool(client, "apply_command", {
+      sessionId: battle.value.sessionId,
+      command: { type: "endBattleTurn" },
+    });
+    const battleWait = await callTool(client, "apply_command", {
+      sessionId: battle.value.sessionId,
+      command: { type: "waitBattleUnit", generalId: defenderTurn.value.state.battle.defenderGeneralId },
+    });
+    assert.equal(battleWait.value.events[0].type, "battleUnitWaited");
+    await callTool(client, "apply_command", {
+      sessionId: battle.value.sessionId,
+      command: { type: "endBattleTurn" },
+    });
     const retreat = await callTool(client, "apply_command", {
       sessionId: battle.value.sessionId,
       command: { type: "retreatBattle" },
@@ -243,7 +256,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const battleReplay = await callTool(client, "export_replay", { sessionId: battle.value.sessionId });
     const battleAudit = await callTool(client, "audit_replay", { replayJson: battleReplay.value.json });
     assert.equal(battleAudit.value.matches, true);
-    assert.equal(battleAudit.value.commandsReplayed, 3);
+    assert.equal(battleAudit.value.commandsReplayed, 6);
 
     const integrated = await callTool(client, "create_session", {
       scenarioId: "scen_guandu_200",
