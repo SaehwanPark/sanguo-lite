@@ -342,6 +342,9 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       if (relation === "hostile") {
         commands.push({ type: "negotiate", targetFactionId: target.id, objective: "truce" });
       }
+      if (relation === "allied") {
+        commands.push({ type: "breakAlliance", targetFactionId: target.id });
+      }
       if (relation !== "allied") {
         commands.push({ type: "negotiate", targetFactionId: target.id, objective: "alliance" });
       }
@@ -371,6 +374,8 @@ export function stepGame(state: GameState, command: GameCommand, rng: RngState):
       return recruitGeneral(state, command.cityId, command.generalId, rng);
     case "negotiate":
       return negotiate(state, command.targetFactionId, command.objective, rng);
+    case "breakAlliance":
+      return breakAlliance(state, command.targetFactionId, rng);
     case "march":
       return march(state, command.sourceCityId, command.targetCityId, command.generalId, command.troops, rng);
     case "moveBattleUnit":
@@ -1113,6 +1118,51 @@ function negotiate(
       type: "diplomacySucceeded", factionId: faction.id, targetFactionId, objective,
       relationStatus, expiresAtMonth, roll: random.value, successChance, goldSpent: DIPLOMACY_COST,
     }],
+  };
+}
+
+function breakAlliance(state: GameState, targetFactionId: FactionId, rng: RngState): StepGameResult {
+  if (state.phase !== "strategy") {
+    return reject({ code: "invalid-phase", phase: state.phase });
+  }
+  const faction = state.factions[state.activeFactionId];
+  if (faction === undefined) {
+    return reject({ code: "faction-not-found", factionId: state.activeFactionId });
+  }
+  const targetFaction = state.factions[targetFactionId];
+  if (targetFaction === undefined) {
+    return reject({ code: "faction-not-found", factionId: targetFactionId });
+  }
+  if (targetFactionId === faction.id) {
+    return reject({ code: "diplomacy-objective-unavailable", factionId: faction.id, targetFactionId, objective: "alliance" });
+  }
+  if (faction.diplomacyUsedThisTurn) {
+    return reject({ code: "diplomacy-already-used", factionId: faction.id });
+  }
+  if (relationBetween(state.diplomacy, faction.id, targetFactionId) !== "allied") {
+    return reject({ code: "diplomacy-objective-unavailable", factionId: faction.id, targetFactionId, objective: "alliance" });
+  }
+  if (faction.gold < DIPLOMACY_COST) {
+    return reject({ code: "insufficient-gold", required: DIPLOMACY_COST, available: faction.gold });
+  }
+
+  const diplomacy = state.diplomacy.map((relation) =>
+    pairKey(relation.factionA, relation.factionB) === pairKey(faction.id, targetFactionId)
+      ? { ...relation, status: "hostile" as const, expiresAtMonth: null }
+      : relation,
+  );
+  return {
+    ok: true,
+    nextState: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: { ...faction, gold: faction.gold - DIPLOMACY_COST, diplomacyUsedThisTurn: true },
+      },
+      diplomacy,
+    },
+    nextRng: rng,
+    events: [{ type: "allianceCancelled", factionId: faction.id, targetFactionId, goldSpent: DIPLOMACY_COST }],
   };
 }
 

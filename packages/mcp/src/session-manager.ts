@@ -405,6 +405,7 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
+  z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int() }),
 ]);
 
@@ -418,6 +419,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
+  z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int() }),
   z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
   z.object({ type: z.literal("attackBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),

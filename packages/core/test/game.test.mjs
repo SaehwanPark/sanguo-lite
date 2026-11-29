@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
 import { planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
-import { listLegalCommands, stepGame } from "../../../dist/packages/core/src/game.js";
+import { estimateDiplomacySuccessChance, listLegalCommands, stepGame } from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
 
@@ -219,6 +219,46 @@ test("successful diplomacy creates a six-month truce and expiry restores hostili
   assert.equal(expired.nextState.diplomacy[0].status, "hostile");
   assert.equal(expired.events.some((event) => event.type === "truceExpired"), true);
   assert.equal(expired.nextState.factions.fac_cao.diplomacyUsedThisTurn, false);
+});
+
+test("breaking an alliance spends one diplomacy action and restores legal sorties", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const successChance = estimateDiplomacySuccessChance(initial, "fac_yuan", "alliance");
+  assert.notEqual(successChance, null);
+  const allianceSeed = findSeedForRolls([successChance]);
+  const allied = stepGame(initial, {
+    type: "negotiate", targetFactionId: "fac_yuan", objective: "alliance",
+  }, createRng(allianceSeed));
+  assert.equal(allied.ok, true);
+  assert.equal(allied.nextState.diplomacy[0].status, "allied");
+  assert.equal(allied.nextState.diplomacy[0].expiresAtMonth, null);
+  assert.deepEqual(stepGame(allied.nextState, { type: "breakAlliance", targetFactionId: "fac_yuan" }, allied.nextRng).error, {
+    code: "diplomacy-already-used", factionId: "fac_cao",
+  });
+
+  const nextDiplomaticTurn = {
+    ...allied.nextState,
+    factions: { ...allied.nextState.factions, fac_cao: { ...allied.nextState.factions.fac_cao, diplomacyUsedThisTurn: false } },
+  };
+  const beforeBreakLegal = listLegalCommands(nextDiplomaticTurn, "fac_cao");
+  assert.ok(beforeBreakLegal.some((command) => command.type === "breakAlliance" && command.targetFactionId === "fac_yuan"));
+  assert.ok(!beforeBreakLegal.some((command) => command.type === "march" && command.sourceCityId === "city_chenliu" && command.targetCityId === "city_puyang"));
+
+  const broken = stepGame(nextDiplomaticTurn, { type: "breakAlliance", targetFactionId: "fac_yuan" }, allied.nextRng);
+  assert.equal(broken.ok, true);
+  assert.equal(broken.nextState.diplomacy[0].status, "hostile");
+  assert.equal(broken.nextState.diplomacy[0].expiresAtMonth, null);
+  assert.equal(broken.nextState.factions.fac_cao.gold, allied.nextState.factions.fac_cao.gold - 200);
+  assert.equal(broken.nextState.factions.fac_cao.diplomacyUsedThisTurn, true);
+  assert.deepEqual(broken.nextRng, allied.nextRng);
+  assert.deepEqual(broken.events, [{
+    type: "allianceCancelled", factionId: "fac_cao", targetFactionId: "fac_yuan", goldSpent: 200,
+  }]);
+  const afterBreakLegal = listLegalCommands(broken.nextState, "fac_cao");
+  assert.ok(afterBreakLegal.some((command) => command.type === "march" && command.sourceCityId === "city_chenliu" && command.targetCityId === "city_puyang"));
+
+  const aiState = { ...broken.nextState, activeFactionId: "fac_yuan" };
+  assert.ok(listLegalCommands(aiState, "fac_yuan").some((command) => command.type === "march"));
 });
 
 test("monthly settlement updates resources and supply before triggering a one-time event", () => {
