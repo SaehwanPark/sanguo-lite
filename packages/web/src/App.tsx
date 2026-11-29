@@ -109,6 +109,7 @@ function labelForEvent(type: string): string {
     diplomacySucceeded: "외교 성립",
     diplomacyFailed: "외교 결렬",
     allianceCancelled: "동맹 해제",
+    campaignEnded: "캠페인 종료",
     battleStarted: "전투 시작",
     battleUnitMoved: "부대 이동",
     battleAttackResolved: "공격 결과",
@@ -244,10 +245,14 @@ export function App() {
       ? "사건을 선택한 뒤 위임·상대 행동·결산"
       : liveState?.phase === "battle"
         ? "전투를 마친 뒤 위임·상대 행동·결산"
+        : liveState?.phase === "ended"
+          ? "캠페인이 종료되었습니다"
         : "현재 월을 마칠 수 없습니다";
   const monthCloseAriaLabel = liveState?.phase === "strategy"
     ? `이번 달 마치기. 직접 명령 가능한 도시 ${liveManualActionCities.length}곳이 남았습니다. 월 마감은 위임 행동, 상대 행동, 월간 결산을 진행합니다.`
-    : `이번 달 마치기. ${monthCloseDetails}`;
+    : liveState?.phase === "ended"
+      ? "캠페인이 종료되어 월 마감이 비활성화되었습니다."
+      : `이번 달 마치기. ${monthCloseDetails}`;
   const firstCommand = pageMode === "game" && state?.phase === "strategy" && session?.replay.commands.length === 0;
   const selectedGeneral = selectedCity === undefined || state === null
     ? undefined
@@ -369,6 +374,7 @@ export function App() {
           <div>
             <p className="eyebrow">관도 · 200년</p>
             <h1>삼국지 <span>라이트</span></h1>
+            <small className="campaign-objective" data-testid="campaign-objective">승리: 전 도시 통일 {factionCityCount}/{scenario.cities.length} · 패배: 영토 상실</small>
           </div>
         </div>
         <div className="campaign-status">
@@ -497,6 +503,9 @@ export function App() {
 
       {state?.phase === "event" && event !== undefined && pageMode === "game" && (
         <EventDialog state={state} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} />
+      )}
+      {state?.phase === "ended" && pageMode === "game" && (
+        <CampaignOutcomeDialog state={state} onNewGame={startNewGame} />
       )}
       {confirmNewGame && (
         <div className="dialog-backdrop" data-testid="new-game-modal" onKeyDown={(event) => { if (event.key === "Escape") cancelNewGame(); }}>
@@ -1046,6 +1055,44 @@ function EventDialog({ state, title, narrative, choices, legal, apply }: { state
   return <div className="dialog-backdrop" data-testid="event-modal" data-state="pending"><section className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title"><div className="dialog-ornament">令 · {state.year}년 {state.month}월</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative">{narrative}</p><div className="event-choices">{choices.map((choice) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{choice.hint}</small></span><span className="choice-arrow">→</span></button>; })}</div><p className="dialog-footnote">선택한 효과는 리플레이와 전황 기록에 남습니다.</p></section></div>;
 }
 
+function CampaignOutcomeDialog({ state, onNewGame }: { state: GameState; onNewGame: () => void }) {
+  const newGameButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    newGameButton.current?.focus();
+  }, []);
+  const outcome = state.campaignOutcome;
+  if (outcome === null) return null;
+
+  const cityName = state.cities[outcome.cityId]?.name ?? scenario.cities.find((city) => city.id === outcome.cityId)?.name ?? "알 수 없는 도시";
+  const territoryCount = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).length;
+  const elapsedMonths = Math.max(1, (outcome.year - scenario.startYear) * 12 + outcome.month - scenario.startMonth + 1);
+  const isVictory = outcome.result === "victory";
+  const title = isVictory ? "천하 통일" : "캠페인 패배";
+
+  return (
+    <div className="dialog-backdrop campaign-outcome-backdrop" data-testid="campaign-outcome" data-state={outcome.result}>
+      <section className={`event-dialog campaign-outcome-dialog ${outcome.result}`} role="dialog" aria-modal="true" aria-labelledby="campaign-outcome-title" aria-describedby="campaign-outcome-description" onKeyDown={(event) => {
+        if (event.key === "Tab") {
+          event.preventDefault();
+          newGameButton.current?.focus();
+        }
+      }}>
+        <span className="campaign-result-seal" aria-hidden="true">{isVictory ? "統" : "失"}</span>
+        <p className="eyebrow">{isVictory ? "승리 · 관도대전" : "패배 · 관도대전"}</p>
+        <h2 id="campaign-outcome-title">{title}</h2>
+        <p className="event-narrative" id="campaign-outcome-description">{isVictory ? "모든 도시를 장악했습니다." : `마지막 영토 ${cityName}을 잃어 캠페인이 끝났습니다.`}</p>
+        <div className="campaign-outcome-details">
+          <div><span>마지막 변동 도시</span><strong>{cityName}</strong></div>
+          <div><span>플레이 기간</span><strong>{elapsedMonths}개월 · {outcome.year}년 {outcome.month}월</strong></div>
+          <div><span>종료 시 영토</span><strong>{territoryCount} / {Object.keys(state.cities).length}</strong></div>
+        </div>
+        <button ref={newGameButton} className="turn-button campaign-new-game" type="button" onClick={onNewGame} data-testid="campaign-new-game">새 게임</button>
+        <p className="dialog-footnote">종료된 판에는 추가 전략 명령이나 세력 행동이 없습니다.</p>
+      </section>
+    </div>
+  );
+}
+
 function EventChoices({ state, legal, apply }: { state: GameState; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
   const event = eventDetail(state);
   if (event === undefined) return null;
@@ -1055,7 +1102,7 @@ function EventChoices({ state, legal, apply }: { state: GameState; legal: readon
 function ReplayView({ replay, step, onStep, state }: { replay: ReplayDocument; step: number; onStep: (step: number) => void; state: GameState }) {
   const rows = replay.commands;
   return <div className="replay-view" data-testid="replay-viewer" data-state="reviewing">
-      <div className="replay-cover"><span className="replay-glyph">回</span><div><p className="eyebrow">시드 {replay.seed} · {scenario.title}</p><h3>{state.year}년 {state.month}월 · {state.phase === "battle" ? "전투" : state.phase === "event" ? "사건" : "전략"}</h3><p>현재 단계의 명령과 상태 스냅샷을 확인합니다.</p></div></div>
+      <div className="replay-cover"><span className="replay-glyph">回</span><div><p className="eyebrow">시드 {replay.seed} · {scenario.title}</p><h3>{state.year}년 {state.month}월 · {state.phase === "battle" ? "전투" : state.phase === "event" ? "사건" : state.phase === "ended" ? "캠페인 종료" : "전략"}</h3><p>현재 단계의 명령과 상태 스냅샷을 확인합니다.</p></div></div>
       <div className="replay-timeline">{rows.length === 0 ? <p className="empty-inline">저장된 명령이 없습니다.</p> : rows.map((entry, index) => {
         const events = replay.domainEvents.filter((item) => item.commandIndex === entry.index);
         return <button type="button" className="timeline-row" key={entry.index} onClick={() => onStep(index + 1)} data-testid={`replay-command-${entry.index}`} data-state={step === index + 1 ? "selected" : index + 1 < step ? "past" : "future"}>
@@ -1091,6 +1138,11 @@ function eventSummary(event: { readonly type: string; readonly [key: string]: un
   }
   if (event.type === "turnAdvanced") return `${event.year}년 ${event.month}월로 진행`;
   if (event.type === "cityCaptured") return `${cityName ?? "도시"} 점령 · 병력 ${formatNumber(Number(event.survivingTroops ?? 0))}`;
+  if (event.type === "campaignEnded") {
+    const factionName = state?.factions[String(event.playerFactionId)]?.name ?? "플레이 세력";
+    const result = event.result === "victory" ? "전 도시 통일 승리" : "마지막 영토 상실로 패배";
+    return `${factionName} · ${cityName ?? "도시"} · ${result}`;
+  }
   if (event.type === "generalDiscovered" || event.type === "generalRecruited") return state?.generals[String(event.generalId)]?.name ?? "장수 변화";
   if (event.type === "battleAttackResolved") return `${generalName(event.attackerGeneralId)} → ${generalName(event.targetGeneralId)} · 피해 ${formatNumber(Number(event.casualties ?? 0))}명 · 사기 -${Number(event.moraleLoss ?? 0)}`;
   if (event.type === "battleTacticResolved") {

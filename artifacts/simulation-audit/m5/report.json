@@ -1,9 +1,9 @@
 {
   "formatVersion": 1,
-  "applicationVersion": "0.6.0",
+  "applicationVersion": "0.7.0",
   "packageName": "sanguo-lite",
   "scenarioId": "scen_guandu_200",
-  "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+  "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
   "policy": "balanced delegation for the player faction; automatic policy for opponents",
   "requestedTurnsPerSession": 12,
   "seedStart": 1200,
@@ -79,7 +79,7 @@
     {
       "seed": 1200,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -99,8 +99,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1200-fac_cao.json.gz",
-      "replaySha256": "c85535bf9bc6710ebc5406b981a81ed9e708dec910996c35cbf86d210338554f",
-      "replayGzipSha256": "4bf2bbfa2229cc8701189b622bd60beb17d6034a52695049beabcf1ca157da1e",
+      "replaySha256": "2e118d5f7414ae402ba612b23ed12ec12cb540d0fd74a69ab1c821916849c872",
+      "replayGzipSha256": "539627a1a1c6798b00adf4a86151f001f136a6342803a8cdff1bcea071b1e9af",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 154,
@@ -111,6 +111,11 @@
           "activeFactionId": "fac_cao",
           "playerFactionId": "fac_cao",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -1485,7 +1490,7 @@
     {
       "seed": 1201,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -1562,8 +1567,8 @@
         }
       ],
       "replay": "replays/seed-1201-fac_cao.json.gz",
-      "replaySha256": "12f832a6787373720388e2e03defdaf52e0e82a660a0d86424737a8b760426e5",
-      "replayGzipSha256": "8475d6423053c675d4d4466de8dc47bace9c666c21f0313e8ba5e6c3da7736e4",
+      "replaySha256": "325c0cab29a513500ee7ee7ba12663007521a6c92c15c08c721d1f544b1b7a94",
+      "replayGzipSha256": "a66badb60419ba2ce62c7908c4d8a454e8b96dad2654c3ffff0e88d957bc9ff4",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 405,
@@ -1574,6 +1579,11 @@
           "activeFactionId": "fac_cao",
           "playerFactionId": "fac_cao",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -2947,7 +2957,7 @@
     {
       "seed": 1202,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -3003,8 +3013,8 @@
         }
       ],
       "replay": "replays/seed-1202-fac_cao.json.gz",
-      "replaySha256": "604b1578aaabdf2b1c8161b3c78d08867ff083d76a7867c5a72fea4ac6aaa095",
-      "replayGzipSha256": "e21f727af78c8edda6820f5104ace2b0e0aae80d9f822297b1929daf842cd3a2",
+      "replaySha256": "f75acc3b25ee4141b8653107701ee0e7a41d34b93d6f1d89766d55597987188e",
+      "replayGzipSha256": "5d7e6d8b60744cd4cc5f670594429c906f4fbdc4c2ef6c51d02171c440358bb2",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 286,
@@ -3015,6 +3025,11 @@
           "activeFactionId": "fac_cao",
           "playerFactionId": "fac_cao",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -4388,7 +4403,7 @@
     {
       "seed": 1203,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -4415,8 +4430,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1203-fac_cao.json.gz",
-      "replaySha256": "08217894ed66b8cede2d455069f3d99d3efd3b4c5198902b9e002ffbb240ec7c",
-      "replayGzipSha256": "1092e66748a9586b5770a6514fc45a69ff431dc08d115195a91fcdb042dcbd49",
+      "replaySha256": "1fc9f76454560547620c8cda7383de863912e874610e6d3cb358b644060b2736",
+      "replayGzipSha256": "b02cb32a45ee1b2c2a171448bc7cf3dff8801eb866fa83888225b89f7be6d095",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 195,
@@ -4427,6 +4442,11 @@
           "activeFactionId": "fac_cao",
           "playerFactionId": "fac_cao",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -5801,7 +5821,7 @@
     {
       "seed": 1204,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -5878,8 +5898,8 @@
         }
       ],
       "replay": "replays/seed-1204-fac_cao.json.gz",
-      "replaySha256": "6a267a7542dee52b3579c174dfd724043c8f610faa1ad70f5dfa4cb769f33f77",
-      "replayGzipSha256": "e43b2c4563b1003954e7df9974d22c8e541cd99a2210b7b74751a24db5ebad5c",
+      "replaySha256": "05d3fd663cfc96ec00ddd3dbe17304884a8f2eb17a056e745f5e7301dc24fa93",
+      "replayGzipSha256": "b8cbadbc013ee102a49f26a8aa7880714a1254b7b20ea9c0d0a708299bc234b5",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 437,
@@ -5890,6 +5910,11 @@
           "activeFactionId": "fac_cao",
           "playerFactionId": "fac_cao",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -7263,7 +7288,7 @@
     {
       "seed": 1205,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -7332,8 +7357,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1205-fac_cao.json.gz",
-      "replaySha256": "b8157f94c26f842f68320b4a1bf70fcb69c47487d0dd847cbedd1641744b9488",
-      "replayGzipSha256": "2a588f7907407e93e08fbf6f03017b6c22595b20e9a92f4b427cd9e0674141de",
+      "replaySha256": "160a586759779be1d029346f6779862b146f920dfbde19993687fa17357209c4",
+      "replayGzipSha256": "8b3f6240c029921b38ee05c43504d26c833308605dcbfc04030001bf0bf37772",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 441,
@@ -7344,6 +7369,11 @@
           "activeFactionId": "fac_cao",
           "playerFactionId": "fac_cao",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -8718,7 +8748,7 @@
     {
       "seed": 1206,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -8773,8 +8803,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1206-fac_cao.json.gz",
-      "replaySha256": "102c8f45e4819bed1c31d67d0199d391728b02bebab1b7f3ceee53e4bd091711",
-      "replayGzipSha256": "1c26989b525dc136158b13019b4aea701c9761b25e6c7ba70919166d9a229d46",
+      "replaySha256": "9f3220fca8284a6e89922f2cdf3501db80681f94a328bcdd7c0317c222962d8d",
+      "replayGzipSha256": "2db773f8c4d890aa11348ce655bc76f7ec60c7dc740a4655f823ad5b9da592a9",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 359,
@@ -8785,6 +8815,11 @@
           "activeFactionId": "fac_cao",
           "playerFactionId": "fac_cao",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -10159,7 +10194,7 @@
     {
       "seed": 1207,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -10222,8 +10257,8 @@
         }
       ],
       "replay": "replays/seed-1207-fac_cao.json.gz",
-      "replaySha256": "839b73e0052deb16231469cfbee723f546092351c2559f806a6cec2e09462a90",
-      "replayGzipSha256": "2e99d2b288f2175c3e8b6948ee0d991f37c5e2907b0fa83c245b68764e254896",
+      "replaySha256": "08ef53cbf1913698af68c091c6bcab0482dde7cc55e11f3d1bc1f3977c5cb388",
+      "replayGzipSha256": "5a96a38edfd9d6decd02bc12dd07a7191db12bef5fa44f5da6fea4568bab8f5c",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 335,
@@ -10234,6 +10269,11 @@
           "activeFactionId": "fac_cao",
           "playerFactionId": "fac_cao",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -11607,7 +11647,7 @@
     {
       "seed": 1200,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -11634,8 +11674,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1200-fac_yuan.json.gz",
-      "replaySha256": "f773d3006894bd8319c6542d5b6997f9ce7484cff3831e527371200d2a682bc7",
-      "replayGzipSha256": "f2db27b9602c8aa9441808dde00978cc435d624b1406a7748df1f71e91df6a0c",
+      "replaySha256": "8717c319111178492ccf5f644389d4480901e33d23d64c18d732a4af81e5d7e3",
+      "replayGzipSha256": "96e74c5fbb9c905eeb70a136e6fb4b001f0b15bd630137562afa9e6e02fc3b52",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 195,
@@ -11646,6 +11686,11 @@
           "activeFactionId": "fac_yuan",
           "playerFactionId": "fac_yuan",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -13020,7 +13065,7 @@
     {
       "seed": 1201,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -13040,8 +13085,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1201-fac_yuan.json.gz",
-      "replaySha256": "2a68a7286f490af0122a258a2ebffa1d913417da3671d86c2985926281f5957b",
-      "replayGzipSha256": "165137bed96dc99fd7c10469729349acd6ac798075c4b07604c19ab41d0ba503",
+      "replaySha256": "c105dd375f4302a98af02e79c921386aa7567155dd7dcb7e50fc9c36bac5cfa8",
+      "replayGzipSha256": "371d1f81510f2f8aea2f9a3422f24760adca3a59f6c84243ee0b9652213adb4b",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 154,
@@ -13052,6 +13097,11 @@
           "activeFactionId": "fac_yuan",
           "playerFactionId": "fac_yuan",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -14426,7 +14476,7 @@
     {
       "seed": 1202,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -14446,8 +14496,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1202-fac_yuan.json.gz",
-      "replaySha256": "09c24e6d74412c756118768f8e47c01e0f029228028c01e8cdc5e6da6769cf2c",
-      "replayGzipSha256": "6272f527d9d1d4777e326a3e7ea716125cd30ff23519eade5f0af13be7eda0c1",
+      "replaySha256": "cf37ee131114a0827e43bee3f42831dab12f87515ef0f6bc9587c014eaa4431d",
+      "replayGzipSha256": "dce458c463be03062da1786fe30efb09d48efd2cc74d4984125244e9b57dbdda",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 154,
@@ -14458,6 +14508,11 @@
           "activeFactionId": "fac_yuan",
           "playerFactionId": "fac_yuan",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -15832,7 +15887,7 @@
     {
       "seed": 1203,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -15880,8 +15935,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1203-fac_yuan.json.gz",
-      "replaySha256": "ae49d74f546eaec7e5dcd4fa776de61287e673010a9a996395a35de9bbaa5215",
-      "replayGzipSha256": "543889e7d67a68ed1366e7ba6e3436969d2b6107a3ed3d7302596fbd7543fc64",
+      "replaySha256": "ddf89d93547feb6b498ab2de9f0f170b55d65f32996c2679eba76c3e65cdcddb",
+      "replayGzipSha256": "16e211c4c1f281f0e594a513d7a6ce010b572f0349d1d249397148397d05cacb",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 318,
@@ -15892,6 +15947,11 @@
           "activeFactionId": "fac_yuan",
           "playerFactionId": "fac_yuan",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -17266,7 +17326,7 @@
     {
       "seed": 1204,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -17343,8 +17403,8 @@
         }
       ],
       "replay": "replays/seed-1204-fac_yuan.json.gz",
-      "replaySha256": "1b5475a729cf0498496b2aa444359bb256a548eaaa741f646c9a945b8a7ffbd7",
-      "replayGzipSha256": "a26f87609e8b3b2aecd6cf54e66c227fbc1e1c935d5ede8fbbffbd4e95eb4af9",
+      "replaySha256": "f25d3b81000d809369efdccd095ce513c754fe156a76b90fa57cbb6d162f41b9",
+      "replayGzipSha256": "9094346a6af30cd63c37a97533d48726b4908f7b1427003eea3b4ffde34feeac",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 425,
@@ -17355,6 +17415,11 @@
           "activeFactionId": "fac_yuan",
           "playerFactionId": "fac_yuan",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -18728,7 +18793,7 @@
     {
       "seed": 1205,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -18790,8 +18855,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1205-fac_yuan.json.gz",
-      "replaySha256": "05e3c6f4fce0c3563c7b608e3dbefe9256e312a0e3c094b30d4363a9925927a5",
-      "replayGzipSha256": "eee7dc0f0a5b005bd00be1ebecf315b47ca99af22a3bd488d956c1a9eb2d8e72",
+      "replaySha256": "b615208b7d90843f22bdb1c87b016876eae7bac0a05cc13917bb3c501f4ad3f3",
+      "replayGzipSha256": "09d7a8a556e2d28899ae54d2a7150bcc61fee0e24019a48c4290df80688cca72",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 400,
@@ -18802,6 +18867,11 @@
           "activeFactionId": "fac_yuan",
           "playerFactionId": "fac_yuan",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -20176,7 +20246,7 @@
     {
       "seed": 1206,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -20260,8 +20330,8 @@
         }
       ],
       "replay": "replays/seed-1206-fac_yuan.json.gz",
-      "replaySha256": "85c73cfb77238cdcf9573de278936641e3158d8e3be457de2bad91f50aee0c39",
-      "replayGzipSha256": "2c9f995c4f5799d25b447a17ee6087f7f57684c0dc18b42f606d2b1c24404555",
+      "replaySha256": "48ad8c34cadc91f1db364b6be06d16ab328f98945f978ff9a742894141a15019",
+      "replayGzipSha256": "87bd56c07b2580d80f261eca40e0d0aba8ddff493620c1b519b05188aa4eb4ea",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 454,
@@ -20272,6 +20342,11 @@
           "activeFactionId": "fac_yuan",
           "playerFactionId": "fac_yuan",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {
@@ -21645,7 +21720,7 @@
     {
       "seed": 1207,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "d7ef2b05c7514bb7297890717ac98fb2e03876e9a6a0f0d55b3e2f3c0fc2716a",
+      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -21700,8 +21775,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1207-fac_yuan.json.gz",
-      "replaySha256": "73f606c75ca922e0acf744a9f202c44c40a462d571a20fee0cbffab7e56b8208",
-      "replayGzipSha256": "c70363cb5702e3794427cfc931389f2e303dda00b4a942eaa1bc6a12c96ce562",
+      "replaySha256": "8ca0dd010aff9356c4c97234a9ea8ed9bc18ca31d3610eb142d221db41c84e7a",
+      "replayGzipSha256": "428d3db2ec53a6b62fd5eed1e44be70cf3073a2a5e4583a3f7c5fe5e45bd2325",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 359,
@@ -21712,6 +21787,11 @@
           "activeFactionId": "fac_yuan",
           "playerFactionId": "fac_yuan",
           "phase": "strategy",
+          "campaignRules": {
+            "victoryCondition": "controlAllCities",
+            "defeatCondition": "noOwnedCities"
+          },
+          "campaignOutcome": null,
           "battle": null,
           "factions": {
             "fac_cao": {

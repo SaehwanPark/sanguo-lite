@@ -571,6 +571,9 @@ test("capturing the final city ends the campaign with a replayable victory", () 
   assert.deepEqual(result.nextRng, repeated.nextRng);
   assert.deepEqual(listLegalCommands(result.nextState, "fac_cao"), []);
   assert.deepEqual(stepGame(result.nextState, { type: "endTurn" }, result.nextRng), { ok: false, error: { code: "game-ended" } });
+  const postCampaignPlan = planAutomaticActions(result.nextState, result.nextRng);
+  assert.deepEqual(postCampaignPlan.commands, []);
+  assert.deepEqual(postCampaignPlan.nextState, result.nextState);
 });
 
 test("losing the final owned city ends the campaign with a replayable defeat", () => {
@@ -584,6 +587,7 @@ test("losing the final owned city ends the campaign with a replayable defeat", (
     type: "campaignEnded", result: "defeat", cityId: "city_ye", year: 200, month: 1, playerFactionId: "fac_yuan",
   });
   assert.deepEqual(listLegalCommands(result.nextState, "fac_yuan"), []);
+  assert.deepEqual(planAutomaticActions(result.nextState, result.nextRng).commands, []);
 });
 
 test("fire tactics use seeded rolls and terrain damage while retaining replay determinism", () => {
