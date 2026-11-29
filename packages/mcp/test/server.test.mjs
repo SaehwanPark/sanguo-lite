@@ -38,6 +38,38 @@ function findSeedForRolls(maxRolls) {
   throw new Error("No seed found for requested deterministic rolls.");
 }
 
+function hexDistance(left, right) {
+  return Math.max(Math.abs(left.q - right.q), Math.abs(left.r - right.r), Math.abs(left.q + left.r - right.q - right.r));
+}
+
+async function playBattleFromLegalCommands(client, sessionId) {
+  for (let turn = 0; turn < 200; turn += 1) {
+    const { value: state } = await callTool(client, "get_game_state", { sessionId });
+    if (state.phase !== "battle") return state;
+    const factionId = state.battle.activeFactionId;
+    const legal = (await callTool(client, "list_legal_commands", { sessionId, factionId })).value;
+    const unit = Object.values(state.battle.units).find((candidate) => candidate.factionId === factionId);
+    const target = Object.values(state.battle.units).find((candidate) => candidate.factionId !== factionId);
+    assert.ok(unit && target);
+    const distance = hexDistance(unit.position, target.position);
+    let command;
+    if (factionId === state.battle.attackerFactionId && unit.troops < target.troops * 0.25) {
+      command = { type: "retreatBattle" };
+    } else if (distance <= 1) {
+      command = { type: "attackBattleUnit", attackerGeneralId: unit.generalId, targetGeneralId: target.generalId };
+    } else if (distance <= 2 && legal.some((candidate) => candidate.type === "useBattleTactic" && candidate.tactic === "fire")) {
+      command = { type: "useBattleTactic", generalId: unit.generalId, tactic: "fire", targetGeneralId: target.generalId };
+    } else {
+      const moves = legal.filter((candidate) => candidate.type === "moveBattleUnit" && candidate.generalId === unit.generalId)
+        .sort((left, right) => hexDistance(left.destination, target.position) - hexDistance(right.destination, target.position));
+      command = moves[0] ?? { type: "endBattleTurn" };
+    }
+    const applied = await callTool(client, "apply_command", { sessionId, command });
+    assert.equal(applied.value.outcome.ok, true, JSON.stringify(applied.value.outcome.error));
+  }
+  throw new Error("The battle did not return to the strategy phase within 200 commands.");
+}
+
 test("stdio MCP tools run a seeded session and reproduce its replay", { timeout: 20_000 }, async () => {
   const client = new Client({ name: "sanguo-lite-mcp-contract", version: "0.0.0" });
   const transport = new StdioClientTransport({
@@ -85,17 +117,25 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     assert.equal(developed.value.events[0].type, "cityDevelopmentImproved");
 
     const advanced = await callTool(client, "advance_turns", { sessionId, turns: 2, aiPolicy: "passive" });
-    assert.equal(advanced.value.turnsAdvanced, 2);
-    assert.equal(advanced.value.state.month, 3);
+    assert.equal(advanced.value.turnsAdvanced, 1);
+    assert.equal(advanced.value.state.month, 2);
+    assert.equal(advanced.value.state.phase, "event");
+    await callTool(client, "apply_command", {
+      sessionId,
+      command: { type: "chooseEvent", choiceId: "choice_reward_general" },
+    });
+    const advancedAgain = await callTool(client, "advance_turns", { sessionId, turns: 1, aiPolicy: "passive" });
+    assert.equal(advancedAgain.value.turnsAdvanced, 1);
+    assert.equal(advancedAgain.value.state.month, 3);
 
     const exported = await callTool(client, "export_replay", { sessionId });
-    assert.equal(exported.value.replay.commands.length, 3);
-    assert.equal(exported.value.replay.domainEvents.length, 3);
-    assert.equal(exported.value.replay.snapshots.length, 4);
+    assert.equal(exported.value.replay.commands.length, 4);
+    assert.ok(exported.value.replay.domainEvents.length > 4);
+    assert.equal(exported.value.replay.snapshots.length, 5);
 
     const audited = await callTool(client, "audit_replay", { replayJson: exported.value.json });
     assert.equal(audited.value.matches, true);
-    assert.equal(audited.value.commandsReplayed, 3);
+    assert.equal(audited.value.commandsReplayed, 4);
 
     const second = await callTool(client, "create_session", {
       scenarioId: "scen_guandu_200",
@@ -106,7 +146,12 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       sessionId: second.value.sessionId,
       command: { type: "developCity", cityId: "city_xuchang" },
     });
-    await callTool(client, "advance_turns", { sessionId: second.value.sessionId, turns: 2 });
+    await callTool(client, "advance_turns", { sessionId: second.value.sessionId, turns: 2, aiPolicy: "passive" });
+    await callTool(client, "apply_command", {
+      sessionId: second.value.sessionId,
+      command: { type: "chooseEvent", choiceId: "choice_reward_general" },
+    });
+    await callTool(client, "advance_turns", { sessionId: second.value.sessionId, turns: 1, aiPolicy: "passive" });
     const secondReplay = await callTool(client, "export_replay", { sessionId: second.value.sessionId });
     assert.deepEqual(secondReplay.value.replay, exported.value.replay);
 
@@ -147,6 +192,10 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     assert.equal(search.value.events[0].type, "generalDiscovered");
     await callTool(client, "advance_turns", { sessionId: people.value.sessionId, turns: 1 });
+    await callTool(client, "apply_command", {
+      sessionId: people.value.sessionId,
+      command: { type: "chooseEvent", choiceId: "choice_reward_general" },
+    });
     const recruitment = await callTool(client, "apply_command", {
       sessionId: people.value.sessionId,
       command: { type: "recruitGeneral", cityId: "city_xuchang", generalId: "gen_liuye" },
@@ -158,9 +207,72 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     assert.equal(negotiation.value.events[0].type, "diplomacySucceeded");
     const peopleReplay = await callTool(client, "export_replay", { sessionId: people.value.sessionId });
+    assert.ok(peopleReplay.value.replay.commands.some((entry) => entry.command.type === "aiAction"));
     const peopleAudit = await callTool(client, "audit_replay", { replayJson: peopleReplay.value.json });
     assert.equal(peopleAudit.value.matches, true);
-    assert.equal(peopleAudit.value.commandsReplayed, 4);
+    assert.ok(peopleAudit.value.commandsReplayed > 4);
+
+    const battle = await callTool(client, "create_session", {
+      scenarioId: "scen_guandu_200",
+      seed: 55,
+      activeFactionId: "fac_cao",
+    });
+    const battleStart = await callTool(client, "apply_command", {
+      sessionId: battle.value.sessionId,
+      command: { type: "march", sourceCityId: "city_luoyang", targetCityId: "city_ye", generalId: "gen_xuhuang", troops: 5_000 },
+    });
+    assert.equal(battleStart.value.state.phase, "battle");
+    const battleMove = await callTool(client, "apply_command", {
+      sessionId: battle.value.sessionId,
+      command: { type: "moveBattleUnit", generalId: "gen_xuhuang", destination: { q: 1, r: 2 } },
+    });
+    assert.equal(battleMove.value.events[0].type, "battleUnitMoved");
+    const retreat = await callTool(client, "apply_command", {
+      sessionId: battle.value.sessionId,
+      command: { type: "retreatBattle" },
+    });
+    assert.equal(retreat.value.state.phase, "strategy");
+    const battleReplay = await callTool(client, "export_replay", { sessionId: battle.value.sessionId });
+    const battleAudit = await callTool(client, "audit_replay", { replayJson: battleReplay.value.json });
+    assert.equal(battleAudit.value.matches, true);
+    assert.equal(battleAudit.value.commandsReplayed, 3);
+
+    const integrated = await callTool(client, "create_session", {
+      scenarioId: "scen_guandu_200",
+      seed: 809,
+      activeFactionId: "fac_yuan",
+    });
+    await callTool(client, "apply_command", {
+      sessionId: integrated.value.sessionId,
+      command: { type: "developCity", cityId: "city_guandu" },
+    });
+    await callTool(client, "apply_command", {
+      sessionId: integrated.value.sessionId,
+      command: { type: "setCityDelegation", cityId: "city_puyang", policy: "economy" },
+    });
+    const expedition = await callTool(client, "apply_command", {
+      sessionId: integrated.value.sessionId,
+      command: { type: "march", sourceCityId: "city_ye", targetCityId: "city_runan", generalId: "gen_yuantan", troops: 20_000 },
+    });
+    assert.equal(expedition.value.state.phase, "battle");
+    const battleEnd = await playBattleFromLegalCommands(client, integrated.value.sessionId);
+    assert.equal(battleEnd.phase, "strategy");
+    const monthEnd = await callTool(client, "apply_command", {
+      sessionId: integrated.value.sessionId,
+      command: { type: "endTurn" },
+    });
+    assert.equal(monthEnd.value.state.phase, "event");
+    await callTool(client, "apply_command", {
+      sessionId: integrated.value.sessionId,
+      command: { type: "chooseEvent", choiceId: "choice_reward_general" },
+    });
+    const integratedReplay = await callTool(client, "export_replay", { sessionId: integrated.value.sessionId });
+    const integratedAudit = await callTool(client, "audit_replay", { replayJson: integratedReplay.value.json });
+    assert.equal(integratedAudit.value.matches, true);
+    assert.ok(integratedReplay.value.replay.domainEvents.some(({ event }) => event.type === "battleResolved"));
+    assert.ok(integratedReplay.value.replay.domainEvents.some(({ event }) => event.type === "eventTriggered"));
+    assert.ok(integratedReplay.value.replay.commands.some(({ command }) => command.type === "delegatedAction"));
+    assert.ok(integratedReplay.value.replay.commands.some(({ command }) => command.type === "aiAction"));
 
     const tamperedReplay = structuredClone(exported.value.replay);
     tamperedReplay.snapshots[2].state.month = 12;

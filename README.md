@@ -14,7 +14,7 @@
 * **탈착식 데이터 주도(Data-Driven) 구조:** 시나리오, 장수, 도시, 이벤트를 엔진 코드와 분리된 외부 JSON으로 관리합니다.
 * **결정론적 함수형 코어 & AI 우선 검증:** 순수 상태 전이와 시드 기반 RNG를 사용하고, MCP 시뮬레이션과 브라우저 검증을 프로젝트 완료 단계에 추가합니다.
 
-M1 도메인 코어와 M2 MCP 리플레이 하네스를 완료했고, M3 내정·위임·장수 탐색·등용·외교 규칙을 구현 중입니다. 전술 전투, 이벤트, 세력 AI와 월간 결산을 추가한 뒤 M4 브라우저 화면과 M5 시뮬레이션·Tauri 패키징을 진행합니다. 현재 완료된 범위와 검증 결과는 [체크리스트](CHECKLIST.md)에서 확인할 수 있습니다.
+M1 도메인 코어와 M2 MCP 리플레이 하네스를 완료했고, M3 내정·위임·인사·외교·헥스 전투·AI·보급 결산·조건 이벤트 및 대표 명령 열의 리플레이 감사를 통과했습니다. PR 병합 후 M4 브라우저 화면과 M5 다중 시드 검증·Tauri 패키징을 진행합니다. 현재 완료된 범위와 검증 결과는 [체크리스트](CHECKLIST.md)에서 확인할 수 있습니다.
 
 ---
 
@@ -33,7 +33,7 @@ sanguo-lite/
 * **Language:** TypeScript (`strict: true`)
 * **Core Engine:** Pure Functional State Machine + Seeded Deterministic RNG
 * **Frontend:** M4 planned — lightweight reactive UI + vector SVG maps
-* **Testing & Audit:** Domain contract tests, MCP replay audit, and JSON checks are available; visual verification is planned
+* **Testing & Audit:** Domain contract tests, automatic faction turns, MCP replay audit, and JSON checks are available; visual verification is planned
 
 ---
 

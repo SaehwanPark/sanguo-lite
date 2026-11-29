@@ -13,6 +13,13 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
+  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int() }),
+  z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
+  z.object({ type: z.literal("attackBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),
+  z.object({ type: z.literal("useBattleTactic"), generalId: z.string().min(1), tactic: z.enum(["fire", "confuse", "rally"]), targetGeneralId: z.string().min(1).optional() }),
+  z.object({ type: z.literal("endBattleTurn") }),
+  z.object({ type: z.literal("retreatBattle") }),
+  z.object({ type: z.literal("chooseEvent"), choiceId: z.string().min(1) }),
   z.object({ type: z.literal("endTurn") }),
 ]);
 
@@ -71,14 +78,14 @@ function createGameServer(manager: GameSessionManager): McpServer {
   server.registerTool(
     "advance_turns",
     {
-      description: "Advance one or more passive turns; every endTurn command is added to the replay.",
+      description: "Advance turns with automatic or passive faction actions; every applied command is added to the replay.",
       inputSchema: z.object({
         sessionId: z.string().min(1),
         turns: z.number().int().min(1).max(100),
-        aiPolicy: z.enum(["passive"]).optional(),
+        aiPolicy: z.enum(["auto", "passive"]).optional(),
       }),
     },
-    async ({ sessionId, turns }) => serviceResult(manager.advanceTurns(sessionId, turns)),
+    async ({ sessionId, turns, aiPolicy }) => serviceResult(manager.advanceTurns(sessionId, turns, aiPolicy)),
   );
 
   server.registerTool(
