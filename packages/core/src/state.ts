@@ -13,7 +13,9 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     year: scenario.startYear,
     month: scenario.startMonth,
     activeFactionId,
+    playerFactionId: activeFactionId,
     phase: "strategy",
+    battle: null,
     factions: Object.fromEntries(
       scenario.factions.map((faction) => [faction.id, { ...faction, delegatedCityIds: [], diplomacyUsedThisTurn: false }]),
     ),
@@ -29,5 +31,6 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     events: scenario.events.map((event) => ({ ...event })),
     pendingEventId: null,
     resolvedEventIds: [],
+    triggeredEventIds: [],
   };
 }

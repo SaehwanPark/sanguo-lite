@@ -80,6 +80,44 @@ export interface DiplomacyRelation {
   readonly expiresAtMonth: number | null;
 }
 
+export interface HexCoordinate {
+  readonly q: number;
+  readonly r: number;
+}
+
+export type BattleTerrain = "plain" | "forest" | "hill" | "river" | "fort";
+
+export interface BattleTile {
+  readonly position: HexCoordinate;
+  readonly terrain: BattleTerrain;
+}
+
+export interface BattleUnit {
+  readonly generalId: GeneralId;
+  readonly factionId: FactionId;
+  readonly troops: number;
+  readonly morale: number;
+  readonly position: HexCoordinate;
+  readonly actedThisRound: boolean;
+  readonly confusedUntilRound: number | null;
+}
+
+export interface BattleState {
+  readonly id: BattleId;
+  readonly sourceCityId: CityId;
+  readonly targetCityId: CityId;
+  readonly attackerFactionId: FactionId;
+  readonly defenderFactionId: FactionId;
+  readonly activeFactionId: FactionId;
+  readonly attackerGeneralId: GeneralId;
+  readonly defenderGeneralId: GeneralId;
+  readonly initialAttackerTroops: number;
+  readonly initialDefenderTroops: number;
+  readonly round: number;
+  readonly tiles: readonly BattleTile[];
+  readonly units: Readonly<Record<string, BattleUnit>>;
+}
+
 export type EventEffect =
   | { readonly type: "adjustFactionGold"; readonly factionId: FactionId; readonly delta: number }
   | { readonly type: "adjustGeneralLoyalty"; readonly generalId: GeneralId; readonly delta: number };
@@ -124,7 +162,9 @@ export interface GameState {
   readonly year: number;
   readonly month: number;
   readonly activeFactionId: FactionId;
+  readonly playerFactionId: FactionId;
   readonly phase: GamePhase;
+  readonly battle: BattleState | null;
   readonly factions: Readonly<Record<string, Faction>>;
   readonly cities: Readonly<Record<string, City>>;
   readonly generals: Readonly<Record<string, General>>;
@@ -133,6 +173,7 @@ export interface GameState {
   readonly events: readonly GameEvent[];
   readonly pendingEventId: EventId | null;
   readonly resolvedEventIds: readonly EventId[];
+  readonly triggeredEventIds: readonly EventId[];
 }
 
 export interface RngState {
@@ -149,7 +190,27 @@ export type GameCommand =
   | { readonly type: "searchGeneral"; readonly cityId: CityId }
   | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
+  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number }
+  | { readonly type: "moveBattleUnit"; readonly generalId: GeneralId; readonly destination: HexCoordinate }
+  | { readonly type: "attackBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
+  | { readonly type: "useBattleTactic"; readonly generalId: GeneralId; readonly tactic: "fire" | "confuse" | "rally"; readonly targetGeneralId?: GeneralId }
+  | { readonly type: "endBattleTurn" }
+  | { readonly type: "retreatBattle" }
+  | { readonly type: "chooseEvent"; readonly choiceId: string }
+  | { readonly type: "delegatedAction"; readonly cityId: CityId; readonly command: FactionActionCommand }
+  | { readonly type: "aiAction"; readonly factionId: FactionId; readonly command: FactionActionCommand }
   | { readonly type: "endTurn" };
+
+export type FactionActionCommand =
+  | { readonly type: "developCity"; readonly cityId: CityId }
+  | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
+  | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
+  | { readonly type: "recruitTroops"; readonly cityId: CityId; readonly count: number }
+  | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
+  | { readonly type: "searchGeneral"; readonly cityId: CityId }
+  | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
+  | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
+  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number };
 
 export type DomainError =
   | { readonly code: "city-not-found"; readonly cityId: CityId }
@@ -164,10 +225,30 @@ export type DomainError =
   | { readonly code: "city-troop-capacity-exceeded"; readonly cityId: CityId; readonly maximum: number }
   | { readonly code: "no-hidden-general"; readonly cityId: CityId }
   | { readonly code: "general-not-found"; readonly generalId: GeneralId }
+  | { readonly code: "general-already-acted"; readonly generalId: GeneralId }
   | { readonly code: "general-not-recruitable"; readonly generalId: GeneralId }
   | { readonly code: "no-general-recruiter"; readonly cityId: CityId }
   | { readonly code: "diplomacy-already-used"; readonly factionId: FactionId }
+  | { readonly code: "invalid-ai-faction"; readonly factionId: FactionId }
+  | { readonly code: "delegated-action-unavailable"; readonly cityId: CityId }
   | { readonly code: "diplomacy-objective-unavailable"; readonly factionId: FactionId; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
+  | { readonly code: "city-not-adjacent"; readonly sourceCityId: CityId; readonly targetCityId: CityId }
+  | { readonly code: "target-not-hostile"; readonly targetCityId: CityId }
+  | { readonly code: "city-garrison-empty"; readonly cityId: CityId }
+  | { readonly code: "invalid-army-size"; readonly troops: number }
+  | { readonly code: "general-not-at-city"; readonly generalId: GeneralId; readonly cityId: CityId }
+  | { readonly code: "no-defending-general"; readonly cityId: CityId }
+  | { readonly code: "battle-not-active" }
+  | { readonly code: "battle-unit-not-found"; readonly generalId: GeneralId }
+  | { readonly code: "battle-unit-not-active"; readonly generalId: GeneralId }
+  | { readonly code: "battle-unit-already-acted"; readonly generalId: GeneralId }
+  | { readonly code: "battle-unit-confused"; readonly generalId: GeneralId }
+  | { readonly code: "battle-destination-invalid"; readonly destination: HexCoordinate }
+  | { readonly code: "battle-target-out-of-range"; readonly generalId: GeneralId }
+  | { readonly code: "battle-tactic-target-required"; readonly tactic: "fire" | "confuse" }
+  | { readonly code: "battle-retreat-unavailable" }
+  | { readonly code: "event-not-pending" }
+  | { readonly code: "event-choice-not-found"; readonly choiceId: string }
   | { readonly code: "insufficient-food"; readonly required: number; readonly available: number }
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
@@ -270,6 +351,93 @@ export type DomainEvent =
       readonly factionA: FactionId;
       readonly factionB: FactionId;
       readonly month: number;
+    }
+  | {
+      readonly type: "battleStarted";
+      readonly battleId: BattleId;
+      readonly sourceCityId: CityId;
+      readonly targetCityId: CityId;
+      readonly attackerFactionId: FactionId;
+      readonly defenderFactionId: FactionId;
+      readonly attackerGeneralId: GeneralId;
+      readonly defenderGeneralId: GeneralId;
+      readonly attackerTroops: number;
+      readonly defenderTroops: number;
+    }
+  | {
+      readonly type: "battleUnitMoved";
+      readonly battleId: BattleId;
+      readonly generalId: GeneralId;
+      readonly from: HexCoordinate;
+      readonly to: HexCoordinate;
+    }
+  | {
+      readonly type: "battleAttackResolved";
+      readonly battleId: BattleId;
+      readonly attackerGeneralId: GeneralId;
+      readonly targetGeneralId: GeneralId;
+      readonly casualties: number;
+      readonly moraleLoss: number;
+      readonly roll: number;
+    }
+  | {
+      readonly type: "battleTacticResolved";
+      readonly battleId: BattleId;
+      readonly generalId: GeneralId;
+      readonly targetGeneralId: GeneralId | null;
+      readonly tactic: "fire" | "confuse" | "rally";
+      readonly success: boolean;
+      readonly casualties: number;
+      readonly moraleChange: number;
+      readonly roll: number | null;
+      readonly powerRoll: number | null;
+    }
+  | {
+      readonly type: "battleResolved";
+      readonly battleId: BattleId;
+      readonly winnerFactionId: FactionId;
+      readonly loserFactionId: FactionId;
+      readonly targetCityId: CityId;
+      readonly cause: "routed" | "retreat";
+    }
+  | {
+      readonly type: "cityCaptured";
+      readonly cityId: CityId;
+      readonly previousFactionId: FactionId;
+      readonly newFactionId: FactionId;
+      readonly survivingTroops: number;
+    }
+  | {
+      readonly type: "eventTriggered";
+      readonly eventId: EventId;
+      readonly title: string;
+    }
+  | {
+      readonly type: "eventChoiceResolved";
+      readonly eventId: EventId;
+      readonly choiceId: string;
+    }
+  | {
+      readonly type: "citySupplyChanged";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly isSupplied: boolean;
+    }
+  | {
+      readonly type: "monthlySettlement";
+      readonly factionId: FactionId;
+      readonly goldIncome: number;
+      readonly foodIncome: number;
+      readonly maintenance: number;
+      readonly foodShortage: number;
+      readonly troopAttrition: number;
+    }
+  | {
+      readonly type: "battleRetreated";
+      readonly battleId: BattleId;
+      readonly factionId: FactionId;
+      readonly survivors: number;
+      readonly casualties: number;
     }
   | {
       readonly type: "turnAdvanced";

@@ -30,6 +30,14 @@ function findSeedForRolls(maxRolls) {
   throw new Error("No seed found for requested deterministic rolls.");
 }
 
+function findSeedForBattleRoll(maxRoll) {
+  for (let seed = 1; seed < 100_000; seed += 1) {
+    const terrain = nextInt(createRng(seed), 0, 2);
+    if (nextInt(terrain.nextState, 1, 100).value <= maxRoll) return seed;
+  }
+  throw new Error("No seed found for requested battle roll.");
+}
+
 test("the representative scenario creates a valid initial game state", () => {
   const state = createInitialState(scenario, "fac_cao");
 
@@ -125,14 +133,19 @@ test("searching reveals a hidden general and recruitment updates faction members
 
   const newMonth = stepGame(searched.nextState, { type: "endTurn" }, searched.nextRng);
   assert.equal(newMonth.ok, true);
-  const recruited = stepGame(newMonth.nextState, {
+  assert.equal(newMonth.nextState.phase, "event");
+  const eventChoice = stepGame(newMonth.nextState, { type: "chooseEvent", choiceId: "choice_store_gold" }, newMonth.nextRng);
+  assert.equal(eventChoice.ok, true);
+  assert.equal(eventChoice.nextState.phase, "strategy");
+  assert.equal(eventChoice.nextState.factions.fac_cao.gold, 4_940);
+  const recruited = stepGame(eventChoice.nextState, {
     type: "recruitGeneral", cityId: "city_xuchang", generalId: "gen_liuye",
-  }, newMonth.nextRng);
+  }, eventChoice.nextRng);
 
   assert.equal(recruited.ok, true);
   assert.equal(recruited.nextState.generals.gen_liuye.factionId, "fac_cao");
   assert.equal(recruited.nextState.generals.gen_liuye.loyalty, 70);
-  assert.equal(recruited.nextState.factions.fac_cao.gold, 2050);
+  assert.equal(recruited.nextState.factions.fac_cao.gold, 4_640);
   assert.equal(recruited.events[0].type, "generalRecruited");
 });
 
@@ -177,6 +190,238 @@ test("successful diplomacy creates a six-month truce and expiry restores hostili
   assert.equal(expired.nextState.factions.fac_cao.diplomacyUsedThisTurn, false);
 });
 
+test("monthly settlement updates resources and supply before triggering a one-time event", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const settled = stepGame(initial, { type: "endTurn" }, createRng(81));
+  assert.equal(settled.ok, true);
+  assert.equal(settled.nextState.month, 2);
+  assert.equal(settled.nextState.phase, "event");
+  assert.equal(settled.nextState.pendingEventId, "evt_supply_report");
+  assert.equal(settled.nextState.factions.fac_cao.gold, 5_190);
+  assert.equal(settled.nextState.factions.fac_cao.food, 19_200);
+  assert.equal(settled.nextState.factions.fac_yuan.gold, 5_100);
+  assert.equal(settled.nextState.factions.fac_yuan.food, 18_380);
+  assert.equal(settled.events.filter((event) => event.type === "monthlySettlement").length, 2);
+  assert.ok(settled.events.some((event) => event.type === "eventTriggered" && event.eventId === "evt_supply_report"));
+  assert.deepEqual(listLegalCommands(settled.nextState, "fac_cao"), [
+    { type: "chooseEvent", choiceId: "choice_store_gold" },
+    { type: "chooseEvent", choiceId: "choice_reward_general" },
+  ]);
+
+  const resolved = stepGame(settled.nextState, { type: "chooseEvent", choiceId: "choice_store_gold" }, settled.nextRng);
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.nextState.phase, "strategy");
+  assert.equal(resolved.nextState.factions.fac_cao.gold, 4_990);
+  assert.deepEqual(resolved.nextState.resolvedEventIds, ["evt_supply_report"]);
+  const march = stepGame(resolved.nextState, { type: "endTurn" }, resolved.nextRng);
+  assert.equal(march.ok, true);
+  assert.equal(march.nextState.month, 3);
+  assert.equal(march.nextState.phase, "strategy");
+  assert.equal(march.events.some((event) => event.type === "eventTriggered"), false);
+});
+
+test("AI strategy commands are recorded as selected actions and preserve player control", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const aiAction = { type: "aiAction", factionId: "fac_yuan", command: { type: "developCity", cityId: "city_ye" } };
+  const result = stepGame(initial, aiAction, createRng(83));
+  assert.equal(result.ok, true);
+  assert.equal(result.nextState.activeFactionId, "fac_cao");
+  assert.equal(result.nextState.cities.city_ye.development, 89);
+  assert.equal(result.nextState.factions.fac_yuan.gold, 2_150);
+  assert.equal(result.events[0].type, "cityDevelopmentImproved");
+  assert.deepEqual(stepGame(initial, { ...aiAction, factionId: "fac_cao" }, createRng(83)).error, {
+    code: "invalid-ai-faction", factionId: "fac_cao",
+  });
+});
+
+test("disconnected cities lose supply, morale, and troops at monthly settlement", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const isolated = {
+    ...initial,
+    cities: {
+      ...initial.cities,
+      city_xuchang: { ...initial.cities.city_xuchang, factionId: "fac_yuan" },
+    },
+  };
+  const settled = stepGame(isolated, { type: "endTurn" }, createRng(82));
+  assert.equal(settled.ok, true);
+  assert.equal(settled.nextState.cities.city_runan.isSupplied, false);
+  assert.equal(settled.nextState.cities.city_runan.troops, 11_400);
+  assert.equal(settled.nextState.cities.city_runan.morale, 76);
+  assert.ok(settled.events.some((event) => event.type === "citySupplyChanged" && event.cityId === "city_runan" && !event.isSupplied));
+});
+
+test("march starts an adjacent hex battle and retreat returns survivors to the source city", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const rng = createRng(42);
+  const commands = listLegalCommands(initial, "fac_cao");
+  assert.ok(commands.some((command) => command.type === "march" && command.sourceCityId === "city_luoyang" && command.targetCityId === "city_ye"));
+
+  const started = stepGame(initial, {
+    type: "march", sourceCityId: "city_luoyang", targetCityId: "city_ye", generalId: "gen_xuhuang", troops: 5_000,
+  }, rng);
+  assert.equal(started.ok, true);
+  assert.equal(started.nextState.phase, "battle");
+  assert.equal(started.nextState.activeFactionId, "fac_cao");
+  assert.equal(started.nextState.cities.city_luoyang.troops, 9_000);
+  assert.equal(started.nextState.battle.tiles.length, 25);
+  assert.equal(started.nextState.battle.units.gen_xuhuang.position.q, 0);
+  assert.equal(started.events[0].type, "battleStarted");
+  assert.ok(listLegalCommands(started.nextState, "fac_cao").some((command) => command.type === "moveBattleUnit" && command.generalId === "gen_xuhuang"));
+
+  const moved = stepGame(started.nextState, {
+    type: "moveBattleUnit", generalId: "gen_xuhuang", destination: { q: 1, r: 2 },
+  }, started.nextRng);
+  assert.equal(moved.ok, true);
+  assert.equal(moved.nextState.battle.units.gen_xuhuang.position.q, 1);
+  assert.equal(moved.nextRng.cursor, started.nextRng.cursor);
+  assert.deepEqual(stepGame(moved.nextState, {
+    type: "moveBattleUnit", generalId: "gen_xuhuang", destination: { q: 2, r: 2 },
+  }, moved.nextRng).error, { code: "battle-unit-already-acted", generalId: "gen_xuhuang" });
+
+  const retreated = stepGame(started.nextState, { type: "retreatBattle" }, started.nextRng);
+  assert.equal(retreated.ok, true);
+  assert.equal(retreated.nextState.phase, "strategy");
+  assert.equal(retreated.nextState.battle, null);
+  assert.equal(retreated.nextState.cities.city_luoyang.troops, 13_500);
+  assert.equal(retreated.nextState.cities.city_ye.troops, 24_000);
+  assert.deepEqual(retreated.events.map((event) => event.type), ["battleRetreated", "battleResolved"]);
+});
+
+test("a routed attacker returns strategy control to the player after defender counterattack", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const weakGarrison = {
+    ...initial,
+    cities: {
+      ...initial.cities,
+      city_luoyang: { ...initial.cities.city_luoyang, troops: 1_000, morale: 1 },
+    },
+  };
+  const started = stepGame(weakGarrison, {
+    type: "march", sourceCityId: "city_luoyang", targetCityId: "city_ye", generalId: "gen_xuhuang", troops: 1_000,
+  }, createRng(11));
+  assert.equal(started.ok, true);
+  const battle = started.nextState.battle;
+  const defenderTurn = {
+    ...started.nextState,
+    battle: {
+      ...battle,
+      activeFactionId: "fac_yuan",
+      units: {
+        ...battle.units,
+        gen_xuhuang: { ...battle.units.gen_xuhuang, position: { q: 3, r: 1 } },
+        gen_yuantan: { ...battle.units.gen_yuantan, position: { q: 4, r: 1 } },
+      },
+    },
+  };
+  const counterattack = stepGame(defenderTurn, {
+    type: "attackBattleUnit", attackerGeneralId: "gen_yuantan", targetGeneralId: "gen_xuhuang",
+  }, started.nextRng);
+  assert.equal(counterattack.ok, true);
+  assert.equal(counterattack.nextState.phase, "strategy");
+  assert.equal(counterattack.nextState.activeFactionId, "fac_cao");
+  assert.equal(counterattack.nextState.battle, null);
+  assert.equal(counterattack.nextState.cities.city_ye.factionId, "fac_yuan");
+  assert.equal(counterattack.events.at(-1).winnerFactionId, "fac_yuan");
+});
+
+test("confuse delays a defender and a routed garrison transfers the city", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const seed = findSeedForBattleRoll(52);
+  const weakGarrison = {
+    ...initial,
+    cities: {
+      ...initial.cities,
+      city_ye: { ...initial.cities.city_ye, troops: 1_000, morale: 1 },
+    },
+  };
+  const started = stepGame(weakGarrison, {
+    type: "march", sourceCityId: "city_luoyang", targetCityId: "city_ye", generalId: "gen_xuhuang", troops: 5_000,
+  }, createRng(seed));
+  assert.equal(started.ok, true);
+
+  const advanced = (state, rng, command) => {
+    const result = stepGame(state, command, rng);
+    assert.equal(result.ok, true, JSON.stringify(result.error));
+    return result;
+  };
+  const movedNear = advanced(started.nextState, started.nextRng, {
+    type: "moveBattleUnit", generalId: "gen_xuhuang", destination: { q: 1, r: 2 },
+  });
+  const defenderTurn = advanced(movedNear.nextState, movedNear.nextRng, { type: "endBattleTurn" });
+  const firstAttackerTurn = advanced(defenderTurn.nextState, defenderTurn.nextRng, { type: "endBattleTurn" });
+  const confused = advanced(firstAttackerTurn.nextState, firstAttackerTurn.nextRng, {
+    type: "useBattleTactic", generalId: "gen_xuhuang", tactic: "confuse", targetGeneralId: "gen_yuantan",
+  });
+  assert.equal(confused.events[0].success, true);
+  assert.equal(confused.nextState.battle.units.gen_yuantan.confusedUntilRound, 2);
+
+  const defenderTurnAfterConfusion = advanced(confused.nextState, confused.nextRng, { type: "endBattleTurn" });
+  assert.deepEqual(listLegalCommands(defenderTurnAfterConfusion.nextState, "fac_yuan"), [{ type: "endBattleTurn" }]);
+  const nextRound = advanced(defenderTurnAfterConfusion.nextState, defenderTurnAfterConfusion.nextRng, { type: "endBattleTurn" });
+  assert.equal(nextRound.nextState.battle.units.gen_yuantan.confusedUntilRound, null);
+
+  const attackerMoved = advanced(nextRound.nextState, nextRound.nextRng, {
+    type: "moveBattleUnit", generalId: "gen_xuhuang", destination: { q: 2, r: 2 },
+  });
+  const defenderTurnAgain = advanced(attackerMoved.nextState, attackerMoved.nextRng, { type: "endBattleTurn" });
+  const defenderMoved = advanced(defenderTurnAgain.nextState, defenderTurnAgain.nextRng, {
+    type: "moveBattleUnit", generalId: "gen_yuantan", destination: { q: 4, r: 1 },
+  });
+  const attackerTurn = advanced(defenderMoved.nextState, defenderMoved.nextRng, { type: "endBattleTurn" });
+  const attackerMovedAgain = advanced(attackerTurn.nextState, attackerTurn.nextRng, {
+    type: "moveBattleUnit", generalId: "gen_xuhuang", destination: { q: 3, r: 1 },
+  });
+  const defenderTurnThird = advanced(attackerMovedAgain.nextState, attackerMovedAgain.nextRng, { type: "endBattleTurn" });
+  const attackerTurnThird = advanced(defenderTurnThird.nextState, defenderTurnThird.nextRng, { type: "endBattleTurn" });
+  const captured = advanced(attackerTurnThird.nextState, attackerTurnThird.nextRng, {
+    type: "attackBattleUnit", attackerGeneralId: "gen_xuhuang", targetGeneralId: "gen_yuantan",
+  });
+  assert.equal(captured.nextState.phase, "strategy");
+  assert.equal(captured.nextState.battle, null);
+  assert.equal(captured.nextState.cities.city_ye.factionId, "fac_cao");
+  assert.equal(captured.nextState.cities.city_ye.troops, captured.events.find((event) => event.type === "cityCaptured").survivingTroops);
+  assert.equal(captured.nextState.generals.gen_yuantan.factionId, null);
+  assert.ok(captured.events.some((event) => event.type === "cityCaptured"));
+  assert.ok(captured.events.some((event) => event.type === "battleResolved"));
+});
+
+test("fire tactics use seeded rolls and terrain damage while retaining replay determinism", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const started = stepGame(initial, {
+    type: "march", sourceCityId: "city_luoyang", targetCityId: "city_ye", generalId: "gen_xuhuang", troops: 5_000,
+  }, createRng(2026));
+  assert.equal(started.ok, true);
+  const moved = stepGame(started.nextState, {
+    type: "moveBattleUnit", generalId: "gen_xuhuang", destination: { q: 1, r: 2 },
+  }, started.nextRng);
+  const defenderTurn = stepGame(moved.nextState, { type: "endBattleTurn" }, moved.nextRng);
+  const defenderMoved = stepGame(defenderTurn.nextState, {
+    type: "moveBattleUnit", generalId: "gen_yuantan", destination: { q: 4, r: 1 },
+  }, defenderTurn.nextRng);
+  const attackerTurn = stepGame(defenderMoved.nextState, { type: "endBattleTurn" }, defenderMoved.nextRng);
+  const attackerMoved = stepGame(attackerTurn.nextState, {
+    type: "moveBattleUnit", generalId: "gen_xuhuang", destination: { q: 2, r: 2 },
+  }, attackerTurn.nextRng);
+  assert.equal(attackerMoved.ok, true);
+  const defenderTurnAgain = stepGame(attackerMoved.nextState, { type: "endBattleTurn" }, attackerMoved.nextRng);
+  const attackerTurnAgain = stepGame(defenderTurnAgain.nextState, { type: "endBattleTurn" }, defenderTurnAgain.nextRng);
+  assert.ok(listLegalCommands(attackerTurnAgain.nextState, "fac_cao").some((command) => command.type === "useBattleTactic" && command.tactic === "fire"));
+
+  const command = { type: "useBattleTactic", generalId: "gen_xuhuang", tactic: "fire", targetGeneralId: "gen_yuantan" };
+  const fire = stepGame(attackerTurnAgain.nextState, command, attackerTurnAgain.nextRng);
+  const repeated = stepGame(attackerTurnAgain.nextState, command, attackerTurnAgain.nextRng);
+  assert.equal(fire.ok, true);
+  assert.deepEqual(fire, repeated);
+  assert.equal(fire.events[0].type, "battleTacticResolved");
+  assert.equal(fire.events[0].tactic, "fire");
+  assert.ok(fire.events[0].roll >= 1 && fire.events[0].roll <= 100);
+  if (fire.events[0].success) {
+    assert.ok(fire.events[0].powerRoll >= 80 && fire.events[0].powerRoll <= 120);
+    assert.ok(fire.events[0].casualties > 0);
+  }
+});
+
 test("city delegation runs its policy at turn end and disables direct city commands", () => {
   const initial = createInitialState(scenario, "fac_cao");
   const delegated = stepGame(initial, {
@@ -196,9 +441,12 @@ test("city delegation runs its policy at turn end and disables direct city comma
   assert.equal(advanced.ok, true);
   assert.equal(advanced.nextState.month, 2);
   assert.equal(advanced.nextState.cities.city_xuchang.commerce, 81);
-  assert.equal(advanced.nextState.factions.fac_cao.gold, 2300);
+  assert.equal(advanced.nextState.factions.fac_cao.gold, 5_140);
+  assert.equal(advanced.nextState.phase, "event");
   assert.equal(advanced.nextState.cities.city_xuchang.actedThisTurn, false);
-  assert.deepEqual(advanced.events.map((event) => event.type), ["cityCommerceImproved", "turnAdvanced"]);
+  assert.deepEqual(advanced.events.map((event) => event.type), [
+    "cityCommerceImproved", "monthlySettlement", "monthlySettlement", "turnAdvanced", "eventTriggered",
+  ]);
 });
 
 test("invalid ownership, phase, action reuse, and insufficient funds are rejected without mutation", () => {
@@ -271,14 +519,12 @@ test("ending a strategy turn advances the month and resets action flags", () => 
   assert.equal(result.nextState.year, 200);
   assert.equal(result.nextState.cities.city_xuchang.actedThisTurn, false);
   assert.equal(result.nextState.generals.gen_caocao.actedThisTurn, false);
-  assert.deepEqual(result.events, [{
-    type: "turnAdvanced",
-    factionId: "fac_cao",
-    previousYear: 200,
-    previousMonth: 1,
-    year: 200,
-    month: 2,
-  }]);
+  assert.deepEqual(result.events.map((event) => event.type), [
+    "monthlySettlement", "monthlySettlement", "turnAdvanced", "eventTriggered",
+  ]);
+  assert.deepEqual(result.events[2], {
+    type: "turnAdvanced", factionId: "fac_cao", previousYear: 200, previousMonth: 1, year: 200, month: 2,
+  });
 });
 
 test("the December turn wraps to January of the next year", () => {

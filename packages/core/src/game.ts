@@ -1,11 +1,18 @@
 import type {
+  BattleId,
+  BattleState,
+  BattleTerrain,
+  BattleUnit,
   CityId,
   DelegationPolicy,
   DomainError,
   DomainEvent,
   FactionId,
+  FactionActionCommand,
+  GeneralId,
   GameCommand,
   GameState,
+  HexCoordinate,
   RelationStatus,
   RngState,
   StepGameResult,
@@ -23,9 +30,139 @@ const GENERAL_SEARCH_COST = 50;
 const GENERAL_RECRUITMENT_COST = 300;
 const DIPLOMACY_COST = 200;
 const TRUCE_DURATION_MONTHS = 6;
+const MAX_MARCH_TROOPS = 20_000;
+const BATTLE_MAP_SIZE = 5;
 
 export function listLegalCommands(state: GameState, factionId: FactionId): readonly GameCommand[] {
+  if (state.phase === "event") {
+    return listEventCommands(state, factionId);
+  }
+  if (state.phase === "battle") {
+    return listBattleCommands(state, factionId);
+  }
   return listCommandsForFaction(state, factionId, false);
+}
+
+export function listDelegatedActions(state: GameState): readonly GameCommand[] {
+  if (state.phase !== "strategy" || state.activeFactionId !== state.playerFactionId) {
+    return [];
+  }
+
+  return Object.values(state.cities)
+    .filter((city) => city.factionId === state.activeFactionId && city.delegationPolicy !== null && !city.actedThisTurn)
+    .sort((left, right) => left.id.localeCompare(right.id))
+    .flatMap((city) => {
+      const command = chooseDelegatedCommand(state, city.id, city.delegationPolicy!);
+      return command === null
+        ? []
+        : [{ type: "delegatedAction" as const, cityId: city.id, command: command as FactionActionCommand }];
+    });
+}
+
+function listBattleCommands(state: GameState, factionId: FactionId): GameCommand[] {
+  const battle = state.battle;
+  if (battle === null || battle.activeFactionId !== factionId) {
+    return [];
+  }
+
+  const commands: GameCommand[] = [];
+  const units = Object.values(battle.units).sort((left, right) => left.generalId.localeCompare(right.generalId));
+  for (const unit of units) {
+    if (unit.factionId !== factionId || !isBattleUnitReady(unit, battle)) {
+      continue;
+    }
+    const movementRange = battleMovementRange(state, unit.generalId);
+    for (const position of reachableBattlePositions(battle, unit, movementRange)) {
+      commands.push({ type: "moveBattleUnit", generalId: unit.generalId, destination: position });
+    }
+    for (const target of units) {
+      if (target.factionId === factionId || target.troops <= 0 || target.morale <= 0) {
+        continue;
+      }
+      const distance = hexDistance(unit.position, target.position);
+      if (distance <= 1) {
+        commands.push({ type: "attackBattleUnit", attackerGeneralId: unit.generalId, targetGeneralId: target.generalId });
+      }
+      if (distance <= 2) {
+        commands.push({ type: "useBattleTactic", generalId: unit.generalId, tactic: "fire", targetGeneralId: target.generalId });
+      }
+      if (distance <= 3) {
+        commands.push({ type: "useBattleTactic", generalId: unit.generalId, tactic: "confuse", targetGeneralId: target.generalId });
+      }
+    }
+    commands.push({ type: "useBattleTactic", generalId: unit.generalId, tactic: "rally" });
+  }
+
+  if (factionId === battle.attackerFactionId) {
+    commands.push({ type: "retreatBattle" });
+  }
+  commands.push({ type: "endBattleTurn" });
+  return commands;
+}
+
+function isBattleUnitReady(unit: BattleUnit, battle: BattleState): boolean {
+  return unit.troops > 0 && unit.morale > 0 && !unit.actedThisRound && unit.confusedUntilRound !== battle.round;
+}
+
+function hexDistance(left: HexCoordinate, right: HexCoordinate): number {
+  return Math.max(Math.abs(left.q - right.q), Math.abs(left.r - right.r), Math.abs(left.q + left.r - right.q - right.r));
+}
+
+function adjacentHexes(position: HexCoordinate): HexCoordinate[] {
+  return [
+    { q: position.q + 1, r: position.r },
+    { q: position.q - 1, r: position.r },
+    { q: position.q, r: position.r + 1 },
+    { q: position.q, r: position.r - 1 },
+    { q: position.q + 1, r: position.r - 1 },
+    { q: position.q - 1, r: position.r + 1 },
+  ];
+}
+
+function battleMovementRange(state: GameState, generalId: GeneralId): number {
+  const general = state.generals[generalId];
+  const bonus = general?.traitId === null || general?.traitId === undefined
+    ? 0
+    : state.traits.find((trait) => trait.id === general.traitId && trait.effect === "mobility")?.bonus ?? 0;
+  return 1 + (bonus > 0 ? 1 : 0);
+}
+
+function reachableBattlePositions(battle: BattleState, unit: BattleUnit, movementBudget: number): HexCoordinate[] {
+  const occupied = new Set(Object.values(battle.units)
+    .filter((other) => other.generalId !== unit.generalId && other.troops > 0 && other.morale > 0)
+    .map((other) => coordinateKey(other.position)));
+  const tileByPosition = new Map(battle.tiles.map((tile) => [coordinateKey(tile.position), tile]));
+  const costs = new Map<string, number>([[coordinateKey(unit.position), 0]]);
+  const frontier = [unit.position];
+  while (frontier.length > 0) {
+    const current = frontier.shift()!;
+    const currentCost = costs.get(coordinateKey(current))!;
+    for (const next of adjacentHexes(current)) {
+      const key = coordinateKey(next);
+      const tile = tileByPosition.get(key);
+      if (tile === undefined || occupied.has(key)) {
+        continue;
+      }
+      const nextCost = currentCost + movementCost(tile.terrain);
+      if (nextCost > movementBudget || nextCost >= (costs.get(key) ?? Number.POSITIVE_INFINITY)) {
+        continue;
+      }
+      costs.set(key, nextCost);
+      frontier.push(next);
+    }
+  }
+  return [...costs.keys()]
+    .filter((key) => key !== coordinateKey(unit.position))
+    .map((key) => tileByPosition.get(key)!.position)
+    .sort((left, right) => left.r - right.r || left.q - right.q);
+}
+
+function movementCost(terrain: BattleTerrain): number {
+  return terrain === "forest" || terrain === "hill" || terrain === "river" ? 2 : 1;
+}
+
+function coordinateKey(position: HexCoordinate): string {
+  return `${position.q},${position.r}`;
 }
 
 function listCommandsForFaction(state: GameState, factionId: FactionId, includeDelegatedCities: boolean): GameCommand[] {
@@ -75,6 +212,24 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
           }
         }
       }
+      if (city.troops >= 1_000) {
+        const defendingTargets = city.adjacentCityIds
+          .map((targetCityId) => state.cities[targetCityId])
+          .filter((target): target is NonNullable<typeof target> => target !== undefined
+            && target.troops > 0
+            && relationBetween(state.diplomacy, faction.id, target.factionId) === "hostile"
+            && Object.values(state.generals).some((general) => general.cityId === target.id && general.factionId === target.factionId));
+        const commanders = Object.values(state.generals).filter(
+          (general) => general.cityId === city.id && general.factionId === faction.id && !general.actedThisTurn,
+        );
+        for (const target of defendingTargets) {
+          for (const commander of commanders) {
+            for (let count = 1_000; count <= Math.min(MAX_MARCH_TROOPS, city.troops); count += 1_000) {
+              commands.push({ type: "march", sourceCityId: city.id, targetCityId: target.id, generalId: commander.id, troops: count });
+            }
+          }
+        }
+      }
     }
     for (const policy of ["economy", "military", "balanced"] as const) {
       if (city.delegationPolicy !== policy) {
@@ -121,9 +276,92 @@ export function stepGame(state: GameState, command: GameCommand, rng: RngState):
       return recruitGeneral(state, command.cityId, command.generalId, rng);
     case "negotiate":
       return negotiate(state, command.targetFactionId, command.objective, rng);
+    case "march":
+      return march(state, command.sourceCityId, command.targetCityId, command.generalId, command.troops, rng);
+    case "moveBattleUnit":
+      return moveBattleUnit(state, command.generalId, command.destination, rng);
+    case "attackBattleUnit":
+      return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng);
+    case "useBattleTactic":
+      return useBattleTactic(state, command.generalId, command.tactic, command.targetGeneralId, rng);
+    case "endBattleTurn":
+      return endBattleTurn(state, rng);
+    case "retreatBattle":
+      return retreatBattle(state, rng);
+    case "chooseEvent":
+      return chooseEvent(state, command.choiceId, rng);
+    case "delegatedAction":
+      return applyDelegatedAction(state, command.cityId, command.command, rng);
+    case "aiAction":
+      return applyAiAction(state, command.factionId, command.command, rng);
     case "endTurn":
       return endTurn(state, rng);
   }
+}
+
+function applyDelegatedAction(state: GameState, cityId: CityId, command: FactionActionCommand, rng: RngState): StepGameResult {
+  if (state.phase !== "strategy") {
+    return reject({ code: "invalid-phase", phase: state.phase });
+  }
+  const city = state.cities[cityId];
+  if (city === undefined) {
+    return reject({ code: "city-not-found", cityId });
+  }
+  if (city.factionId !== state.activeFactionId) {
+    return reject({ code: "city-not-owned", cityId, factionId: state.activeFactionId });
+  }
+  if (city.actedThisTurn) {
+    return reject({ code: "city-already-acted", cityId });
+  }
+  if (city.delegationPolicy === null) {
+    return reject({ code: "delegated-action-unavailable", cityId });
+  }
+
+  const expected = chooseDelegatedCommand(state, cityId, city.delegationPolicy);
+  if (expected === null || !sameCommand(expected, command)) {
+    return reject({ code: "delegated-action-unavailable", cityId });
+  }
+
+  const actionState: GameState = {
+    ...state,
+    cities: { ...state.cities, [cityId]: { ...city, delegationPolicy: null } },
+  };
+  const result = stepGame(actionState, command, rng);
+  if (!result.ok) {
+    return result;
+  }
+  return {
+    ...result,
+    nextState: {
+      ...result.nextState,
+      cities: {
+        ...result.nextState.cities,
+        [cityId]: { ...result.nextState.cities[cityId]!, delegationPolicy: city.delegationPolicy },
+      },
+    },
+  };
+}
+
+function sameCommand(left: GameCommand, right: FactionActionCommand): boolean {
+  const canonical = (command: GameCommand | FactionActionCommand): string => JSON.stringify(
+    Object.fromEntries(Object.entries(command).sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey))),
+  );
+  return canonical(left) === canonical(right);
+}
+
+function applyAiAction(state: GameState, factionId: FactionId, command: FactionActionCommand, rng: RngState): StepGameResult {
+  if (state.phase !== "strategy" || state.factions[factionId] === undefined || factionId === state.playerFactionId) {
+    return reject({ code: "invalid-ai-faction", factionId });
+  }
+  const aiState = { ...state, activeFactionId: factionId };
+  const result = stepGame(aiState, command, rng);
+  if (!result.ok) {
+    return result;
+  }
+  return {
+    ...result,
+    nextState: { ...result.nextState, activeFactionId: state.playerFactionId },
+  };
 }
 
 function endTurn(state: GameState, rng: RngState): StepGameResult {
@@ -139,6 +377,9 @@ function endTurn(state: GameState, rng: RngState): StepGameResult {
     ...delegatedActions.state,
     year,
     month,
+    phase: "strategy",
+    pendingEventId: null,
+    triggeredEventIds: [],
     diplomacy: expired.diplomacy,
     factions: Object.fromEntries(
       Object.entries(delegatedActions.state.factions).map(([factionId, faction]) => [
@@ -153,14 +394,17 @@ function endTurn(state: GameState, rng: RngState): StepGameResult {
       Object.entries(delegatedActions.state.generals).map(([generalId, general]) => [generalId, { ...general, actedThisTurn: false }]),
     ),
   };
+  const settlement = settleMonthlyEconomy(nextState);
+  const eventCheck = triggerNextEvent(settlement.state);
 
   return {
     ok: true,
-    nextState,
+    nextState: eventCheck.state,
     nextRng: delegatedActions.rng,
     events: [
       ...delegatedActions.events,
       ...expired.events,
+      ...settlement.events,
       {
         type: "turnAdvanced",
         factionId: state.activeFactionId,
@@ -169,8 +413,185 @@ function endTurn(state: GameState, rng: RngState): StepGameResult {
         year,
         month,
       },
+      ...eventCheck.events,
     ],
   };
+}
+
+function listEventCommands(state: GameState, factionId: FactionId): GameCommand[] {
+  if (state.activeFactionId !== factionId || state.pendingEventId === null) {
+    return [];
+  }
+  const gameEvent = state.events.find((event) => event.id === state.pendingEventId);
+  return gameEvent?.choices.map((choice) => ({ type: "chooseEvent", choiceId: choice.id })) ?? [];
+}
+
+function chooseEvent(state: GameState, choiceId: string, rng: RngState): StepGameResult {
+  if (state.phase !== "event" || state.pendingEventId === null) {
+    return reject({ code: "event-not-pending" });
+  }
+  const event = state.events.find((candidate) => candidate.id === state.pendingEventId);
+  const choice = event?.choices.find((candidate) => candidate.id === choiceId);
+  if (event === undefined || choice === undefined) {
+    return reject({ code: "event-choice-not-found", choiceId });
+  }
+
+  let factions = state.factions;
+  let generals = state.generals;
+  for (const effect of choice.effects) {
+    if (effect.type === "adjustFactionGold") {
+      const faction = factions[effect.factionId];
+      if (faction !== undefined) {
+        factions = {
+          ...factions,
+          [faction.id]: { ...faction, gold: Math.max(0, faction.gold + effect.delta) },
+        };
+      }
+    } else {
+      const general = generals[effect.generalId];
+      if (general !== undefined) {
+        generals = {
+          ...generals,
+          [general.id]: { ...general, loyalty: clamp(general.loyalty + effect.delta, 0, 100) },
+        };
+      }
+    }
+  }
+  const resolvedEventIds = event.trigger.onceOnly && !state.resolvedEventIds.includes(event.id)
+    ? [...state.resolvedEventIds, event.id]
+    : state.resolvedEventIds;
+  const resolved: GameState = {
+    ...state,
+    phase: "strategy",
+    pendingEventId: null,
+    resolvedEventIds,
+    factions,
+    generals,
+  };
+  const nextEvent = triggerNextEvent(resolved);
+  return {
+    ok: true,
+    nextState: nextEvent.state,
+    nextRng: rng,
+    events: [
+      { type: "eventChoiceResolved", eventId: event.id, choiceId },
+      ...nextEvent.events,
+    ],
+  };
+}
+
+function triggerNextEvent(state: GameState): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
+  const event = [...state.events]
+    .sort((left, right) => left.id.localeCompare(right.id))
+    .find((candidate) => matchesEvent(state, candidate));
+  if (event === undefined) {
+    return { state, events: [] };
+  }
+  return {
+    state: {
+      ...state,
+      phase: "event",
+      pendingEventId: event.id,
+      triggeredEventIds: [...state.triggeredEventIds, event.id],
+    },
+    events: [{ type: "eventTriggered", eventId: event.id, title: event.title }],
+  };
+}
+
+function matchesEvent(state: GameState, event: GameState["events"][number]): boolean {
+  if (state.triggeredEventIds.includes(event.id) || (event.trigger.onceOnly && state.resolvedEventIds.includes(event.id))) {
+    return false;
+  }
+  const { trigger } = event;
+  if (trigger.minYear !== null && state.year < trigger.minYear) return false;
+  if (trigger.maxYear !== null && state.year > trigger.maxYear) return false;
+  if (trigger.month !== null && state.month !== trigger.month) return false;
+  if (trigger.requiredCityOwner !== null
+    && state.cities[trigger.requiredCityOwner.cityId]?.factionId !== trigger.requiredCityOwner.factionId) return false;
+  if (trigger.requiredGeneralInCity !== null) {
+    const general = state.generals[trigger.requiredGeneralInCity.generalId];
+    if (general === undefined || general.cityId !== trigger.requiredGeneralInCity.cityId) return false;
+  }
+  return true;
+}
+
+function settleMonthlyEconomy(state: GameState): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
+  const cities = { ...state.cities };
+  const factions = { ...state.factions };
+  const events: DomainEvent[] = [];
+  const factionIds = Object.keys(state.factions).sort();
+
+  for (const factionId of factionIds) {
+    const faction = factions[factionId]!;
+    const ownedCities = Object.values(cities)
+      .filter((city) => city.factionId === faction.id)
+      .sort((left, right) => left.id.localeCompare(right.id));
+    const supplied = suppliedCitiesForFaction({ ...state, cities }, faction.id, ownedCities);
+    let goldIncome = 0;
+    let foodIncome = 0;
+    let maintenance = 0;
+    let totalTroops = 0;
+    for (const city of ownedCities) {
+      const isSupplied = supplied.has(city.id);
+      if (city.isSupplied !== isSupplied) {
+        events.push({ type: "citySupplyChanged", cityId: city.id, factionId: faction.id, isSupplied });
+      }
+      cities[city.id] = { ...city, isSupplied };
+      goldIncome += Math.floor(city.commerce * (isSupplied ? 10 : 5));
+      foodIncome += Math.floor(city.irrigation * (isSupplied ? 60 : 30));
+      maintenance += Math.ceil(city.troops / 10);
+      totalTroops += city.troops;
+    }
+    const availableFood = faction.food + foodIncome;
+    const foodShortage = Math.max(0, maintenance - availableFood);
+    let troopAttrition = 0;
+    for (const city of ownedCities) {
+      const updatedCity = cities[city.id]!;
+      const isolatedLoss = updatedCity.isSupplied ? 0 : Math.ceil(updatedCity.troops * 0.05);
+      const shortageLoss = foodShortage === 0 ? 0 : Math.ceil(updatedCity.troops * foodShortage / Math.max(1, totalTroops));
+      const losses = Math.min(updatedCity.troops, isolatedLoss + shortageLoss);
+      const morale = clamp(updatedCity.morale + (updatedCity.isSupplied ? 2 : -5) - (foodShortage > 0 ? 5 : 0), 0, 100);
+      troopAttrition += losses;
+      cities[city.id] = { ...updatedCity, troops: updatedCity.troops - losses, morale };
+    }
+    factions[faction.id] = {
+      ...faction,
+      gold: faction.gold + goldIncome,
+      food: Math.max(0, availableFood - maintenance),
+    };
+    events.push({
+      type: "monthlySettlement", factionId: faction.id, goldIncome, foodIncome,
+      maintenance, foodShortage, troopAttrition,
+    });
+  }
+  return { state: { ...state, cities, factions }, events };
+}
+
+function suppliedCitiesForFaction(
+  state: GameState,
+  factionId: FactionId,
+  ownedCities: readonly GameState["cities"][string][],
+): Set<CityId> {
+  const ownedIds = new Set(ownedCities.map((city) => city.id));
+  if (ownedIds.size === 0) {
+    return new Set();
+  }
+  const faction = state.factions[factionId]!;
+  const rulerCity = state.generals[faction.rulerGeneralId]?.cityId;
+  const origin = rulerCity !== undefined && ownedIds.has(rulerCity) ? rulerCity : [...ownedIds].sort()[0]!;
+  const supplied = new Set<CityId>([origin]);
+  const frontier = [origin];
+  while (frontier.length > 0) {
+    const city = state.cities[frontier.shift()!]!;
+    for (const neighborId of city.adjacentCityIds) {
+      if (!ownedIds.has(neighborId) || supplied.has(neighborId)) {
+        continue;
+      }
+      supplied.add(neighborId);
+      frontier.push(neighborId);
+    }
+  }
+  return supplied;
 }
 
 function developCity(
@@ -569,6 +990,513 @@ function negotiate(
       type: "diplomacySucceeded", factionId: faction.id, targetFactionId, objective,
       relationStatus, expiresAtMonth, roll: random.value, successChance, goldSpent: DIPLOMACY_COST,
     }],
+  };
+}
+
+function march(
+  state: GameState,
+  sourceCityId: CityId,
+  targetCityId: CityId,
+  generalId: GeneralId,
+  troops: number,
+  rng: RngState,
+): StepGameResult {
+  const context = getAvailableOwnedCity(state, sourceCityId);
+  if (!context.ok) {
+    return context.result;
+  }
+  const { city: sourceCity, faction } = context;
+  const targetCity = state.cities[targetCityId];
+  if (targetCity === undefined) {
+    return reject({ code: "city-not-found", cityId: targetCityId });
+  }
+  if (!sourceCity.adjacentCityIds.includes(targetCityId)) {
+    return reject({ code: "city-not-adjacent", sourceCityId, targetCityId });
+  }
+  if (targetCity.factionId === faction.id || relationBetween(state.diplomacy, faction.id, targetCity.factionId) !== "hostile") {
+    return reject({ code: "target-not-hostile", targetCityId });
+  }
+  if (!Number.isInteger(troops) || troops < 1_000 || troops > MAX_MARCH_TROOPS || troops % 1_000 !== 0 || troops > sourceCity.troops) {
+    return reject({ code: "invalid-army-size", troops });
+  }
+  const general = state.generals[generalId];
+  if (general === undefined || general.factionId !== faction.id || general.cityId !== sourceCityId) {
+    return reject({ code: "general-not-at-city", generalId, cityId: sourceCityId });
+  }
+  if (general.actedThisTurn) {
+    return reject({ code: "general-already-acted", generalId });
+  }
+  if (targetCity.troops <= 0) {
+    return reject({ code: "city-garrison-empty", cityId: targetCityId });
+  }
+  const defender = Object.values(state.generals)
+    .filter((candidate) => candidate.factionId === targetCity.factionId && candidate.cityId === targetCityId)
+    .sort((left, right) => right.stats.might - left.stats.might || left.id.localeCompare(right.id))[0];
+  if (defender === undefined) {
+    return reject({ code: "no-defending-general", cityId: targetCityId });
+  }
+
+  const terrainRoll = nextInt(rng, 0, 2);
+  const battleId = `battle_${state.year}_${state.month}_${sourceCityId}_${targetCityId}_${rng.cursor}` as BattleId;
+  const battle: BattleState = {
+    id: battleId,
+    sourceCityId,
+    targetCityId,
+    attackerFactionId: faction.id,
+    defenderFactionId: targetCity.factionId,
+    activeFactionId: faction.id,
+    attackerGeneralId: general.id,
+    defenderGeneralId: defender.id,
+    initialAttackerTroops: troops,
+    initialDefenderTroops: targetCity.troops,
+    round: 1,
+    tiles: createBattleTiles(terrainRoll.value),
+    units: {
+      [general.id]: {
+        generalId: general.id,
+        factionId: faction.id,
+        troops,
+        morale: sourceCity.morale,
+        position: { q: 0, r: 2 },
+        actedThisRound: false,
+        confusedUntilRound: null,
+      },
+      [defender.id]: {
+        generalId: defender.id,
+        factionId: targetCity.factionId,
+        troops: targetCity.troops,
+        morale: targetCity.morale,
+        position: { q: 4, r: 2 },
+        actedThisRound: false,
+        confusedUntilRound: null,
+      },
+    },
+  };
+  return {
+    ok: true,
+    nextState: {
+      ...state,
+      phase: "battle",
+      battle,
+      cities: {
+        ...state.cities,
+        [sourceCity.id]: { ...sourceCity, troops: sourceCity.troops - troops, actedThisTurn: true },
+      },
+      generals: {
+        ...state.generals,
+        [general.id]: { ...general, actedThisTurn: true },
+        [defender.id]: { ...defender, actedThisTurn: true },
+      },
+    },
+    nextRng: terrainRoll.nextState,
+    events: [{
+      type: "battleStarted",
+      battleId,
+      sourceCityId,
+      targetCityId,
+      attackerFactionId: faction.id,
+      defenderFactionId: targetCity.factionId,
+      attackerGeneralId: general.id,
+      defenderGeneralId: defender.id,
+      attackerTroops: troops,
+      defenderTroops: targetCity.troops,
+    }],
+  };
+}
+
+function createBattleTiles(variant: number): BattleState["tiles"] {
+  const terrainByPosition = new Map<string, BattleTerrain>();
+  const layouts: readonly (readonly [HexCoordinate, BattleTerrain])[][] = [
+    [[{ q: 1, r: 1 }, "forest"], [{ q: 3, r: 3 }, "forest"], [{ q: 2, r: 1 }, "hill"], [{ q: 2, r: 3 }, "river"]],
+    [[{ q: 1, r: 3 }, "forest"], [{ q: 3, r: 1 }, "forest"], [{ q: 2, r: 0 }, "hill"], [{ q: 2, r: 4 }, "river"]],
+    [[{ q: 1, r: 2 }, "forest"], [{ q: 3, r: 2 }, "forest"], [{ q: 2, r: 1 }, "river"], [{ q: 2, r: 3 }, "hill"]],
+  ];
+  for (const [position, terrain] of layouts[variant]!) {
+    terrainByPosition.set(coordinateKey(position), terrain);
+  }
+  return Array.from({ length: BATTLE_MAP_SIZE * BATTLE_MAP_SIZE }, (_, index) => {
+    const position = { q: Math.floor(index / BATTLE_MAP_SIZE), r: index % BATTLE_MAP_SIZE };
+    const terrain = coordinateKey(position) === "4,2"
+      ? "fort"
+      : terrainByPosition.get(coordinateKey(position)) ?? "plain";
+    return { position, terrain };
+  });
+}
+
+function moveBattleUnit(
+  state: GameState,
+  generalId: GeneralId,
+  destination: HexCoordinate,
+  rng: RngState,
+): StepGameResult {
+  const context = getActiveBattleUnit(state, generalId);
+  if ("result" in context) {
+    return context.result;
+  }
+  const { battle, unit } = context;
+  const reachable = reachableBattlePositions(battle, unit, battleMovementRange(state, generalId));
+  if (!reachable.some((position) => position.q === destination.q && position.r === destination.r)) {
+    return reject({ code: "battle-destination-invalid", destination });
+  }
+  const movedUnit: BattleUnit = { ...unit, position: destination, actedThisRound: true };
+  const nextBattle: BattleState = { ...battle, units: { ...battle.units, [generalId]: movedUnit } };
+  return {
+    ok: true,
+    nextState: { ...state, battle: nextBattle },
+    nextRng: rng,
+    events: [{ type: "battleUnitMoved", battleId: battle.id, generalId, from: unit.position, to: destination }],
+  };
+}
+
+function attackBattleUnit(
+  state: GameState,
+  attackerGeneralId: GeneralId,
+  targetGeneralId: GeneralId,
+  rng: RngState,
+): StepGameResult {
+  const context = getActiveBattleUnit(state, attackerGeneralId);
+  if ("result" in context) {
+    return context.result;
+  }
+  const { battle, unit: attacker } = context;
+  const target = battle.units[targetGeneralId];
+  if (target === undefined || target.factionId === attacker.factionId || target.troops <= 0 || target.morale <= 0) {
+    return reject({ code: "battle-unit-not-found", generalId: targetGeneralId });
+  }
+  if (hexDistance(attacker.position, target.position) > 1) {
+    return reject({ code: "battle-target-out-of-range", generalId: targetGeneralId });
+  }
+
+  const attackerGeneral = state.generals[attackerGeneralId]!;
+  const roll = nextInt(rng, 80, 120);
+  const targetTerrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
+  const baseCasualties = Math.floor(attacker.troops * (50 + attackerGeneral.stats.might) / 1_000);
+  const casualties = Math.min(target.troops, Math.max(100, Math.floor(baseCasualties * roll.value / 100 * terrainDefense(targetTerrain))));
+  const moraleLoss = Math.max(1, Math.ceil(casualties / 250));
+  const updatedBattle: BattleState = {
+    ...battle,
+    units: {
+      ...battle.units,
+      [attackerGeneralId]: { ...attacker, actedThisRound: true },
+      [targetGeneralId]: {
+        ...target,
+        troops: target.troops - casualties,
+        morale: Math.max(0, target.morale - moraleLoss),
+      },
+    },
+  };
+  const event: DomainEvent = {
+    type: "battleAttackResolved",
+    battleId: battle.id,
+    attackerGeneralId,
+    targetGeneralId,
+    casualties,
+    moraleLoss,
+    roll: roll.value,
+  };
+  const nextState = { ...state, battle: updatedBattle };
+  return resolveRoutedBattle(nextState, roll.nextState, [event]) ?? {
+    ok: true,
+    nextState,
+    nextRng: roll.nextState,
+    events: [event],
+  };
+}
+
+function terrainDefense(terrain: BattleTerrain): number {
+  switch (terrain) {
+    case "forest": return 0.82;
+    case "hill": return 0.76;
+    case "river": return 0.9;
+    case "fort": return 0.7;
+    case "plain": return 1;
+  }
+}
+
+function getActiveBattleUnit(
+  state: GameState,
+  generalId: GeneralId,
+): { readonly battle: BattleState; readonly unit: BattleUnit } | { readonly result: StepGameResult } {
+  const battle = state.battle;
+  if (state.phase !== "battle" || battle === null) {
+    return { result: reject({ code: "battle-not-active" }) };
+  }
+  const unit = battle.units[generalId];
+  if (unit === undefined) {
+    return { result: reject({ code: "battle-unit-not-found", generalId }) };
+  }
+  if (unit.factionId !== battle.activeFactionId) {
+    return { result: reject({ code: "battle-unit-not-active", generalId }) };
+  }
+  if (unit.actedThisRound) {
+    return { result: reject({ code: "battle-unit-already-acted", generalId }) };
+  }
+  if (unit.confusedUntilRound === battle.round) {
+    return { result: reject({ code: "battle-unit-confused", generalId }) };
+  }
+  return { battle, unit };
+}
+
+function useBattleTactic(
+  state: GameState,
+  generalId: GeneralId,
+  tactic: "fire" | "confuse" | "rally",
+  targetGeneralId: GeneralId | undefined,
+  rng: RngState,
+): StepGameResult {
+  const context = getActiveBattleUnit(state, generalId);
+  if ("result" in context) {
+    return context.result;
+  }
+  const { battle, unit } = context;
+  const general = state.generals[generalId]!;
+  if (tactic === "rally") {
+    const nextMorale = Math.min(100, unit.morale + 20);
+    const updatedBattle: BattleState = {
+      ...battle,
+      units: { ...battle.units, [generalId]: { ...unit, morale: nextMorale, actedThisRound: true } },
+    };
+    const event: DomainEvent = {
+      type: "battleTacticResolved", battleId: battle.id, generalId, targetGeneralId: null,
+      tactic, success: true, casualties: 0, moraleChange: nextMorale - unit.morale, roll: null, powerRoll: null,
+    };
+    return { ok: true, nextState: { ...state, battle: updatedBattle }, nextRng: rng, events: [event] };
+  }
+
+  if (targetGeneralId === undefined) {
+    return reject({ code: "battle-tactic-target-required", tactic });
+  }
+  const target = battle.units[targetGeneralId];
+  if (target === undefined || target.factionId === unit.factionId || target.troops <= 0 || target.morale <= 0) {
+    return reject({ code: "battle-unit-not-found", generalId: targetGeneralId });
+  }
+  const distance = hexDistance(unit.position, target.position);
+  const maximumRange = tactic === "fire" ? 2 : 3;
+  if (distance > maximumRange) {
+    return reject({ code: "battle-target-out-of-range", generalId: targetGeneralId });
+  }
+
+  const targetGeneral = state.generals[targetGeneralId]!;
+  const tacticsBonus = traitBonus(state, general, "tactics");
+  const successChance = tactic === "fire"
+    ? clamp(40 + Math.floor(general.stats.intellect / 2) + tacticsBonus - Math.floor(targetGeneral.stats.might / 6), 10, 90)
+    : clamp(35 + Math.floor(general.stats.intellect / 2) + tacticsBonus - Math.floor(targetGeneral.stats.intellect / 3), 10, 90);
+  const chanceRoll = nextInt(rng, 1, 100);
+  const success = chanceRoll.value <= successChance;
+  let nextRng = chanceRoll.nextState;
+  let powerRollValue: number | null = null;
+  let casualties = 0;
+  let moraleChange = 0;
+  let nextTarget: BattleUnit = target;
+  if (success && tactic === "fire") {
+    const powerRoll = nextInt(nextRng, 80, 120);
+    nextRng = powerRoll.nextState;
+    powerRollValue = powerRoll.value;
+    const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
+    const terrainBonus = terrain === "forest" ? 1.25 : terrain === "river" ? 0.9 : 1;
+    const baseCasualties = Math.floor(unit.troops * (25 + Math.floor(general.stats.intellect / 2) + tacticsBonus * 2) / 1_000);
+    casualties = Math.min(target.troops, Math.max(100, Math.floor(baseCasualties * powerRoll.value / 100 * terrainBonus)));
+    moraleChange = -Math.max(1, Math.ceil(casualties / 200));
+    nextTarget = {
+      ...target,
+      troops: target.troops - casualties,
+      morale: Math.max(0, target.morale + moraleChange),
+    };
+  } else if (success && tactic === "confuse") {
+    nextTarget = { ...target, confusedUntilRound: battle.round };
+  }
+
+  const updatedBattle: BattleState = {
+    ...battle,
+    units: {
+      ...battle.units,
+      [generalId]: { ...unit, actedThisRound: true },
+      [targetGeneralId]: nextTarget,
+    },
+  };
+  const event: DomainEvent = {
+    type: "battleTacticResolved", battleId: battle.id, generalId, targetGeneralId,
+    tactic, success, casualties, moraleChange,
+    roll: chanceRoll.value, powerRoll: powerRollValue,
+  };
+  const nextState = { ...state, battle: updatedBattle };
+  return resolveRoutedBattle(nextState, nextRng, [event]) ?? {
+    ok: true,
+    nextState,
+    nextRng,
+    events: [event],
+  };
+}
+
+function traitBonus(
+  state: GameState,
+  general: GameState["generals"][string],
+  effect: "development" | "commerce" | "recruitment" | "mobility" | "tactics",
+): number {
+  return general.traitId === null
+    ? 0
+    : state.traits.find((trait) => trait.id === general.traitId && trait.effect === effect)?.bonus ?? 0;
+}
+
+function endBattleTurn(state: GameState, rng: RngState): StepGameResult {
+  const battle = state.battle;
+  if (state.phase !== "battle" || battle === null) {
+    return reject({ code: "battle-not-active" });
+  }
+  if (battle.activeFactionId === battle.attackerFactionId) {
+    return {
+      ok: true,
+      nextState: { ...state, battle: { ...battle, activeFactionId: battle.defenderFactionId } },
+      nextRng: rng,
+      events: [],
+    };
+  }
+  if (battle.activeFactionId !== battle.defenderFactionId) {
+    return reject({ code: "battle-not-active" });
+  }
+  const round = battle.round + 1;
+  const units = Object.fromEntries(Object.entries(battle.units).map(([id, unit]) => [id, {
+    ...unit,
+    actedThisRound: false,
+    confusedUntilRound: unit.confusedUntilRound !== null && unit.confusedUntilRound < round ? null : unit.confusedUntilRound,
+  }]));
+  return {
+    ok: true,
+    nextState: { ...state, battle: { ...battle, activeFactionId: battle.attackerFactionId, round, units } },
+    nextRng: rng,
+    events: [],
+  };
+}
+
+function retreatBattle(state: GameState, rng: RngState): StepGameResult {
+  const battle = state.battle;
+  if (state.phase !== "battle" || battle === null || battle.activeFactionId !== battle.attackerFactionId) {
+    return reject({ code: "battle-retreat-unavailable" });
+  }
+  const attacker = battle.units[battle.attackerGeneralId]!;
+  const defender = battle.units[battle.defenderGeneralId]!;
+  const casualties = Math.min(attacker.troops, Math.ceil(attacker.troops / 10));
+  const survivors = attacker.troops - casualties;
+  const sourceCity = state.cities[battle.sourceCityId]!;
+  const targetCity = state.cities[battle.targetCityId]!;
+  const nextState: GameState = {
+    ...state,
+    phase: "strategy",
+    battle: null,
+    cities: {
+      ...state.cities,
+      [sourceCity.id]: { ...sourceCity, troops: sourceCity.troops + survivors },
+      [targetCity.id]: { ...targetCity, troops: defender.troops },
+    },
+  };
+  return {
+    ok: true,
+    nextState,
+    nextRng: rng,
+    events: [
+      { type: "battleRetreated", battleId: battle.id, factionId: battle.attackerFactionId, survivors, casualties },
+      {
+        type: "battleResolved", battleId: battle.id, winnerFactionId: battle.defenderFactionId,
+        loserFactionId: battle.attackerFactionId, targetCityId: battle.targetCityId, cause: "retreat",
+      },
+    ],
+  };
+}
+
+function resolveRoutedBattle(state: GameState, rng: RngState, precedingEvents: readonly DomainEvent[]): StepGameResult | null {
+  const battle = state.battle;
+  if (state.phase !== "battle" || battle === null) {
+    return null;
+  }
+  const attacker = battle.units[battle.attackerGeneralId]!;
+  const defender = battle.units[battle.defenderGeneralId]!;
+  const attackerRouted = attacker.troops <= 0 || attacker.morale <= 0;
+  const defenderRouted = defender.troops <= 0 || defender.morale <= 0;
+  if (!attackerRouted && !defenderRouted) {
+    return null;
+  }
+  const attackerWon = defenderRouted && !attackerRouted;
+  const winnerFactionId = attackerWon ? battle.attackerFactionId : battle.defenderFactionId;
+  const loserFactionId = attackerWon ? battle.defenderFactionId : battle.attackerFactionId;
+  return finishRoutedBattle(state, rng, precedingEvents, battle, attackerWon, winnerFactionId, loserFactionId);
+}
+
+function finishRoutedBattle(
+  state: GameState,
+  rng: RngState,
+  precedingEvents: readonly DomainEvent[],
+  battle: BattleState,
+  attackerWon: boolean,
+  winnerFactionId: FactionId,
+  loserFactionId: FactionId,
+): StepGameResult {
+  const attacker = battle.units[battle.attackerGeneralId]!;
+  const defender = battle.units[battle.defenderGeneralId]!;
+  const sourceCity = state.cities[battle.sourceCityId]!;
+  const targetCity = state.cities[battle.targetCityId]!;
+  let cities = state.cities;
+  let generals = state.generals;
+  let factions = state.factions;
+  const events = [...precedingEvents];
+
+  if (attackerWon) {
+    cities = {
+      ...cities,
+      [targetCity.id]: {
+        ...targetCity,
+        factionId: battle.attackerFactionId,
+        troops: attacker.troops,
+        morale: Math.max(30, targetCity.morale - 15),
+        delegationPolicy: null,
+        actedThisTurn: true,
+      },
+    };
+    generals = Object.fromEntries(Object.entries(generals).map(([id, general]) => {
+      if (general.cityId === targetCity.id && general.factionId === battle.defenderFactionId) {
+        return [id, { ...general, factionId: null, loyalty: Math.max(0, general.loyalty - 20), isKnown: true, actedThisTurn: true }];
+      }
+      if (id === battle.attackerGeneralId) {
+        return [id, { ...general, cityId: targetCity.id, actedThisTurn: true }];
+      }
+      return [id, general];
+    }));
+    factions = Object.fromEntries(Object.entries(factions).map(([id, faction]) => [id, {
+      ...faction,
+      delegatedCityIds: faction.delegatedCityIds.filter((cityId) => cityId !== targetCity.id),
+    }]));
+    events.push({
+      type: "cityCaptured", cityId: targetCity.id, previousFactionId: battle.defenderFactionId,
+      newFactionId: battle.attackerFactionId, survivingTroops: attacker.troops,
+    });
+  } else {
+    const retreatingSurvivors = Math.floor(attacker.troops / 2);
+    cities = {
+      ...cities,
+      [sourceCity.id]: { ...sourceCity, troops: sourceCity.troops + retreatingSurvivors },
+      [targetCity.id]: { ...targetCity, troops: defender.troops },
+    };
+    generals = {
+      ...generals,
+      [battle.attackerGeneralId]: { ...generals[battle.attackerGeneralId]!, cityId: sourceCity.id, actedThisTurn: true },
+    };
+  }
+  events.push({
+    type: "battleResolved", battleId: battle.id, winnerFactionId, loserFactionId,
+    targetCityId: battle.targetCityId, cause: "routed",
+  });
+  return {
+    ok: true,
+    nextState: {
+      ...state,
+      phase: "strategy",
+      battle: null,
+      activeFactionId: state.playerFactionId,
+      cities,
+      generals,
+      factions,
+    },
+    nextRng: rng,
+    events,
   };
 }
 
