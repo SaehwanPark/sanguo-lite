@@ -12,6 +12,7 @@ export type BattleId = Brand<string, "BattleId">;
 
 export type RelationStatus = "allied" | "hostile" | "neutral";
 export type GamePhase = "strategy" | "battle" | "event" | "ended";
+export type DelegationPolicy = "economy" | "military" | "balanced";
 
 export interface GeneralStats {
   readonly might: number;
@@ -42,10 +43,11 @@ export interface City {
   readonly morale: number;
   readonly troops: number;
   readonly isSupplied: boolean;
+  readonly delegationPolicy: DelegationPolicy | null;
   readonly actedThisTurn: boolean;
 }
 
-export type CityDefinition = Omit<City, "actedThisTurn">;
+export type CityDefinition = Omit<City, "actedThisTurn" | "delegationPolicy">;
 
 export interface General {
   readonly id: GeneralId;
@@ -136,6 +138,10 @@ export interface RngState {
 
 export type GameCommand =
   | { readonly type: "developCity"; readonly cityId: CityId }
+  | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
+  | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
+  | { readonly type: "recruitTroops"; readonly cityId: CityId; readonly count: number }
+  | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
   | { readonly type: "endTurn" };
 
 export type DomainError =
@@ -145,6 +151,11 @@ export type DomainError =
   | { readonly code: "city-not-owned"; readonly cityId: CityId; readonly factionId: FactionId }
   | { readonly code: "city-already-acted"; readonly cityId: CityId }
   | { readonly code: "development-at-maximum"; readonly cityId: CityId }
+  | { readonly code: "city-delegated"; readonly cityId: CityId }
+  | { readonly code: "city-stat-at-maximum"; readonly cityId: CityId; readonly stat: "commerce" | "irrigation" }
+  | { readonly code: "invalid-troop-count"; readonly count: number }
+  | { readonly code: "city-troop-capacity-exceeded"; readonly cityId: CityId; readonly maximum: number }
+  | { readonly code: "insufficient-food"; readonly required: number; readonly available: number }
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
 export type DomainEvent =
@@ -155,6 +166,36 @@ export type DomainEvent =
       readonly previousDevelopment: number;
       readonly newDevelopment: number;
       readonly goldSpent: number;
+    }
+  | {
+      readonly type: "cityCommerceImproved";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly previousCommerce: number;
+      readonly newCommerce: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "cityIrrigationImproved";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly previousIrrigation: number;
+      readonly newIrrigation: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "troopsRecruited";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly count: number;
+      readonly goldSpent: number;
+      readonly foodSpent: number;
+    }
+  | {
+      readonly type: "delegationChanged";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly policy: DelegationPolicy | null;
     }
   | {
       readonly type: "turnAdvanced";
