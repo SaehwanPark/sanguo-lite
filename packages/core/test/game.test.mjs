@@ -84,3 +84,37 @@ test("a city at maximum development is rejected", () => {
 
   assert.deepEqual(result.error, { code: "development-at-maximum", cityId: "city_xuchang" });
 });
+
+test("ending a strategy turn advances the month and resets action flags", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const acted = {
+    ...initial,
+    cities: { ...initial.cities, city_xuchang: { ...initial.cities.city_xuchang, actedThisTurn: true } },
+    generals: { ...initial.generals, gen_caocao: { ...initial.generals.gen_caocao, actedThisTurn: true } },
+  };
+  const result = stepGame(acted, { type: "endTurn" }, createRng(42));
+
+  assert.equal(result.ok, true);
+  assert.equal(result.nextState.month, 2);
+  assert.equal(result.nextState.year, 200);
+  assert.equal(result.nextState.cities.city_xuchang.actedThisTurn, false);
+  assert.equal(result.nextState.generals.gen_caocao.actedThisTurn, false);
+  assert.deepEqual(result.events, [{
+    type: "turnAdvanced",
+    factionId: "fac_cao",
+    previousYear: 200,
+    previousMonth: 1,
+    year: 200,
+    month: 2,
+  }]);
+});
+
+test("the December turn wraps to January of the next year", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const december = { ...initial, year: 200, month: 12 };
+  const result = stepGame(december, { type: "endTurn" }, createRng(42));
+
+  assert.equal(result.ok, true);
+  assert.equal(result.nextState.year, 201);
+  assert.equal(result.nextState.month, 1);
+});
