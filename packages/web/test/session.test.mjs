@@ -246,7 +246,7 @@ test("active browser game restores exact strategy, battle, and event snapshots",
   }
 });
 
-test("active browser game refuses incompatible replay and reports storage failures", async () => {
+test("active browser game resumes the last checkpoint when scenario data changes and reports storage failures", async () => {
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
@@ -262,7 +262,11 @@ test("active browser game refuses incompatible replay and reports storage failur
     assert.equal(saveGameSession(progressed.replay), false);
     assert.equal(hasSavedGameSession(), false);
     assert.equal(clearSavedGameSession(), false);
-    assert.equal(await restoreBrowserSession(scenario, `${scenarioSource} `, progressed.replay), null);
+    const restored = await restoreBrowserSession(scenario, `${scenarioSource} `, progressed.replay);
+    assert.ok(restored);
+    assert.equal(restored.restoreMode, "checkpoint");
+    assert.deepEqual(restored.state, progressed.state);
+    assert.deepEqual(restored.rng, progressed.rng);
   } finally {
     if (previousStorage === undefined) {
       delete globalThis.localStorage;
