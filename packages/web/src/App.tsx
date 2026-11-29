@@ -287,8 +287,10 @@ export function App() {
   const saveConflictRef = useRef(false);
   const activeSessionIdRef = useRef<string | null>(null);
   const newGameButton = useRef<HTMLButtonElement>(null);
+  const campaignNewGameButton = useRef<HTMLButtonElement>(null);
+  const newGameDialogRef = useRef<HTMLElement>(null);
+  const newGameDialogReturnFocusRef = useRef<HTMLElement | null>(null);
   const cancelNewGameButton = useRef<HTMLButtonElement>(null);
-  const confirmNewGameButton = useRef<HTMLButtonElement>(null);
   const monthCloseButtonRef = useRef<HTMLButtonElement>(null);
   const headerContentRef = useRef<HTMLElement>(null);
   const mainContentRef = useRef<HTMLElement>(null);
@@ -519,10 +521,11 @@ export function App() {
   };
 
   const saveCurrentReplay = async () => {
-    if (session === null) return;
+    if (session === null) return false;
     const didSave = await persistReplayDocument(session.replay);
     setSavedReplay(didSave ? session.replay : await loadSavedReplayDocument());
     setNotice(didSave ? "현재 명령 열을 이 기기에 저장했습니다." : "브라우저 저장 공간에 리플레이를 저장하지 못했습니다.");
+    return didSave;
   };
 
   const downloadCurrentReplay = () => {
@@ -549,6 +552,9 @@ export function App() {
 
   const startNewGame = () => {
     if (session !== null && (session.replay.commands.length > 0 || saveStatus.kind === "saved" || saveStatus.kind === "failed" || saveStatus.kind === "conflict")) {
+      newGameDialogReturnFocusRef.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+        ? document.activeElement
+        : newGameButton.current;
       setConfirmNewGame(true);
       return;
     }
@@ -561,35 +567,53 @@ export function App() {
       setSeed(session.replay.seed);
     }
     setConfirmNewGame(false);
-    window.requestAnimationFrame(() => newGameButton.current?.focus());
+    const returnTarget = newGameDialogReturnFocusRef.current;
+    newGameDialogReturnFocusRef.current = null;
+    window.requestAnimationFrame(() => {
+      const focusTarget = returnTarget?.isConnected && returnTarget.closest("[inert]") === null
+        ? returnTarget
+        : campaignNewGameButton.current?.closest("[inert]") === null
+          ? campaignNewGameButton.current
+          : newGameButton.current;
+      focusTarget?.focus();
+    });
   };
 
   useEffect(() => {
     if (!confirmNewGame) return;
     cancelNewGameButton.current?.focus();
-    const handleDialogKeys = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        cancelNewGame();
-        return;
-      }
-      if (event.key !== "Tab") return;
-      if (event.shiftKey && document.activeElement === cancelNewGameButton.current) {
-        event.preventDefault();
-        confirmNewGameButton.current?.focus();
-      } else if (!event.shiftKey && document.activeElement === confirmNewGameButton.current) {
-        event.preventDefault();
-        cancelNewGameButton.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", handleDialogKeys);
-    return () => window.removeEventListener("keydown", handleDialogKeys);
   }, [confirmNewGame]);
+
+  const trapNewGameDialogFocus = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancelNewGame();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = Array.from(newGameDialogRef.current?.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex='-1'])",
+    ) ?? []);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (first === undefined || last === undefined) {
+      event.preventDefault();
+      newGameDialogRef.current?.focus();
+    } else if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const replaceCurrentGame = () => {
     setConfirmNewGame(false);
-    window.requestAnimationFrame(() => newGameButton.current?.focus());
-    void beginGame(selectedFactionId, seed, true);
+    newGameDialogReturnFocusRef.current = null;
+    void beginGame(selectedFactionId, seed, true).then(() => {
+      window.requestAnimationFrame(() => monthCloseButtonRef.current?.focus());
+    });
   };
 
   const openLatestSavedGame = async () => {
@@ -647,16 +671,17 @@ export function App() {
   const isSaveDialogOpen = saveStatus.kind === "conflict"
     || saveFailureDialogOpen
     || (session === null && (saveStatus.kind === "recovery" || saveStatus.kind === "unavailable"));
+  const isCampaignOutcomeOpen = pageMode === "game" && state?.phase === "ended";
 
   useLayoutEffect(() => {
     for (const element of [headerContentRef.current, mainContentRef.current, historyContentRef.current]) {
       if (element === null) continue;
-      const isInactive = isEventDialogOpen || isSaveDialogOpen;
+      const isInactive = isEventDialogOpen || isSaveDialogOpen || confirmNewGame || isCampaignOutcomeOpen;
       element.inert = isInactive;
       if (isInactive) element.setAttribute("aria-hidden", "true");
       else element.removeAttribute("aria-hidden");
     }
-  }, [isEventDialogOpen, isSaveDialogOpen]);
+  }, [isEventDialogOpen, isSaveDialogOpen, confirmNewGame, isCampaignOutcomeOpen]);
 
   useEffect(() => {
     if (isEventDialogOpen) {
@@ -721,13 +746,19 @@ export function App() {
         <section className="map-panel panel" aria-label="전략 화면">
           <div className="panel-toolbar">
             <div>
-              <p className="eyebrow">전장 현황 · {scenario.title}</p>
-              <h2>{state?.phase === "battle" ? "관도 전술 상황" : pageMode === "audit" ? "리플레이 감사" : viewMode === "map" ? "중원 전략 지도" : viewMode === "people" ? "장수 명부" : "세력 외교"}</h2>
+              <p className="eyebrow">{pageMode === "audit" ? "전황 검토" : state?.phase === "battle" ? "전술 전장" : "전장 현황"} · {scenario.title}</p>
+              <h2>{pageMode === "audit" ? "리플레이 감사" : state?.phase === "battle" ? "관도 전술 상황" : viewMode === "map" ? "중원 전략 지도" : viewMode === "people" ? "장수 명부" : "세력 외교"}</h2>
+              {pageMode === "game" && state?.phase === "battle" && <p className="view-return-note" data-testid="battle-return-view">전투 종료 후 {viewMode === "map" ? "지도" : viewMode === "people" ? "장수" : "외교"} 화면으로 돌아갑니다.</p>}
             </div>
             <div className="view-switch" role="tablist" aria-label="중앙 화면">
-              <button type="button" role="tab" aria-selected={pageMode === "game" && viewMode === "map"} className={pageMode === "game" && viewMode === "map" ? "selected" : ""} onClick={() => { setPageMode("game"); setViewMode("map"); }} data-testid="view-map">지도</button>
-              <button type="button" role="tab" aria-selected={pageMode === "game" && viewMode === "people"} className={pageMode === "game" && viewMode === "people" ? "selected" : ""} onClick={() => { setPageMode("game"); setViewMode("people"); }} data-testid="view-people">장수</button>
-              <button type="button" role="tab" aria-selected={pageMode === "game" && viewMode === "diplomacy"} className={pageMode === "game" && viewMode === "diplomacy" ? "selected" : ""} onClick={() => { setPageMode("game"); setViewMode("diplomacy"); }} data-testid="view-diplomacy">외교</button>
+              {pageMode === "audit"
+                ? <button type="button" role="tab" aria-selected="true" className="selected" onClick={() => { setPageMode("game"); setReviewReplay(null); }} data-testid="view-replay">리플레이</button>
+                : <>
+                    {state?.phase === "battle" && <button type="button" role="tab" aria-selected="true" className="selected" data-testid="view-battle">전투</button>}
+                    <button type="button" role="tab" aria-selected={pageMode === "game" && state?.phase !== "battle" && viewMode === "map"} aria-label={state?.phase === "battle" && viewMode === "map" ? "지도 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && state?.phase !== "battle" && viewMode === "map" ? "selected" : ""} data-state={state?.phase === "battle" && viewMode === "map" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("map"); }} data-testid="view-map">지도</button>
+                    <button type="button" role="tab" aria-selected={pageMode === "game" && state?.phase !== "battle" && viewMode === "people"} aria-label={state?.phase === "battle" && viewMode === "people" ? "장수 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && state?.phase !== "battle" && viewMode === "people" ? "selected" : ""} data-state={state?.phase === "battle" && viewMode === "people" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("people"); }} data-testid="view-people">장수</button>
+                    <button type="button" role="tab" aria-selected={pageMode === "game" && state?.phase !== "battle" && viewMode === "diplomacy"} aria-label={state?.phase === "battle" && viewMode === "diplomacy" ? "외교 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && state?.phase !== "battle" && viewMode === "diplomacy" ? "selected" : ""} data-state={state?.phase === "battle" && viewMode === "diplomacy" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("diplomacy"); }} data-testid="view-diplomacy">외교</button>
+                  </>}
             </div>
           </div>
           <div className="map-stage" data-testid="main-viewport" data-state={state?.phase ?? "loading"}>
@@ -827,12 +858,21 @@ export function App() {
       {state?.phase === "event" && event !== undefined && pageMode === "game" && (
         <EventDialog state={state} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} />
       )}
-      {state?.phase === "ended" && pageMode === "game" && (
-        <CampaignOutcomeDialog state={state} onNewGame={startNewGame} />
+      {isCampaignOutcomeOpen && state !== null && (
+        <CampaignOutcomeDialog
+          state={state}
+          newGameButtonRef={campaignNewGameButton}
+          isInactive={confirmNewGame || isSaveDialogOpen}
+          replaySaved={savedReplay !== null && session !== null && savedReplay.seed === session.replay.seed && savedReplay.scenarioDigest === session.replay.scenarioDigest && savedReplay.commands.length === session.replay.commands.length}
+          onNewGame={startNewGame}
+          onReviewReplay={() => session !== null && openAudit(session.replay)}
+          onSaveReplay={saveCurrentReplay}
+          onDownloadReplay={downloadCurrentReplay}
+        />
       )}
       {confirmNewGame && (
-        <div className="dialog-backdrop" data-testid="new-game-modal" onKeyDown={(event) => { if (event.key === "Escape") cancelNewGame(); }}>
-          <section id="new-game-dialog" className="event-dialog replace-dialog" role="dialog" aria-modal="true" aria-labelledby="new-game-title" aria-describedby="new-game-description">
+        <div className="dialog-backdrop new-game-confirm-backdrop" data-testid="new-game-modal">
+          <section ref={newGameDialogRef} id="new-game-dialog" className="event-dialog replace-dialog" role="dialog" aria-modal="true" aria-labelledby="new-game-title" aria-describedby="new-game-description" tabIndex={-1} onKeyDown={trapNewGameDialogFocus}>
             <div className="dialog-ornament">存 · {session?.state.year}년 {session?.state.month}월</div>
             <p className="eyebrow">{saveStatus.kind === "saved"
               ? `복원 가능 · ${saveStatus.checkpoint.year}년 ${saveStatus.checkpoint.month}월 · ${formatSavedAt(saveStatus.checkpoint.savedAt)}`
@@ -843,10 +883,16 @@ export function App() {
                   : saveStatus.kind === "new" ? "아직 저장된 진행 없음" : "저장 상태 확인 필요"}</p>
             <h2 id="new-game-title">새 게임을 시작할까요?</h2>
             <p className="event-narrative" id="new-game-description">현재 저장을 새 판으로 교체합니다. 취소하면 진행과 명령 기록이 그대로 남습니다. 아직 저장하지 못한 명령이 있으면 먼저 JSON으로 내보내세요.</p>
+            <div className="new-game-settings">
+              <label className="compact-select"><span>새 판 세력</span><select aria-label="새 게임 플레이 세력" value={selectedFactionId} onChange={(event) => setSelectedFactionId(event.currentTarget.value as FactionId)} data-testid="new-game-faction">
+                {scenario.factions.map((faction) => <option value={faction.id}>{faction.name}</option>)}
+              </select></label>
+              <label className="seed-field"><span>시드</span><input aria-label="새 게임 시드" type="number" value={seed} min={0} max={4_294_967_295} onInput={(event) => setSeed(Number(event.currentTarget.value))} data-testid="new-game-seed" /></label>
+            </div>
             <div className="replace-actions">
               <button ref={cancelNewGameButton} type="button" className="quiet-button" onClick={cancelNewGame} data-testid="cancel-new-game">취소</button>
               {session !== null && session.replay.commands.length > 0 && <button type="button" className="quiet-button" onClick={downloadCurrentReplay}>현재 판 내보내기</button>}
-              <button ref={confirmNewGameButton} type="button" className="turn-button" onClick={replaceCurrentGame} data-testid="confirm-new-game">새 게임 시작</button>
+              <button type="button" className="turn-button" onClick={replaceCurrentGame} data-testid="confirm-new-game">새 게임 시작</button>
             </div>
           </section>
         </div>
@@ -1418,15 +1464,31 @@ function BattleMap({ state, playerColor, selectedGeneralId, selectedTargetGenera
     : units.find((unit) => unit.factionId !== state.playerFactionId);
   const moves = actor === undefined ? [] : legal.filter((command): command is Extract<GameCommand, { type: "moveBattleUnit" }> => command.type === "moveBattleUnit" && command.generalId === actor.generalId);
   const isActivePlayer = battle.activeFactionId === state.playerFactionId;
-  const guidance = actor === undefined
-    ? "행동 가능한 아군 부대가 없습니다."
-    : moves.length > 0
-      ? `${state.generals[actor.generalId]?.name ?? "아군 부대"} · 금색 칸을 선택해 이동하세요. Tab 후 Enter로 선택할 수 있습니다.`
-      : actor.actedThisRound
-        ? "아군 행동을 마쳤습니다. 상대 차례를 기다립니다."
-        : isActivePlayer
-          ? "이동할 수 있는 칸이 없습니다. 전술을 고르거나 대기하세요."
-          : "상대 행동을 처리하고 있습니다.";
+  const canAttack = actor !== undefined && target !== undefined && legal.some((command) => command.type === "attackBattleUnit"
+    && command.attackerGeneralId === actor.generalId && command.targetGeneralId === target.generalId);
+  const canTactic = actor !== undefined && target !== undefined && legal.some((command) => command.type === "useBattleTactic"
+    && command.generalId === actor.generalId && command.targetGeneralId === target.generalId && command.tactic !== "rally");
+  const canRally = actor !== undefined && legal.some((command) => command.type === "useBattleTactic"
+    && command.generalId === actor.generalId && command.tactic === "rally");
+  const actorName = actor === undefined ? "아군 부대" : state.generals[actor.generalId]?.name ?? "아군 부대";
+  const targetName = target === undefined ? "적 부대" : state.generals[target.generalId]?.name ?? "적 부대";
+  const guidance = !isActivePlayer
+    ? "상대 행동을 처리하고 있습니다."
+    : actor === undefined
+      ? "행동 가능한 아군 부대가 없습니다."
+      : canAttack
+        ? `${actorName} · ${targetName}에게 근접 공격 가능${moves.length > 0 ? " · 공격하거나 금색 칸으로 이동하세요." : "."}`
+        : canTactic
+          ? `${actorName} · 사거리 안 계략 사용 가능${moves.length > 0 ? " · 계략을 쓰거나 금색 칸으로 이동하세요." : "."}`
+          : canRally
+            ? `${actorName} · 고무 사용 가능${moves.length > 0 ? " · 고무하거나 금색 칸으로 이동하세요." : "."}`
+            : moves.length > 0
+              ? `${actorName} · 금색 칸을 선택해 이동하세요. Tab 후 Enter로 선택할 수 있습니다.`
+              : actor.confusedUntilRound === battle.round
+                ? `${actorName}은 혼란 상태입니다. 다음 라운드에 행동할 수 있습니다.`
+                : actor.actedThisRound
+                  ? "아군 행동을 마쳤습니다. 다른 아군 부대를 선택하거나 상대 차례를 기다립니다."
+                  : "이동할 수 있는 칸이 없습니다. 전술을 고르거나 대기하세요.";
   const chooseUnit = (generalId: GeneralId) => {
     const unit = battle.units[generalId];
     if (unit?.factionId === state.playerFactionId) onSelectActor(generalId);
@@ -1517,6 +1579,35 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
     ? null
     : estimateBattleFireCasualties(state, unit.generalId, target.generalId);
   const selectedLegal = (command: GameCommand | null) => command !== null && commandIsAvailable(legal, command);
+  const canMove = unit !== undefined && legal.some((command) => command.type === "moveBattleUnit" && command.generalId === unit.generalId);
+  const canAttack = selectedLegal(attack);
+  const canFire = selectedLegal(fire);
+  const canConfuse = selectedLegal(confuse);
+  const canRally = selectedLegal(rally);
+  const hasOtherReadyUnits = unit !== undefined && units.some((candidate) => candidate.factionId === state.playerFactionId
+    && candidate.generalId !== unit.generalId
+    && candidate.troops > 0
+    && candidate.morale > 0
+    && !candidate.actedThisRound
+    && candidate.confusedUntilRound !== battle.round);
+  const battleGuidance = !active
+    ? "상대 차례입니다. 반응이 끝나면 다시 행동할 수 있습니다."
+    : unit === undefined
+      ? "선택할 부대가 없습니다."
+      : canAttack
+        ? `근접 공격 가능${canMove ? " · 공격하거나 금색 칸으로 이동할 수 있습니다." : " · 적 부대를 선택해 공격하세요."}`
+        : canFire || canConfuse
+          ? `사거리 안 계략 사용 가능${canMove ? " · 계략을 쓰거나 금색 칸으로 이동할 수 있습니다." : " · 적 부대를 선택하세요."}`
+          : canRally
+            ? `고무 사용 가능${canMove ? " · 고무하거나 금색 칸으로 이동할 수 있습니다." : " · 선택한 부대의 사기를 높이세요."}`
+            : canMove
+              ? "금색 칸을 선택해 부대를 이동하세요."
+              : unit.actedThisRound
+                ? "이 부대는 이번 라운드 행동을 마쳤습니다. 다른 아군 부대를 선택하세요."
+                : "이번 라운드에 사용할 수 있는 행동이 없습니다.";
+  const selectedCommandGuidance = canAttack || canFire || canConfuse || canRally
+    ? "action-available"
+    : canMove ? "move-available" : "no-action";
   const disabledReason = (range?: number): string => {
     if (!active) return "상대 차례입니다.";
     if (unit === undefined) return "행동 부대를 선택하세요.";
@@ -1542,6 +1633,7 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
   return (
     <div className="context-content" data-testid="battle-inspector" data-state={active ? "player-turn" : "opponent-turn"}>
       <div className="panel-kicker"><span className="kicker-icon">戰</span><span>전술 명령</span><span className={`state-pill ${active ? "ready" : "muted"}`}>{active ? "아군 차례" : "상대 차례"}</span></div>
+      <p className="battle-guidance" data-testid="battle-guidance" data-state={selectedCommandGuidance}>{battleGuidance}</p>
       {unit === undefined ? <p className="empty-inline">선택할 부대가 없습니다.</p> : <>
         <div className="battle-unit-card"><span className="unit-portrait" style={{ backgroundColor: state.factions[unit.factionId]?.color }}>{general?.name.slice(0, 1) ?? "軍"}</span><div><h3>{general?.name ?? "장수"}</h3><p>{state.factions[unit.factionId]?.name ?? "세력"} · {actorTerrain === "plain" ? "평지" : terrainNames[actorTerrain]} · 아군 행동 부대</p></div><span className="unit-round-status">{unit.actedThisRound ? "행동 완료" : "준비"}</span></div>
         <div className="battle-readouts"><div><small>병력</small><strong>{formatNumber(unit.troops)}</strong></div><div><small>사기</small><strong>{unit.morale}<em>/100</em></strong></div><div><small>무력</small><strong>{general?.stats.might ?? "—"}</strong></div></div>
@@ -1556,9 +1648,9 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
             <button className="tactic-button" type="button" disabled={!selectedLegal(fire)} onClick={() => fire && apply(fire)} data-testid="battle-fire"><strong>화계</strong><small>{actionHint(fire, 2, `${fireChance ?? 0}% · 사거리 2`)}</small></button>
             <button className="tactic-button" type="button" disabled={!selectedLegal(confuse)} onClick={() => confuse && apply(confuse)} data-testid="battle-confuse"><strong>혼란</strong><small>{actionHint(confuse, 3, `${confuseChance ?? 0}% · 사거리 3`)}</small></button>
             <button className="tactic-button" type="button" disabled={!selectedLegal(rally)} onClick={() => rally && apply(rally)} data-testid="battle-rally"><strong>고무</strong><small>{actionHint(rally, undefined, `사기 +${moraleGain}`)}</small></button>
-            <button className="tactic-button" type="button" disabled={!selectedLegal(wait)} onClick={() => wait && apply(wait)} data-testid="battle-wait"><strong>대기</strong><small>{actionHint(wait, undefined, "이번 라운드 행동을 넘깁니다")}</small></button>
+            <button className="tactic-button" type="button" disabled={!selectedLegal(wait)} onClick={() => wait && apply(wait)} data-testid="battle-wait"><strong>대기</strong><small>{actionHint(wait, undefined, hasOtherReadyUnits ? "이 부대만 넘기고 다른 아군 부대를 지휘합니다" : "남은 아군 행동이 없어 상대 반응을 진행합니다")}</small></button>
           </div>
-          <button className="secondary-button wide" type="button" disabled={!active || !commandIsAvailable(legal, { type: "endBattleTurn" })} onClick={() => apply({ type: "endBattleTurn" })} data-testid="battle-end-turn"><strong>전술 턴 넘기기</strong><small>아무 행동 없이 상대 반응을 진행합니다</small></button>
+          {hasOtherReadyUnits && <button className="secondary-button wide" type="button" disabled={!active || !commandIsAvailable(legal, { type: "endBattleTurn" })} onClick={() => apply({ type: "endBattleTurn" })} data-testid="battle-end-turn"><strong>전술 턴 넘기기</strong><small>나머지 아군 행동을 생략하고 상대 차례로 진행합니다</small></button>}
           <button className="retreat-button" type="button" aria-label={`전장 퇴각 · ${retreatPreview}`} disabled={!active || !commandIsAvailable(legal, { type: "retreatBattle" })} onClick={() => apply({ type: "retreatBattle" })} data-testid="battle-retreat"><strong>전장 퇴각</strong><small>{retreatPreview}</small></button>
         </div>
       </>}
@@ -1593,11 +1685,46 @@ function EventDialog({ state, title, narrative, choices, legal, apply }: { state
   return <div className="dialog-backdrop" data-testid="event-modal" data-state="pending"><section ref={dialogRef} className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title" aria-describedby="event-description" tabIndex={-1} onKeyDown={trapChoiceFocus}><div className="dialog-ornament">令 · {state.year}년 {state.month}월</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative" id="event-description">{narrative}</p><div className="event-choices">{choices.map((choice, index) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button ref={index === 0 ? firstChoiceRef : null} type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{summarizeEventChoice(state, choice)}</small></span><span className="choice-arrow">→</span></button>; })}</div><p className="dialog-footnote">선택한 효과는 리플레이와 전황 기록에 남습니다.</p></section></div>;
 }
 
-function CampaignOutcomeDialog({ state, onNewGame }: { state: GameState; onNewGame: () => void }) {
-  const newGameButton = useRef<HTMLButtonElement>(null);
+function CampaignOutcomeDialog({ state, newGameButtonRef, isInactive, replaySaved, onNewGame, onReviewReplay, onSaveReplay, onDownloadReplay }: {
+  state: GameState;
+  newGameButtonRef: { current: HTMLButtonElement | null };
+  isInactive: boolean;
+  replaySaved: boolean;
+  onNewGame: () => void;
+  onReviewReplay: () => void;
+  onSaveReplay: () => Promise<boolean>;
+  onDownloadReplay: () => void;
+}) {
+  const dialogRef = useRef<HTMLElement>(null);
+  const [replaySaveMessage, setReplaySaveMessage] = useState(replaySaved ? "이 기기에 완료된 판 기록을 보관했습니다." : "");
   useEffect(() => {
-    newGameButton.current?.focus();
+    newGameButtonRef.current?.focus();
   }, []);
+  const trapOutcomeFocus = (event: KeyboardEvent) => {
+    if (event.key !== "Tab") return;
+    const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (first === undefined || last === undefined) {
+      event.preventDefault();
+      dialogRef.current?.focus();
+    } else if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+  const storeReplay = async () => {
+    setReplaySaveMessage("완료된 판 기록을 저장하고 있습니다.");
+    try {
+      const didSave = await onSaveReplay();
+      setReplaySaveMessage(didSave ? "이 기기에 완료된 판 기록을 보관했습니다." : "저장하지 못했습니다. JSON으로 내려받아 보관할 수 있습니다.");
+    } catch {
+      setReplaySaveMessage("저장하지 못했습니다. JSON으로 내려받아 보관할 수 있습니다.");
+    }
+  };
   const outcome = state.campaignOutcome;
   if (outcome === null) return null;
 
@@ -1608,13 +1735,8 @@ function CampaignOutcomeDialog({ state, onNewGame }: { state: GameState; onNewGa
   const title = isVictory ? "천하 통일" : "캠페인 패배";
 
   return (
-    <div className="dialog-backdrop campaign-outcome-backdrop" data-testid="campaign-outcome" data-state={outcome.result}>
-      <section className={`event-dialog campaign-outcome-dialog ${outcome.result}`} role="dialog" aria-modal="true" aria-labelledby="campaign-outcome-title" aria-describedby="campaign-outcome-description" onKeyDown={(event) => {
-        if (event.key === "Tab") {
-          event.preventDefault();
-          newGameButton.current?.focus();
-        }
-      }}>
+    <div className="dialog-backdrop campaign-outcome-backdrop" data-testid="campaign-outcome" data-state={outcome.result} aria-hidden={isInactive ? "true" : undefined} inert={isInactive}>
+      <section ref={dialogRef} className={`event-dialog campaign-outcome-dialog ${outcome.result}`} role="dialog" aria-modal="true" aria-labelledby="campaign-outcome-title" aria-describedby="campaign-outcome-description" tabIndex={-1} onKeyDown={trapOutcomeFocus}>
         <span className="campaign-result-seal" aria-hidden="true">{isVictory ? "統" : "失"}</span>
         <p className="eyebrow">{isVictory ? "승리 · 관도대전" : "패배 · 관도대전"}</p>
         <h2 id="campaign-outcome-title">{title}</h2>
@@ -1624,8 +1746,14 @@ function CampaignOutcomeDialog({ state, onNewGame }: { state: GameState; onNewGa
           <div><span>플레이 기간</span><strong>{elapsedMonths}개월 · {outcome.year}년 {outcome.month}월</strong></div>
           <div><span>종료 시 영토</span><strong>{territoryCount} / {Object.keys(state.cities).length}</strong></div>
         </div>
-        <button ref={newGameButton} className="turn-button campaign-new-game" type="button" onClick={onNewGame} data-testid="campaign-new-game">새 게임</button>
-        <p className="dialog-footnote">종료된 판에는 추가 전략 명령이나 세력 행동이 없습니다.</p>
+        <div className="campaign-outcome-actions">
+          <button type="button" className="quiet-button" onClick={onReviewReplay} data-testid="review-completed-replay">완료된 판 리플레이 보기</button>
+          <button type="button" className="quiet-button" onClick={() => void storeReplay()} data-testid="save-completed-replay">기록 보관</button>
+          <button type="button" className="quiet-button" onClick={onDownloadReplay} data-testid="download-completed-replay">JSON 내려받기</button>
+          <button ref={newGameButtonRef} className="turn-button campaign-new-game" type="button" onClick={onNewGame} data-testid="campaign-new-game">새 게임</button>
+        </div>
+        {replaySaveMessage !== "" && <p className="replay-save-message" role="status" aria-live="polite" data-testid="completed-replay-status">{replaySaveMessage}</p>}
+        <p className="dialog-footnote">새 게임 설정 전에 기록을 검토하거나 보관할 수 있습니다. 종료된 판에는 추가 전략 명령이나 세력 행동이 없습니다.</p>
       </section>
     </div>
   );
