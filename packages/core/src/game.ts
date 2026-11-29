@@ -3,6 +3,7 @@ import type {
   BattleState,
   BattleTerrain,
   BattleUnit,
+  City,
   CityId,
   DelegationPolicy,
   DomainError,
@@ -45,6 +46,31 @@ export function listLegalCommands(state: GameState, factionId: FactionId): reado
     return listBattleCommands(state, factionId);
   }
   return listCommandsForFaction(state, factionId, false);
+}
+
+export function listRecruitableTroopCounts(state: GameState, cityId: CityId, factionId: FactionId = state.playerFactionId): readonly number[] {
+  const city = state.cities[cityId];
+  const faction = state.factions[factionId];
+  if (city === undefined || faction === undefined || city.factionId !== faction.id) return [];
+
+  return TROOP_RECRUITMENT_COUNTS.filter((count) => city.troops + count <= MAX_CITY_TROOPS
+    && faction.gold >= count * GOLD_PER_TROOP
+    && faction.food >= count * FOOD_PER_TROOP);
+}
+
+export function estimateCityImprovementIncomeChange(city: City, stat: "commerce" | "irrigation"): { readonly gold: number; readonly food: number } {
+  const nextCity = { ...city, [stat]: Math.min(MAX_DEVELOPMENT, city[stat] + DEVELOPMENT_GAIN) };
+  const currentIncome = monthlyIncomeForCity(city);
+  const nextIncome = monthlyIncomeForCity(nextCity);
+  return { gold: nextIncome.gold - currentIncome.gold, food: nextIncome.food - currentIncome.food };
+}
+
+function monthlyIncomeForCity(city: City): { readonly gold: number; readonly food: number } {
+  const incomeRate = city.isSupplied ? 10 : 5;
+  return {
+    gold: Math.floor(city.commerce * incomeRate),
+    food: Math.floor(city.irrigation * incomeRate * 6),
+  };
 }
 
 export function estimateGeneralSearchSuccessChance(state: GameState, cityId: CityId): number | null {
@@ -279,10 +305,8 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       if (city.irrigation < MAX_DEVELOPMENT && faction.gold >= DEVELOPMENT_COST) {
         commands.push({ type: "improveCityIrrigation", cityId: city.id });
       }
-      for (const count of TROOP_RECRUITMENT_COUNTS) {
-        if (city.troops + count <= MAX_CITY_TROOPS && faction.gold >= count * GOLD_PER_TROOP && faction.food >= count * FOOD_PER_TROOP) {
-          commands.push({ type: "recruitTroops", cityId: city.id, count });
-        }
+      for (const count of listRecruitableTroopCounts(state, city.id, faction.id)) {
+        commands.push({ type: "recruitTroops", cityId: city.id, count });
       }
       const transportCapacity = Math.min(MAX_TRANSPORT_TROOPS, city.troops);
       for (const target of city.adjacentCityIds.map((targetCityId) => state.cities[targetCityId])) {
@@ -643,8 +667,9 @@ function settleMonthlyEconomy(state: GameState): { readonly state: GameState; re
         events.push({ type: "citySupplyChanged", cityId: city.id, factionId: faction.id, isSupplied });
       }
       cities[city.id] = { ...city, isSupplied };
-      goldIncome += Math.floor(city.commerce * (isSupplied ? 10 : 5));
-      foodIncome += Math.floor(city.irrigation * (isSupplied ? 60 : 30));
+      const income = monthlyIncomeForCity({ ...city, isSupplied });
+      goldIncome += income.gold;
+      foodIncome += income.food;
       maintenance += Math.ceil(city.troops / 10);
       totalTroops += city.troops;
     }

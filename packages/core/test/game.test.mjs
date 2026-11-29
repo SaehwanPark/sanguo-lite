@@ -3,7 +3,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
 import { planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
-import { estimateDiplomacySuccessChance, listLegalCommands, stepGame } from "../../../dist/packages/core/src/game.js";
+import {
+  estimateCityImprovementIncomeChange,
+  estimateDiplomacySuccessChance,
+  listLegalCommands,
+  listRecruitableTroopCounts,
+  stepGame,
+} from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
 
@@ -707,6 +713,37 @@ test("legal command previews match active ownership, action state, and available
   assert.ok(poorCommands.some((command) => command.type === "searchGeneral" && command.cityId === "city_xuchang"));
   assert.ok(poorCommands.some((command) => command.type === "endTurn"));
   assert.deepEqual(listLegalCommands(initial, "fac_yuan"), []);
+});
+
+test("recruitment options expose the actual resource and city capacity limit", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  assert.deepEqual(listRecruitableTroopCounts(initial, "city_xuchang"), [1_000, 2_000]);
+
+  const limitedGold = {
+    ...initial,
+    factions: { ...initial.factions, fac_cao: { ...initial.factions.fac_cao, gold: 999 } },
+  };
+  assert.deepEqual(listRecruitableTroopCounts(limitedGold, "city_xuchang"), []);
+
+  const limitedCapacity = {
+    ...initial,
+    cities: { ...initial.cities, city_xuchang: { ...initial.cities.city_xuchang, troops: 29_000 } },
+  };
+  assert.deepEqual(listRecruitableTroopCounts(limitedCapacity, "city_xuchang"), [1_000]);
+  assert.deepEqual(listRecruitableTroopCounts(initial, "city_ye"), []);
+});
+
+test("city improvement previews use the monthly settlement formula and supply state", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const suppliedCity = initial.cities.city_xuchang;
+  assert.deepEqual(estimateCityImprovementIncomeChange(suppliedCity, "commerce"), { gold: 50, food: 0 });
+  assert.deepEqual(estimateCityImprovementIncomeChange(suppliedCity, "irrigation"), { gold: 0, food: 300 });
+
+  const unsuppliedCity = { ...suppliedCity, isSupplied: false };
+  assert.deepEqual(estimateCityImprovementIncomeChange(unsuppliedCity, "commerce"), { gold: 25, food: 0 });
+  assert.deepEqual(estimateCityImprovementIncomeChange(unsuppliedCity, "irrigation"), { gold: 0, food: 150 });
+
+  assert.deepEqual(estimateCityImprovementIncomeChange({ ...suppliedCity, commerce: 99 }, "commerce"), { gold: 10, food: 0 });
 });
 
 test("ending a strategy turn advances the month and resets action flags", () => {
