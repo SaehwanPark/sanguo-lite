@@ -21,6 +21,13 @@ export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent): Rep
   if (entry.event.type === "turnAdvanced") {
     return { year: entry.event.year, month: entry.event.month };
   }
+  const eventIndex = replay.domainEvents.indexOf(entry);
+  const sameCommandAdvance = replay.domainEvents.findIndex((candidate) =>
+    candidate.commandIndex === entry.commandIndex && candidate.event.type === "turnAdvanced");
+  if (sameCommandAdvance >= 0 && eventIndex >= 0 && eventIndex < sameCommandAdvance) {
+    const advance = replay.domainEvents[sameCommandAdvance]!.event;
+    if (advance.type === "turnAdvanced") return { year: advance.previousYear, month: advance.previousMonth };
+  }
   const state = replay.snapshots[entry.commandIndex + 1]?.state;
   return state === undefined ? undefined : { year: state.year, month: state.month };
 }
@@ -115,10 +122,12 @@ export function latestMonthOutcome(replay: ReplayDocument): MonthOutcomeSummary 
 
   const battleOutcomes = monthEvents
     .filter((entry) => entry.event.type === "battleResolved")
-    .map((entry) => summarizePlayerBattle(replay, monthEvents, entry, stateAfter.playerFactionId))
+    .map((entry) => battleOutcomeSummary(replay, entry, stateAfter.playerFactionId, monthEvents))
     .filter((summary): summary is string => summary !== null);
-  const territoryChanges = territorySummary(stateBefore, stateAfter, playerFaction.id);
-  const outcomeParts = battleOutcomes.length > 0 ? battleOutcomes : territoryChanges;
+  const battleCityIds = new Set(monthEvents.flatMap((entry) =>
+    entry.event.type === "battleResolved" ? [entry.event.targetCityId] : []));
+  const territoryChanges = territorySummary(stateBefore, stateAfter, playerFaction.id, battleCityIds);
+  const outcomeParts = [...battleOutcomes, ...territoryChanges];
 
   return {
     year: currentAdvance.event.previousYear,
@@ -130,6 +139,21 @@ export function latestMonthOutcome(replay: ReplayDocument): MonthOutcomeSummary 
     maintenance: settlement.event.maintenance,
     outcome: outcomeParts.length === 0 ? "전투·영토 변화 없음" : outcomeParts.slice(0, 2).join(" · "),
   };
+}
+
+export function summarizeResolvedBattle(replay: ReplayDocument, battleId: string, factionId: GameState["playerFactionId"]): string | null {
+  const resolution = [...replay.domainEvents].reverse().find((entry) =>
+    entry.event.type === "battleResolved" && entry.event.battleId === battleId);
+  return resolution === undefined ? null : battleOutcomeSummary(replay, resolution, factionId, replay.domainEvents);
+}
+
+function battleOutcomeSummary(
+  replay: ReplayDocument,
+  resolution: ReplayEvent,
+  playerFactionId: GameState["playerFactionId"],
+  entries: readonly ReplayEvent[],
+): string | null {
+  return summarizePlayerBattle(replay, entries, resolution, playerFactionId);
 }
 
 function settlementFoodChange(
@@ -161,6 +185,7 @@ function summarizePlayerBattle(
   const stateAfter = replay.snapshots[resolution.commandIndex + 1]?.state;
   if (stateBefore === undefined || stateAfter === undefined) return null;
   const battle = start.event;
+  if (battle.attackerFactionId !== playerFactionId && battle.defenderFactionId !== playerFactionId) return null;
   const targetCityName = stateBefore.cities[battle.targetCityId]?.name ?? battle.targetCityId;
   const playerWon = resolved.winnerFactionId === playerFactionId;
   const playerWasAttacker = battle.attackerFactionId === playerFactionId;
@@ -170,7 +195,8 @@ function summarizePlayerBattle(
     return `${targetCityName}에서 퇴각 · ${formatNumber(retreat.event.survivors)}명 귀환 · ${formatNumber(retreat.event.casualties)}명 손실`;
   }
 
-  const capture = monthEvents.find((entry) => entry.event.type === "cityCaptured" && entry.event.cityId === battle.targetCityId);
+  const capture = monthEvents.find((entry) => entry.commandIndex === resolution.commandIndex
+    && entry.event.type === "cityCaptured" && entry.event.cityId === battle.targetCityId);
   if (capture?.event.type === "cityCaptured" && capture.event.newFactionId === playerFactionId) {
     return `${targetCityName} 점령 · 생존 병력 ${formatNumber(capture.event.survivingTroops)}명`;
   }
@@ -212,12 +238,21 @@ function battleLosses(
   }, 0);
 }
 
-function territorySummary(before: GameState, after: GameState, factionId: GameState["playerFactionId"]): string[] {
+function territorySummary(
+  before: GameState,
+  after: GameState,
+  factionId: GameState["playerFactionId"],
+  citiesExplainedByBattles: ReadonlySet<string> = new Set(),
+): string[] {
   const gained = Object.values(after.cities)
-    .filter((city) => city.factionId === factionId && before.cities[city.id]?.factionId !== factionId)
+    .filter((city) => city.factionId === factionId
+      && before.cities[city.id]?.factionId !== factionId
+      && !citiesExplainedByBattles.has(city.id))
     .map((city) => `${city.name} 확보`);
   const lost = Object.values(before.cities)
-    .filter((city) => city.factionId === factionId && after.cities[city.id]?.factionId !== factionId)
+    .filter((city) => city.factionId === factionId
+      && after.cities[city.id]?.factionId !== factionId
+      && !citiesExplainedByBattles.has(city.id))
     .map((city) => `${city.name} 상실`);
   return [...gained, ...lost];
 }

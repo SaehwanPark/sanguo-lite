@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { City, CityId, FactionId, GameCommand, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
+import type { City, CityId, DomainEvent, FactionId, GameCommand, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import {
   estimateBattleAttackCasualties,
   estimateBattleFireCasualties,
@@ -12,6 +12,7 @@ import {
   listRecruitableTroopCounts,
 } from "../../core/src/game.js";
 import type { ReplayDocument } from "../../core/src/replay.js";
+import { latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeResolvedBattle } from "./history.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import scenarioJson from "../../data/scenarios/guandu-200.json" with { type: "json" };
 import scenarioSource from "../../data/scenarios/guandu-200.json?raw";
@@ -51,6 +52,10 @@ type PageMode = "game" | "audit";
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("ko-KR").format(value);
+}
+
+function formatSigned(value: number): string {
+  return `${value < 0 ? "−" : "+"}${formatNumber(Math.abs(value))}`;
 }
 
 function commandIsAvailable(commands: readonly GameCommand[], command: GameCommand): boolean {
@@ -350,7 +355,15 @@ export function App() {
   const factionCityCount = state === null
     ? 0
     : Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).length;
-  const history = session?.replay.domainEvents.slice(-8).reverse() ?? [];
+  const replay = session?.replay;
+  const history = replay?.domainEvents.slice(-8).reverse().map((entry) => ({
+    ...entry,
+    sequence: replay.domainEvents.indexOf(entry) + 1,
+    before: replay.snapshots[entry.commandIndex]?.state,
+    after: replay.snapshots[entry.commandIndex + 1]?.state,
+    date: replayEventDate(replay, entry),
+  })) ?? [];
+  const monthOutcome = replay === undefined ? null : latestMonthOutcome(replay);
 
   const apply = (command: GameCommand) => {
     if (session === null || pageMode === "audit") return;
@@ -358,9 +371,21 @@ export function App() {
     setSession(result.session);
     const didAutosave = result.session.replay.commands.length === 0 || saveGameSession(result.session.replay);
     if (result.ok) {
-      const resultNotice = result.events.length > 0
-        ? result.events.map((item) => labelForEvent(item.type)).join(" · ")
-        : `${labelForCommand(command)} 명령을 실행했습니다.`;
+      const completedBattle = [...result.events].reverse().find((item) => item.type === "battleResolved");
+      const retreatedBattle = result.events.find((item) => item.type === "battleRetreated");
+      const battleResult = completedBattle?.type === "battleResolved"
+        ? summarizeResolvedBattle(result.session.replay, completedBattle.battleId, result.session.state.playerFactionId)
+        : retreatedBattle?.type === "battleRetreated"
+          ? summarizeDomainEvent(retreatedBattle, result.session.state, session.state)
+          : null;
+      const monthResult = command.type === "endTurn" && result.events.some((item) => item.type === "turnAdvanced")
+        ? latestMonthOutcome(result.session.replay)
+        : null;
+      const resultNotice = monthResult !== null
+        ? `${monthResult.year}년 ${monthResult.month}월 마감 · 金 +${formatNumber(monthResult.goldIncome)} · 糧 ${formatSigned(monthResult.foodChange)} · ${monthResult.outcome}`
+        : battleResult ?? (result.events.length > 0
+          ? result.events.map((item) => summarizeDomainEvent(item, result.session.state, session.state)).join(" · ")
+          : `${labelForCommand(command)} 명령을 실행했습니다.`);
       setNotice(didAutosave ? resultNotice : `${resultNotice} 진행 저장에 실패했습니다. 리플레이를 JSON으로 내보내세요.`);
     } else {
       setNotice(didAutosave ? result.error : `${result.error} 진행 저장에 실패했습니다. 리플레이를 JSON으로 내보내세요.`);
@@ -576,17 +601,22 @@ export function App() {
             <p className="eyebrow">기록 · 시드 {session?.replay.seed ?? seed}</p>
             <h2>전황 기록</h2>
           </div>
+          {monthOutcome !== null && <div className="month-outcome" data-testid="month-outcome" data-state="latest">
+            <strong>{monthOutcome.year}년 {monthOutcome.month}월 결산 · {monthOutcome.factionName}</strong>
+            <span>金 순증 {formatSigned(monthOutcome.goldIncome)} (수입 +{formatNumber(monthOutcome.goldIncome)} · 유지비 없음) · 糧 순증 {formatSigned(monthOutcome.foodChange)} (수입 +{formatNumber(monthOutcome.foodIncome)} · 유지비 −{formatNumber(monthOutcome.maintenance)})</span>
+            <span>{monthOutcome.outcome}</span>
+          </div>}
           <p className="notice-line" data-testid="action-notice">{notice}</p>
           <button className="quiet-button small" type="button" onClick={() => session && openAudit(session.replay)} disabled={!session} data-testid="open-replay">리플레이 보기</button>
         </div>
         <ol className="event-list">
           {history.length === 0
             ? <li className="empty-log">아직 기록된 사건이 없습니다. 도시에서 첫 명령을 내려보세요.</li>
-            : history.map(({ commandIndex, event }, index) => <li className="event-row" data-testid="event-row" data-state={index === 0 ? "latest" : "past"}>
-                <span className="event-index">{String(commandIndex + 1).padStart(2, "0")}</span>
+            : history.map(({ sequence, event, before, after, date }, index) => <li className="event-row" data-testid="event-row" data-sequence={sequence} data-state={index === 0 ? "latest" : "past"}>
+                <span className="event-index" aria-label={`사건 순서 ${sequence}`}>{String(sequence).padStart(2, "0")}</span>
                 <span className="event-type">{labelForEvent(event.type)}</span>
-                <span className="event-copy">{eventSummary(event, state ?? undefined)}</span>
-                <span className="event-date">{state?.year ?? "—"}.{String(state?.month ?? 0).padStart(2, "0")}</span>
+                <span className="event-copy">{summarizeDomainEvent(event, after, before)}</span>
+                <span className="event-date" aria-label={date === undefined ? "월 정보 없음" : `${date.year}년 ${date.month}월`}>{date === undefined ? "—" : `${date.year}.${String(date.month).padStart(2, "0")}`}</span>
               </li>)}
         </ol>
       </footer>
@@ -1207,6 +1237,10 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
   const rally = unit === undefined ? null : { type: "useBattleTactic" as const, generalId: unit.generalId, tactic: "rally" as const };
   const wait = unit === undefined ? null : { type: "waitBattleUnit" as const, generalId: unit.generalId };
   const active = battle.activeFactionId === state.playerFactionId;
+  const attacker = battle.units[battle.attackerGeneralId];
+  const retreatCasualties = attacker === undefined ? 0 : Math.min(attacker.troops, Math.ceil(attacker.troops / 10));
+  const retreatSurvivors = attacker === undefined ? 0 : attacker.troops - retreatCasualties;
+  const retreatPreview = `${formatNumber(retreatSurvivors)}명 귀환 · ${formatNumber(retreatCasualties)}명 손실`;
   const distance = unit === undefined || target === undefined ? null : battleDistance(unit.position, target.position);
   const fireChance = unit === undefined || target === undefined ? null : estimateBattleTacticSuccessChance(state, unit.generalId, target.generalId, "fire");
   const confuseChance = unit === undefined || target === undefined ? null : estimateBattleTacticSuccessChance(state, unit.generalId, target.generalId, "confuse");
@@ -1259,7 +1293,7 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
             <button className="tactic-button" type="button" disabled={!selectedLegal(wait)} onClick={() => wait && apply(wait)} data-testid="battle-wait"><strong>대기</strong><small>{actionHint(wait, undefined, "이번 라운드 행동을 넘깁니다")}</small></button>
           </div>
           <button className="secondary-button wide" type="button" disabled={!active || !commandIsAvailable(legal, { type: "endBattleTurn" })} onClick={() => apply({ type: "endBattleTurn" })} data-testid="battle-end-turn"><strong>전술 턴 넘기기</strong><small>아무 행동 없이 상대 반응을 진행합니다</small></button>
-          <button className="retreat-button" type="button" disabled={!active || !commandIsAvailable(legal, { type: "retreatBattle" })} onClick={() => apply({ type: "retreatBattle" })} data-testid="battle-retreat">전장 퇴각</button>
+          <button className="retreat-button" type="button" aria-label={`전장 퇴각 · ${retreatPreview}`} disabled={!active || !commandIsAvailable(legal, { type: "retreatBattle" })} onClick={() => apply({ type: "retreatBattle" })} data-testid="battle-retreat"><strong>전장 퇴각</strong><small>{retreatPreview}</small></button>
         </div>
       </>}
       <div className="battle-order">전투 지휘관: <button type="button" onClick={() => selectCombatant(battle.attackerGeneralId)}>{state.generals[battle.attackerGeneralId]?.name ?? "공격군"}</button><span> · </span><button type="button" onClick={() => selectCombatant(battle.defenderGeneralId)}>{state.generals[battle.defenderGeneralId]?.name ?? "수비군"}</button></div>
@@ -1331,51 +1365,11 @@ function ReplayView({ replay, step, onStep, state }: { replay: ReplayDocument; s
 function AuditInspector({ replay, step }: { replay: ReplayDocument; step: number }) {
   const command = replay.commands[step - 1];
   const events = replay.domainEvents.filter((item) => item.commandIndex === step - 1);
-  return <div className="context-content" data-testid="audit-inspector"><div className="panel-kicker"><span className="kicker-icon">回</span><span>재생 감사</span><span className="state-pill muted">{step === 0 ? "시작 상태" : `${step} / ${replay.commands.length}`}</span></div><h3>{command === undefined ? "시작 스냅샷" : labelForCommand(command.command)}</h3><p className="panel-copy">명령 결과와 연결된 도메인 이벤트를 시간 순서대로 살펴봅니다.</p>{command !== undefined && <div className="audit-command"><small>COMMAND {String(command.index + 1).padStart(2, "0")}</small><pre>{JSON.stringify(command.command, null, 2)}</pre><span className={command.outcome.ok ? "outcome-good" : "outcome-bad"}>{command.outcome.ok ? "명령 성공" : `거절: ${command.outcome.error.code}`}</span></div>}<div className="audit-events"><div className="subsection-heading"><span>연결된 사건</span><small>{events.length}건</small></div>{events.length === 0 ? <p className="empty-inline">이 단계에서 발생한 도메인 사건이 없습니다.</p> : events.map(({ event }) => <div className="audit-event"><span className="timeline-node" /><div><strong>{labelForEvent(event.type)}</strong><small>{eventSummary(event, replay.snapshots[step]?.state ?? replay.snapshots[0]!.state)}</small></div></div>)}</div><div className="audit-digest"><span>시나리오 다이제스트</span><code>{replay.scenarioDigest.slice(0, 20)}…</code></div></div>;
+  const stateAfter = replay.snapshots[step]?.state ?? replay.snapshots[0]!.state;
+  const stateBefore = replay.snapshots[step - 1]?.state;
+  return <div className="context-content" data-testid="audit-inspector"><div className="panel-kicker"><span className="kicker-icon">回</span><span>재생 감사</span><span className="state-pill muted">{step === 0 ? "시작 상태" : `${step} / ${replay.commands.length}`}</span></div><h3>{command === undefined ? "시작 스냅샷" : labelForCommand(command.command)}</h3><p className="panel-copy">명령 결과와 연결된 도메인 사건을 시간 순서대로 살펴봅니다.</p>{command !== undefined && <div className="audit-command"><small>COMMAND {String(command.index + 1).padStart(2, "0")}</small><pre>{JSON.stringify(command.command, null, 2)}</pre><span className={command.outcome.ok ? "outcome-good" : "outcome-bad"}>{command.outcome.ok ? "명령 성공" : `거절: ${command.outcome.error.code}`}</span></div>}<div className="audit-events"><div className="subsection-heading"><span>연결된 사건</span><small>{events.length}건</small></div>{events.length === 0 ? <p className="empty-inline">이 단계에서 발생한 도메인 사건이 없습니다.</p> : events.map(({ event }) => <div className="audit-event"><span className="timeline-node" /><div><strong>{labelForEvent(event.type)}</strong><small>{eventSummary(event, stateAfter, stateBefore)}</small></div></div>)}</div><div className="audit-digest"><span>시나리오 다이제스트</span><code>{replay.scenarioDigest.slice(0, 20)}…</code></div></div>;
 }
 
-function eventSummary(event: { readonly type: string; readonly [key: string]: unknown }, state?: GameState): string {
-  const cityId = typeof event.cityId === "string" ? event.cityId : undefined;
-  const cityName = cityId === undefined ? undefined : state?.cities[cityId]?.name ?? scenario.cities.find((city) => city.id === cityId)?.name;
-  if (event.type === "troopsTransported") {
-    const sourceId = String(event.sourceCityId);
-    const targetId = String(event.targetCityId);
-    const sourceName = state?.cities[sourceId]?.name ?? scenario.cities.find((city) => city.id === sourceId)?.name ?? "출발 도시";
-    const targetName = state?.cities[targetId]?.name ?? scenario.cities.find((city) => city.id === targetId)?.name ?? "도착 도시";
-    return `${sourceName} → ${targetName} · ${formatNumber(Number(event.count ?? 0))}명`;
-  }
-  const generalName = (generalId: unknown) => typeof generalId === "string"
-    ? state?.generals[generalId]?.name ?? scenario.generals.find((general) => general.id === generalId)?.name ?? "장수"
-    : "장수";
-  if (event.type === "allianceCancelled") {
-    const factionName = typeof event.factionId === "string" ? state?.factions[event.factionId]?.name ?? "우리 세력" : "우리 세력";
-    const targetFactionName = typeof event.targetFactionId === "string" ? state?.factions[event.targetFactionId]?.name ?? "상대 세력" : "상대 세력";
-    return `${factionName} · ${targetFactionName} 적대 관계로 복귀 · 金 ${formatNumber(Number(event.goldSpent ?? 0))}`;
-  }
-  if (event.type === "turnAdvanced") return `${event.year}년 ${event.month}월로 진행`;
-  if (event.type === "cityCaptured") return `${cityName ?? "도시"} 점령 · 병력 ${formatNumber(Number(event.survivingTroops ?? 0))}`;
-  if (event.type === "campaignEnded") {
-    const factionName = state?.factions[String(event.playerFactionId)]?.name ?? "플레이 세력";
-    const result = event.result === "victory" ? "전 도시 통일 승리" : "마지막 영토 상실로 패배";
-    return `${factionName} · ${cityName ?? "도시"} · ${result}`;
-  }
-  if (event.type === "generalDiscovered" || event.type === "generalRecruited") return state?.generals[String(event.generalId)]?.name ?? "장수 변화";
-  if (event.type === "battleUnitMoved") {
-    const from = event.from as HexCoordinate;
-    const to = event.to as HexCoordinate;
-    return `${generalName(event.generalId)} · ${from.q},${from.r} → ${to.q},${to.r}`;
-  }
-  if (event.type === "battleUnitWaited") return `${generalName(event.generalId)} · 이번 라운드 행동을 넘김`;
-  if (event.type === "battleAttackResolved") return `${generalName(event.attackerGeneralId)} → ${generalName(event.targetGeneralId)} · 피해 ${formatNumber(Number(event.casualties ?? 0))}명 · 사기 -${Number(event.moraleLoss ?? 0)}`;
-  if (event.type === "battleTacticResolved") {
-    const tacticName = event.tactic === "fire" ? "화계" : event.tactic === "confuse" ? "혼란" : "고무";
-    const outcome = event.success === true ? "성공" : event.success === false ? "실패" : "완료";
-    return `${generalName(event.generalId)} ${tacticName} ${outcome} · 피해 ${formatNumber(Number(event.casualties ?? 0))}명 · 사기 ${Number(event.moraleChange ?? 0) > 0 ? "+" : ""}${Number(event.moraleChange ?? 0)}`;
-  }
-  if (event.type === "eventTriggered") return String(event.title ?? "새 사건");
-  if (event.type === "monthlySettlement") return `금 +${formatNumber(Number(event.goldIncome ?? 0))} · 군량 +${formatNumber(Number(event.foodIncome ?? 0))}`;
-  if (event.type === "battleStarted") return `${state?.cities[String(event.sourceCityId)]?.name ?? "출진지"} → ${state?.cities[String(event.targetCityId)]?.name ?? "전장"}`;
-  if (cityName !== undefined) return cityName;
-  if (typeof event.factionId === "string") return state?.factions[event.factionId]?.name ?? "세력 행동";
-  return "명령 결과가 상태에 반영되었습니다.";
+function eventSummary(event: DomainEvent, state?: GameState, before?: GameState): string {
+  return summarizeDomainEvent(event, state, before);
 }

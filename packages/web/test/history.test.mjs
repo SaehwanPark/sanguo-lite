@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { applyBrowserCommand, createBrowserSession } from "../../../dist/packages/web/src/session.js";
-import { latestMonthOutcome, replayEventDate, summarizeDomainEvent } from "../../../dist/packages/web/src/history.js";
+import { latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeResolvedBattle } from "../../../dist/packages/web/src/history.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 
 const scenarioSource = readFileSync(new URL("../../data/scenarios/guandu-200.json", import.meta.url), "utf8");
@@ -16,7 +16,7 @@ function apply(session, command) {
   return result;
 }
 
-test("month outcome uses the prior month's settlement and the event's actual replay month", async () => {
+test("month outcome uses the prior month's settlement and event dates preserve settlement order", async () => {
   let session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
   session = apply(session, { type: "developCity", cityId: "city_xuchang" }).session;
   session = apply(session, { type: "endTurn" }).session;
@@ -25,6 +25,7 @@ test("month outcome uses the prior month's settlement and the event's actual rep
   const settlement = session.replay.domainEvents.find((entry) =>
     entry.event.type === "monthlySettlement" && entry.event.factionId === "fac_cao");
   const advanced = session.replay.domainEvents.find((entry) => entry.event.type === "turnAdvanced");
+  const triggered = session.replay.domainEvents.find((entry) => entry.event.type === "eventTriggered");
 
   assert.ok(summary);
   assert.equal(summary.year, 200);
@@ -32,11 +33,15 @@ test("month outcome uses the prior month's settlement and the event's actual rep
   assert.equal(summary.factionName, "조조군");
   assert.ok(settlement);
   assert.equal(summary.goldIncome, settlement.event.goldIncome);
+  assert.equal(summary.foodChange, 10_930);
   assert.equal(summary.foodIncome, settlement.event.foodIncome);
   assert.equal(summary.maintenance, settlement.event.maintenance);
+  assert.equal(summary.outcome, "낙양 방어 성공 · 병력 -8,304명");
   assert.ok(advanced);
+  assert.ok(triggered);
   assert.deepEqual(replayEventDate(session.replay, advanced), { year: 200, month: 2 });
-  assert.deepEqual(replayEventDate(session.replay, settlement), { year: 200, month: 2 });
+  assert.deepEqual(replayEventDate(session.replay, settlement), { year: 200, month: 1 });
+  assert.deepEqual(replayEventDate(session.replay, triggered), { year: 200, month: 2 });
 });
 
 test("retreat history names the defending city, return city, and exact retreat loss", async () => {
@@ -51,4 +56,5 @@ test("retreat history names the defending city, return city, and exact retreat l
 
   assert.ok(retreated);
   assert.match(summarizeDomainEvent(retreated, after, before), /복양 퇴각 · 진류 귀환 · 900명 생존 · 100명 손실/);
+  assert.match(summarizeResolvedBattle(result.session.replay, retreated.battleId, "fac_cao"), /복양에서 퇴각 · 900명 귀환 · 100명 손실/);
 });
