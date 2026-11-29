@@ -10,8 +10,13 @@ import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { loadScenarioCatalog, GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
 import {
   applyBrowserCommand,
+  clearSavedGameSession,
   createBrowserSession,
+  hasSavedGameSession,
   readSavedReplay,
+  readSavedGameSession,
+  restoreBrowserSession,
+  saveGameSession,
   saveReplayDocument,
 } from "../../../dist/packages/web/src/session.js";
 
@@ -105,6 +110,7 @@ test("browser replay storage round-trips a complete replay document", async () =
     value: {
       getItem(key) { return values.get(key) ?? null; },
       setItem(key, value) { values.set(key, value); },
+      removeItem(key) { values.delete(key); },
     },
   });
   try {
@@ -112,6 +118,89 @@ test("browser replay storage round-trips a complete replay document", async () =
     session = apply(session, { type: "developCity", cityId: "city_xuchang" }).session;
     assert.equal(saveReplayDocument(session.replay), true);
     assert.deepEqual(readSavedReplay(), session.replay);
+  } finally {
+    if (previousStorage === undefined) {
+      delete globalThis.localStorage;
+    } else {
+      Object.defineProperty(globalThis, "localStorage", previousStorage);
+    }
+  }
+});
+
+test("active browser game restores exact strategy, battle, and event snapshots", async () => {
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const values = new Map();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem(key) { return values.get(key) ?? null; },
+      setItem(key, value) { values.set(key, value); },
+      removeItem(key) { values.delete(key); },
+    },
+  });
+  try {
+    let strategy = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+    strategy = apply(strategy, { type: "developCity", cityId: "city_xuchang" }).session;
+
+    let battle = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+    const march = listLegalCommands(battle.state, battle.state.playerFactionId).find((command) => command.type === "march");
+    assert.ok(march?.type === "march");
+    battle = apply(battle, march).session;
+    assert.equal(battle.state.phase, "battle");
+
+    let event = await createBrowserSession(scenario, scenarioSource, 0, "fac_cao");
+    event = apply(event, { type: "endTurn" }).session;
+    assert.equal(event.state.phase, "event");
+
+    for (const expected of [strategy, battle, event]) {
+      values.clear();
+      assert.equal(saveGameSession(expected.replay), true);
+      assert.equal(hasSavedGameSession(), true);
+      const stored = readSavedGameSession();
+      assert.ok(stored);
+      const restored = await restoreBrowserSession(scenario, scenarioSource, stored);
+      assert.ok(restored);
+      assert.deepEqual(restored.state, expected.state);
+      assert.deepEqual(restored.rng, expected.rng);
+      assert.deepEqual(restored.replay, expected.replay);
+
+      const actor = restored.state.phase === "battle"
+        ? restored.state.battle.activeFactionId
+        : restored.state.playerFactionId;
+      const nextCommand = listLegalCommands(restored.state, actor)[0];
+      assert.ok(nextCommand);
+      const expectedNext = apply(expected, nextCommand);
+      const restoredNext = apply(restored, nextCommand);
+      assert.deepEqual(restoredNext.replay, expectedNext.replay);
+    }
+    assert.equal(clearSavedGameSession(), true);
+    assert.equal(hasSavedGameSession(), false);
+  } finally {
+    if (previousStorage === undefined) {
+      delete globalThis.localStorage;
+    } else {
+      Object.defineProperty(globalThis, "localStorage", previousStorage);
+    }
+  }
+});
+
+test("active browser game refuses incompatible replay and reports storage failures", async () => {
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem() { return null; },
+      setItem() { throw new Error("quota exceeded"); },
+      removeItem() { throw new Error("storage unavailable"); },
+    },
+  });
+  try {
+    const session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+    const progressed = apply(session, { type: "developCity", cityId: "city_xuchang" }).session;
+    assert.equal(saveGameSession(progressed.replay), false);
+    assert.equal(hasSavedGameSession(), false);
+    assert.equal(clearSavedGameSession(), false);
+    assert.equal(await restoreBrowserSession(scenario, `${scenarioSource} `, progressed.replay), null);
   } finally {
     if (previousStorage === undefined) {
       delete globalThis.localStorage;
