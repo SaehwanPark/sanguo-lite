@@ -149,6 +149,7 @@ export interface GameEvent {
     readonly minYear: number | null;
     readonly maxYear: number | null;
     readonly month: number | null;
+    readonly requiredPlayerFactionId: FactionId | null;
     readonly requiredCityOwner: { readonly cityId: CityId; readonly factionId: FactionId } | null;
     readonly requiredGeneralInCity: { readonly generalId: GeneralId; readonly cityId: CityId } | null;
     readonly onceOnly: boolean;

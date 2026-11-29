@@ -59,11 +59,11 @@
     {
       "id": "evt_supply_report",
       "title": "관도의 군량 보고",
-      "trigger": { "minYear": 200, "maxYear": 200, "month": 2, "requiredCityOwner": null, "requiredGeneralInCity": null, "onceOnly": true },
-      "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+      "trigger": { "minYear": 200, "maxYear": 200, "month": 2, "requiredPlayerFactionId": "fac_cao", "requiredCityOwner": null, "requiredGeneralInCity": null, "onceOnly": true },
+      "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
       "choices": [
-        { "id": "choice_store_gold", "label": "보급 준비에 투자한다", "hint": "조조군 금 -200", "effects": [{ "type": "adjustFactionGold", "factionId": "fac_cao", "delta": -200 }] },
-        { "id": "choice_reward_general", "label": "순욱을 치하한다", "hint": "순욱 충성 +8", "effects": [{ "type": "adjustGeneralLoyalty", "generalId": "gen_xunyu", "delta": 8 }] }
+        { "id": "choice_store_gold", "label": "보급 준비에 금 200을 쓴다", "hint": "금 200을 전선에 배정", "effects": [{ "type": "adjustFactionGold", "factionId": "fac_cao", "delta": -200 }] },
+        { "id": "choice_reward_general", "label": "장료를 치하한다", "hint": "전선을 지휘한 장수의 충성도 상승", "effects": [{ "type": "adjustGeneralLoyalty", "generalId": "gen_zhangliao", "delta": 8 }] }
       ]
     }
   ]

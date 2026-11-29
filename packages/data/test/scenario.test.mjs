@@ -13,6 +13,7 @@ test("Guandu 200 data passes structural and cross-reference validation", () => {
   assert.equal(result.value.cities.length, 8);
   assert.equal(result.value.generals.length, 25);
   assert.equal(result.value.events.length, 1);
+  assert.equal(result.value.events[0].trigger.requiredPlayerFactionId, "fac_cao");
   assert.deepEqual(result.value.campaignRules, { victoryCondition: "controlAllCities", defeatCondition: "noOwnedCities" });
 });
 
@@ -30,12 +31,14 @@ test("invalid external references report the path that needs correction", () => 
   const invalid = structuredClone(raw);
   invalid.cities[0].factionId = "fac_missing";
   invalid.generals[0].traitId = "trait_missing";
+  invalid.events[0].trigger.requiredPlayerFactionId = "fac_missing";
 
   const result = parseScenario(invalid);
 
   assert.equal(result.ok, false);
   assert.ok(result.issues.some((issue) => issue.path === "$.cities[0].factionId"));
   assert.ok(result.issues.some((issue) => issue.path === "$.generals[0].traitId"));
+  assert.ok(result.issues.some((issue) => issue.path === "$.events[0].trigger.requiredPlayerFactionId"));
 });
 
 test("malformed values are rejected at the external data boundary", () => {

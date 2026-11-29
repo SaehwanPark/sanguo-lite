@@ -645,6 +645,7 @@ function matchesEvent(state: GameState, event: GameState["events"][number]): boo
   if (trigger.minYear !== null && state.year < trigger.minYear) return false;
   if (trigger.maxYear !== null && state.year > trigger.maxYear) return false;
   if (trigger.month !== null && state.month !== trigger.month) return false;
+  if (trigger.requiredPlayerFactionId !== null && state.playerFactionId !== trigger.requiredPlayerFactionId) return false;
   if (trigger.requiredCityOwner !== null
     && state.cities[trigger.requiredCityOwner.cityId]?.factionId !== trigger.requiredCityOwner.factionId) return false;
   if (trigger.requiredGeneralInCity !== null) {
