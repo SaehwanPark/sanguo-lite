@@ -735,15 +735,24 @@ test("recruitment options expose the actual resource and city capacity limit", (
 
 test("city improvement previews use the monthly settlement formula and supply state", () => {
   const initial = createInitialState(scenario, "fac_cao");
-  const suppliedCity = initial.cities.city_xuchang;
-  assert.deepEqual(estimateCityImprovementIncomeChange(suppliedCity, "commerce"), { gold: 50, food: 0 });
-  assert.deepEqual(estimateCityImprovementIncomeChange(suppliedCity, "irrigation"), { gold: 0, food: 300 });
+  assert.deepEqual(estimateCityImprovementIncomeChange(initial, "city_xuchang", "commerce"), { gold: 50, food: 0 });
+  assert.deepEqual(estimateCityImprovementIncomeChange(initial, "city_xuchang", "irrigation"), { gold: 0, food: 300 });
 
-  const unsuppliedCity = { ...suppliedCity, isSupplied: false };
-  assert.deepEqual(estimateCityImprovementIncomeChange(unsuppliedCity, "commerce"), { gold: 25, food: 0 });
-  assert.deepEqual(estimateCityImprovementIncomeChange(unsuppliedCity, "irrigation"), { gold: 0, food: 150 });
+  const unsupplied = {
+    ...initial,
+    cities: Object.fromEntries(Object.values(initial.cities).map((city) => [city.id, {
+      ...city,
+      adjacentCityIds: city.id === "city_luoyang" ? [] : city.adjacentCityIds.filter((neighborId) => neighborId !== "city_luoyang"),
+    }])),
+  };
+  assert.deepEqual(estimateCityImprovementIncomeChange(unsupplied, "city_luoyang", "commerce"), { gold: 25, food: 0 });
+  assert.deepEqual(estimateCityImprovementIncomeChange(unsupplied, "city_luoyang", "irrigation"), { gold: 0, food: 150 });
 
-  assert.deepEqual(estimateCityImprovementIncomeChange({ ...suppliedCity, commerce: 99 }, "commerce"), { gold: 10, food: 0 });
+  const nearlyMaxed = {
+    ...initial,
+    cities: { ...initial.cities, city_xuchang: { ...initial.cities.city_xuchang, commerce: 99 } },
+  };
+  assert.deepEqual(estimateCityImprovementIncomeChange(nearlyMaxed, "city_xuchang", "commerce"), { gold: 10, food: 0 });
 });
 
 test("ending a strategy turn advances the month and resets action flags", () => {

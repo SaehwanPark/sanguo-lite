@@ -164,12 +164,14 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .subsection-heading { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; color: #d4d5cd; font-size: 10px; font-weight: 700; }
 .subsection-heading small { color: #738382; font: 9px var(--mono); font-weight: 400; }
 .action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.command-tile { min-width: 0; min-height: 87px; padding: 8px 7px 7px; border: 1px solid var(--line); border-radius: 10px; background: rgba(10, 18, 23, .32); text-align: left; cursor: pointer; }
+.command-tile { min-width: 0; min-height: 100px; padding: 8px 7px 7px; border: 1px solid var(--line); border-radius: 10px; background: rgba(10, 18, 23, .32); text-align: left; cursor: pointer; }
 .command-tile:hover:not(:disabled) { border-color: rgba(213, 182, 124, .55); background: rgba(213, 182, 124, .07); }
 .command-tile .tile-symbol { width: 18px; height: 18px; display: grid; place-items: center; float: right; border-radius: 6px; background: rgba(205, 173, 112, .1); color: var(--gold); font-size: 9px; }
 .command-tile strong { display: block; color: #e4e0d4; font-size: 11px; }
-.command-tile small { display: block; margin-top: 7px; color: #a1aaa4; font: 9px var(--mono); white-space: nowrap; }
+.command-tile small { display: block; margin-top: 7px; color: #a1aaa4; font: 9px/1.35 var(--mono); white-space: normal; }
 .command-tile em { display: block; margin-top: 3px; color: #d2ba82; font: normal 9px var(--mono); }
+.command-reason { color: #d2ba82; line-height: 1.45; }
+.tile-command-reason { display: block; margin-top: 5px; color: #cbb47c; font: 8px/1.4 "Noto Sans KR", sans-serif; }
 .recruit-row { display: grid; grid-template-columns: 1fr 1.1fr; gap: 7px; margin-top: 7px; }
 .march-select-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .march-select-row .compact-select { min-width: 0; height: auto; min-height: 48px; align-items: stretch; flex-direction: column; gap: 3px; padding: 5px 7px; }
@@ -412,7 +414,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
   .panel-toolbar h2 { font-size: 18px; }
   .context-content { padding: 21px 21px 18px; }
   .city-title-row h3, .context-content > h3 { font-size: 25px; }
-  .command-tile { min-height: 96px; padding: 10px; }
+  .command-tile { min-height: 110px; padding: 10px; }
   .history-panel { padding: 14px 19px; }
   .event-list { gap: 5px 18px; }
   .event-row { min-height: 34px; grid-template-columns: 30px 90px minmax(0, 1fr); }

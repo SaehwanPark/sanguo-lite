@@ -48,6 +48,7 @@ export function listLegalCommands(state: GameState, factionId: FactionId): reado
   return listCommandsForFaction(state, factionId, false);
 }
 
+// This reports resource and city-capacity limits; listLegalCommands also applies phase, delegation, and monthly-action rules.
 export function listRecruitableTroopCounts(state: GameState, cityId: CityId, factionId: FactionId = state.playerFactionId): readonly number[] {
   const city = state.cities[cityId];
   const faction = state.factions[factionId];
@@ -58,9 +59,14 @@ export function listRecruitableTroopCounts(state: GameState, cityId: CityId, fac
     && faction.food >= count * FOOD_PER_TROOP);
 }
 
-export function estimateCityImprovementIncomeChange(city: City, stat: "commerce" | "irrigation"): { readonly gold: number; readonly food: number } {
-  const nextCity = { ...city, [stat]: Math.min(MAX_DEVELOPMENT, city[stat] + DEVELOPMENT_GAIN) };
-  const currentIncome = monthlyIncomeForCity(city);
+export function estimateCityImprovementIncomeChange(state: GameState, cityId: CityId, stat: "commerce" | "irrigation"): { readonly gold: number; readonly food: number } {
+  const city = state.cities[cityId];
+  if (city === undefined) return { gold: 0, food: 0 };
+  const ownedCities = Object.values(state.cities).filter((ownedCity) => ownedCity.factionId === city.factionId);
+  const isSupplied = suppliedCitiesForFaction(state, city.factionId, ownedCities).has(city.id);
+  const suppliedCity = { ...city, isSupplied };
+  const nextCity = { ...suppliedCity, [stat]: Math.min(MAX_DEVELOPMENT, suppliedCity[stat] + DEVELOPMENT_GAIN) };
+  const currentIncome = monthlyIncomeForCity(suppliedCity);
   const nextIncome = monthlyIncomeForCity(nextCity);
   return { gold: nextIncome.gold - currentIncome.gold, food: nextIncome.food - currentIncome.food };
 }
