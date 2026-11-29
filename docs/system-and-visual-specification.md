@@ -53,11 +53,21 @@
    - 비플레이어 세력들이 순차적으로 내정·외교·출진을 실행한다.
    - 세금(금), 수확/보급(군량), 병력 유지비, 고립 도시 보정(미보급 시 병력/사기 감소 보정)을 정산한 뒤 다음 턴으로 넘어간다.
 
+### 2.3 초기 데이터 범위와 M1 확정 계약
+- 첫 대표 데이터는 `관도대전 (200년)`으로 확정한다. 시작 시점은 200년 1월이며 조조군·원소군 2세력, 8개 도시, 24명 장수를 둔다. 초기 플레이 범위 권장안의 도시·장수 수를 충족하는 데이터 검증용 기준 시나리오다.
+- 외부 시나리오 데이터에는 초기 배치만 둔다. `actedThisTurn`, 위임 도시, 이벤트 대기 상태는 `createInitialState`가 런타임 초기값으로 만든다.
+- M1에서 실행 가능한 명령은 `developCity`다. 전략 단계에서 플레이어 세력이 소유하고 아직 행동하지 않은 도시에 한해 실행한다. 금 100을 지불해 개발도를 5 올리고, 개발도 상한은 100이다. 남은 개발도가 5보다 작아도 100까지 올릴 수 있다.
+- 명령 거절은 도메인 오류를 반환하며 새 상태나 RNG를 반환하지 않는다. 따라서 호출자는 입력 상태와 난수 상태를 그대로 보존한다. 성공 결과는 새 상태, 새 RNG, 순서가 있는 도메인 이벤트를 반환한다.
+- 시나리오 파서는 값 범위, 중복 ID, 세력·도시·장수·특기·이벤트 참조, 도시 연결의 대칭성을 확인하고 오류에 JSON 경로를 포함한다. 세력 ID는 초기 배치 시나리오에서 장수·도시의 소속을 일관되게 판정하는 데 사용한다.
+- 이 단계는 코어와 데이터 계약을 확정한다. 턴 종료, 전투, 이벤트 발동, AI, MCP, 브라우저 UI와 패키징은 이후 마일스톤 범위다.
+
 ---
 
 ## 3. 외부 데이터 스키마 규격 (JSON)
 
-모든 외부 데이터는 엔진 시작 시 스키마 검증기를 거쳐 로드되며, 잘못된 참조(존재하지 않는 도시 ID, 장수 ID, 특기 ID)가 있으면 명확한 에러를 보고한다.
+모든 외부 데이터는 엔진 시작 시 스키마 검증기를 거쳐 로드되며, 값 범위와 참조 연결성을 확인한다. 장수 능력치와 도시 내정 수치는 0~100, 장수 충성도는 0~100, 자원과 병력은 0 이상의 정수다. 도시 연결은 양방향이어야 한다. 잘못된 참조에는 파일 내 JSON 경로와 원인을 보고한다.
+
+아래 JSON은 주요 필드를 보여 주는 발췌다. 검증 가능한 완전한 데이터는 시나리오 최상위에서 세력, 도시, 장수, 특기, 외교 관계, 이벤트 컬렉션을 모두 제공한다.
 
 ### 3.1 장수 데이터 (`generals.json` 항목 예시)
 ```json
@@ -71,8 +81,8 @@
   },
   "traitId": "trait_ambition_command",
   "birthYear": 155,
-  "defaultCityId": "city_xuchang",
-  "defaultFactionId": "fac_cao",
+  "cityId": "city_xuchang",
+  "factionId": "fac_cao",
   "loyalty": 100
 }
 ```
@@ -102,9 +112,10 @@
       "adjacentCityIds": ["city_luoyang", "city_chenliu", "city_runan"],
       "development": 80,
       "commerce": 75,
+      "irrigation": 70,
       "morale": 85,
       "troops": 18000,
-      "generalIds": ["gen_caocao", "gen_xunyu", "gen_xiahoudun"]
+      "isSupplied": true
     }
   ],
   "diplomacy": [
@@ -121,6 +132,7 @@
   "trigger": {
     "minYear": 200,
     "maxYear": 200,
+    "month": 2,
     "requiredCityOwner": { "cityId": "city_baima", "factionId": "fac_cao" },
     "requiredGeneralInCity": { "generalId": "gen_guanyu", "cityId": "city_baima" },
     "onceOnly": true

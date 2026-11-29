@@ -1,0 +1,68 @@
+{
+  "id": "scen_guandu_200",
+  "title": "관도대전 (200년)",
+  "startYear": 200,
+  "startMonth": 1,
+  "factions": [
+    { "id": "fac_cao", "name": "조조군", "rulerGeneralId": "gen_caocao", "color": "#315C8C", "gold": 2400, "food": 8200 },
+    { "id": "fac_yuan", "name": "원소군", "rulerGeneralId": "gen_yuanshao", "color": "#8A3E48", "gold": 2250, "food": 7800 }
+  ],
+  "cities": [
+    { "id": "city_xuchang", "name": "허창", "factionId": "fac_cao", "adjacentCityIds": ["city_chenliu", "city_luoyang", "city_runan"], "development": 80, "commerce": 76, "irrigation": 72, "morale": 88, "troops": 20000, "isSupplied": true },
+    { "id": "city_chenliu", "name": "진류", "factionId": "fac_cao", "adjacentCityIds": ["city_xuchang", "city_luoyang", "city_puyang"], "development": 74, "commerce": 70, "irrigation": 67, "morale": 82, "troops": 15000, "isSupplied": true },
+    { "id": "city_luoyang", "name": "낙양", "factionId": "fac_cao", "adjacentCityIds": ["city_xuchang", "city_chenliu", "city_ye"], "development": 82, "commerce": 71, "irrigation": 66, "morale": 76, "troops": 14000, "isSupplied": true },
+    { "id": "city_runan", "name": "여남", "factionId": "fac_cao", "adjacentCityIds": ["city_xuchang", "city_ye"], "development": 69, "commerce": 62, "irrigation": 80, "morale": 81, "troops": 12000, "isSupplied": true },
+    { "id": "city_ye", "name": "업", "factionId": "fac_yuan", "adjacentCityIds": ["city_luoyang", "city_runan", "city_nanpi", "city_puyang", "city_guandu"], "development": 84, "commerce": 80, "irrigation": 78, "morale": 90, "troops": 24000, "isSupplied": true },
+    { "id": "city_nanpi", "name": "남피", "factionId": "fac_yuan", "adjacentCityIds": ["city_ye", "city_puyang"], "development": 68, "commerce": 65, "irrigation": 71, "morale": 83, "troops": 13000, "isSupplied": true },
+    { "id": "city_puyang", "name": "복양", "factionId": "fac_yuan", "adjacentCityIds": ["city_chenliu", "city_ye", "city_nanpi", "city_guandu"], "development": 75, "commerce": 72, "irrigation": 70, "morale": 85, "troops": 17000, "isSupplied": true },
+    { "id": "city_guandu", "name": "관도", "factionId": "fac_yuan", "adjacentCityIds": ["city_ye", "city_puyang"], "development": 72, "commerce": 68, "irrigation": 74, "morale": 80, "troops": 16000, "isSupplied": true }
+  ],
+  "traits": [
+    { "id": "trait_civil_affairs", "name": "치수명수", "description": "내정 개발 효과가 높습니다.", "effect": "development", "bonus": 8 },
+    { "id": "trait_finance", "name": "상업통", "description": "상업 내정 효과가 높습니다.", "effect": "commerce", "bonus": 8 },
+    { "id": "trait_recruiter", "name": "등용달인", "description": "인재 등용에 유리합니다.", "effect": "recruitment", "bonus": 10 },
+    { "id": "trait_march", "name": "기동력", "description": "전술 이동에 유리합니다.", "effect": "mobility", "bonus": 1 },
+    { "id": "trait_tactics", "name": "화계전문", "description": "전술 계략에 유리합니다.", "effect": "tactics", "bonus": 6 }
+  ],
+  "generals": [
+    { "id": "gen_caocao", "name": "조조", "stats": { "might": 72, "intellect": 96, "charisma": 94 }, "traitId": "trait_tactics", "birthYear": 155, "cityId": "city_xuchang", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_xunyu", "name": "순욱", "stats": { "might": 24, "intellect": 96, "charisma": 91 }, "traitId": "trait_civil_affairs", "birthYear": 163, "cityId": "city_xuchang", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_guojia", "name": "곽가", "stats": { "might": 30, "intellect": 95, "charisma": 82 }, "traitId": "trait_tactics", "birthYear": 170, "cityId": "city_xuchang", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_xiahoudun", "name": "하후돈", "stats": { "might": 88, "intellect": 65, "charisma": 73 }, "traitId": "trait_march", "birthYear": 156, "cityId": "city_chenliu", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_xiahouyuan", "name": "하후연", "stats": { "might": 86, "intellect": 70, "charisma": 72 }, "traitId": "trait_march", "birthYear": 160, "cityId": "city_chenliu", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_caoren", "name": "조인", "stats": { "might": 84, "intellect": 72, "charisma": 75 }, "traitId": "trait_tactics", "birthYear": 168, "cityId": "city_chenliu", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_xuhuang", "name": "서황", "stats": { "might": 87, "intellect": 75, "charisma": 78 }, "traitId": "trait_march", "birthYear": 169, "cityId": "city_luoyang", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_zhangliao", "name": "장료", "stats": { "might": 90, "intellect": 78, "charisma": 83 }, "traitId": "trait_tactics", "birthYear": 169, "cityId": "city_luoyang", "factionId": "fac_cao", "loyalty": 96 },
+    { "id": "gen_caochun", "name": "조순", "stats": { "might": 79, "intellect": 67, "charisma": 68 }, "traitId": "trait_march", "birthYear": 170, "cityId": "city_luoyang", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_dianwei", "name": "전위", "stats": { "might": 96, "intellect": 42, "charisma": 55 }, "traitId": "trait_tactics", "birthYear": 160, "cityId": "city_runan", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_caohong", "name": "조홍", "stats": { "might": 78, "intellect": 63, "charisma": 70 }, "traitId": "trait_recruiter", "birthYear": 168, "cityId": "city_runan", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_chengyu", "name": "정욱", "stats": { "might": 22, "intellect": 90, "charisma": 80 }, "traitId": "trait_finance", "birthYear": 141, "cityId": "city_runan", "factionId": "fac_cao", "loyalty": 100 },
+    { "id": "gen_yuanshao", "name": "원소", "stats": { "might": 67, "intellect": 88, "charisma": 93 }, "traitId": "trait_recruiter", "birthYear": 154, "cityId": "city_ye", "factionId": "fac_yuan", "loyalty": 100 },
+    { "id": "gen_yuantan", "name": "원담", "stats": { "might": 74, "intellect": 61, "charisma": 68 }, "traitId": "trait_tactics", "birthYear": 173, "cityId": "city_ye", "factionId": "fac_yuan", "loyalty": 94 },
+    { "id": "gen_tianfeng", "name": "전풍", "stats": { "might": 18, "intellect": 93, "charisma": 79 }, "traitId": "trait_civil_affairs", "birthYear": 149, "cityId": "city_ye", "factionId": "fac_yuan", "loyalty": 92 },
+    { "id": "gen_yuanxi", "name": "원희", "stats": { "might": 70, "intellect": 67, "charisma": 75 }, "traitId": "trait_finance", "birthYear": 176, "cityId": "city_nanpi", "factionId": "fac_yuan", "loyalty": 96 },
+    { "id": "gen_wenchou", "name": "문추", "stats": { "might": 94, "intellect": 51, "charisma": 63 }, "traitId": "trait_march", "birthYear": 164, "cityId": "city_nanpi", "factionId": "fac_yuan", "loyalty": 100 },
+    { "id": "gen_jushou", "name": "저수", "stats": { "might": 18, "intellect": 91, "charisma": 82 }, "traitId": "trait_civil_affairs", "birthYear": 151, "cityId": "city_nanpi", "factionId": "fac_yuan", "loyalty": 91 },
+    { "id": "gen_yuanshang", "name": "원상", "stats": { "might": 78, "intellect": 64, "charisma": 77 }, "traitId": "trait_recruiter", "birthYear": 177, "cityId": "city_puyang", "factionId": "fac_yuan", "loyalty": 95 },
+    { "id": "gen_zhanghe", "name": "장합", "stats": { "might": 86, "intellect": 79, "charisma": 76 }, "traitId": "trait_march", "birthYear": 167, "cityId": "city_puyang", "factionId": "fac_yuan", "loyalty": 96 },
+    { "id": "gen_gaolan", "name": "고람", "stats": { "might": 82, "intellect": 68, "charisma": 70 }, "traitId": "trait_tactics", "birthYear": 165, "cityId": "city_puyang", "factionId": "fac_yuan", "loyalty": 96 },
+    { "id": "gen_yanliang", "name": "안량", "stats": { "might": 95, "intellect": 45, "charisma": 59 }, "traitId": "trait_march", "birthYear": 162, "cityId": "city_guandu", "factionId": "fac_yuan", "loyalty": 100 },
+    { "id": "gen_shenpei", "name": "심배", "stats": { "might": 20, "intellect": 88, "charisma": 79 }, "traitId": "trait_finance", "birthYear": 153, "cityId": "city_guandu", "factionId": "fac_yuan", "loyalty": 93 },
+    { "id": "gen_chunyuqiong", "name": "순우경", "stats": { "might": 72, "intellect": 62, "charisma": 67 }, "traitId": "trait_tactics", "birthYear": 150, "cityId": "city_guandu", "factionId": "fac_yuan", "loyalty": 98 }
+  ],
+  "diplomacy": [
+    { "factionA": "fac_cao", "factionB": "fac_yuan", "status": "hostile", "expiresAtMonth": null }
+  ],
+  "events": [
+    {
+      "id": "evt_supply_report",
+      "title": "관도의 군량 보고",
+      "trigger": { "minYear": 200, "maxYear": 200, "month": 2, "requiredCityOwner": null, "requiredGeneralInCity": null, "onceOnly": true },
+      "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+      "choices": [
+        { "id": "choice_store_gold", "label": "보급 준비에 투자한다", "hint": "조조군 금 -200", "effects": [{ "type": "adjustFactionGold", "factionId": "fac_cao", "delta": -200 }] },
+        { "id": "choice_reward_general", "label": "순욱을 치하한다", "hint": "순욱 충성 +8", "effects": [{ "type": "adjustGeneralLoyalty", "generalId": "gen_xunyu", "delta": 8 }] }
+      ]
+    }
+  ]
+}
