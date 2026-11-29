@@ -89,6 +89,10 @@ function parseCity(input: unknown, path: string, issues: SchemaIssue[]): CityDef
 function parseGeneral(input: unknown, path: string, issues: SchemaIssue[]): GeneralDefinition {
   const value = recordAt(input, path, issues);
   const stats = recordAt(value.stats, `${path}.stats`, issues);
+  const factionId = nullableIdAt<"FactionId">(value.factionId, `${path}.factionId`, issues);
+  const isKnownAtStart = value.isKnownAtStart === undefined
+    ? factionId !== null
+    : booleanAt(value.isKnownAtStart, `${path}.isKnownAtStart`, issues);
   return {
     id: idAt<"GeneralId">(value.id, `${path}.id`, issues),
     name: stringAt(value.name, `${path}.name`, issues),
@@ -100,8 +104,9 @@ function parseGeneral(input: unknown, path: string, issues: SchemaIssue[]): Gene
     traitId: nullableIdAt<"TraitId">(value.traitId, `${path}.traitId`, issues),
     birthYear: integerAt(value.birthYear, `${path}.birthYear`, issues, 1, 9999),
     cityId: idAt<"CityId">(value.cityId, `${path}.cityId`, issues),
-    factionId: nullableIdAt<"FactionId">(value.factionId, `${path}.factionId`, issues),
+    factionId,
     loyalty: integerAt(value.loyalty, `${path}.loyalty`, issues, 0, 100),
+    isKnownAtStart,
   };
 }
 

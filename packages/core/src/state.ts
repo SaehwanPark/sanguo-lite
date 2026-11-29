@@ -15,13 +15,18 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     activeFactionId,
     phase: "strategy",
     factions: Object.fromEntries(
-      scenario.factions.map((faction) => [faction.id, { ...faction, delegatedCityIds: [] }]),
+      scenario.factions.map((faction) => [faction.id, { ...faction, delegatedCityIds: [], diplomacyUsedThisTurn: false }]),
     ),
     cities: Object.fromEntries(scenario.cities.map((city) => [city.id, { ...city, delegationPolicy: null, actedThisTurn: false }])),
     generals: Object.fromEntries(
-      scenario.generals.map((general) => [general.id, { ...general, actedThisTurn: false }]),
+      scenario.generals.map((general) => {
+        const { isKnownAtStart, ...definition } = general;
+        return [general.id, { ...definition, isKnown: isKnownAtStart, actedThisTurn: false }];
+      }),
     ),
     diplomacy: scenario.diplomacy.map((relation) => ({ ...relation })),
+    traits: scenario.traits.map((trait) => ({ ...trait })),
+    events: scenario.events.map((event) => ({ ...event })),
     pendingEventId: null,
     resolvedEventIds: [],
   };

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
 import test from "node:test";
 
 async function callTool(client, name, args = {}) {
@@ -18,6 +19,23 @@ async function callTool(client, name, args = {}) {
     }
   }
   return { value, isError: result.isError === true };
+}
+
+function findSeedForRolls(maxRolls) {
+  for (let seed = 1; seed < 100_000; seed += 1) {
+    let state = createRng(seed);
+    let matches = true;
+    for (const maxRoll of maxRolls) {
+      const roll = nextInt(state, 1, 100);
+      state = roll.nextState;
+      if (roll.value > maxRoll) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return seed;
+  }
+  throw new Error("No seed found for requested deterministic rolls.");
 }
 
 test("stdio MCP tools run a seeded session and reproduce its replay", { timeout: 20_000 }, async () => {
@@ -112,6 +130,37 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     assert.deepEqual(rejectedReplay.value.replay.snapshots[0].state, rejectedReplay.value.replay.snapshots[1].state);
     const rejectedAudit = await callTool(client, "audit_replay", { replayJson: rejectedReplay.value.json });
     assert.equal(rejectedAudit.value.matches, true);
+
+    const people = await callTool(client, "create_session", {
+      scenarioId: "scen_guandu_200",
+      seed: findSeedForRolls([93, 66, 65]),
+      activeFactionId: "fac_cao",
+    });
+    const peopleLegal = await callTool(client, "list_legal_commands", {
+      sessionId: people.value.sessionId,
+      factionId: "fac_cao",
+    });
+    assert.ok(peopleLegal.value.some((command) => command.type === "searchGeneral" && command.cityId === "city_xuchang"));
+    const search = await callTool(client, "apply_command", {
+      sessionId: people.value.sessionId,
+      command: { type: "searchGeneral", cityId: "city_xuchang" },
+    });
+    assert.equal(search.value.events[0].type, "generalDiscovered");
+    await callTool(client, "advance_turns", { sessionId: people.value.sessionId, turns: 1 });
+    const recruitment = await callTool(client, "apply_command", {
+      sessionId: people.value.sessionId,
+      command: { type: "recruitGeneral", cityId: "city_xuchang", generalId: "gen_liuye" },
+    });
+    assert.equal(recruitment.value.events[0].type, "generalRecruited");
+    const negotiation = await callTool(client, "apply_command", {
+      sessionId: people.value.sessionId,
+      command: { type: "negotiate", targetFactionId: "fac_yuan", objective: "truce" },
+    });
+    assert.equal(negotiation.value.events[0].type, "diplomacySucceeded");
+    const peopleReplay = await callTool(client, "export_replay", { sessionId: people.value.sessionId });
+    const peopleAudit = await callTool(client, "audit_replay", { replayJson: peopleReplay.value.json });
+    assert.equal(peopleAudit.value.matches, true);
+    assert.equal(peopleAudit.value.commandsReplayed, 4);
 
     const tamperedReplay = structuredClone(exported.value.replay);
     tamperedReplay.snapshots[2].state.month = 12;

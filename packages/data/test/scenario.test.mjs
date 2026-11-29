@@ -11,7 +11,7 @@ test("Guandu 200 data passes structural and cross-reference validation", () => {
   assert.equal(result.ok, true);
   assert.equal(result.value.factions.length, 2);
   assert.equal(result.value.cities.length, 8);
-  assert.equal(result.value.generals.length, 24);
+  assert.equal(result.value.generals.length, 25);
   assert.equal(result.value.events.length, 1);
 });
 

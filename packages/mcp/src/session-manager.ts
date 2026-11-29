@@ -337,6 +337,13 @@ export type ReplayAuditResult =
 
 const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
+  z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
+  z.object({ type: z.literal("improveCityIrrigation"), cityId: z.string().min(1) }),
+  z.object({ type: z.literal("recruitTroops"), cityId: z.string().min(1), count: z.number().int() }),
+  z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
+  z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
+  z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
+  z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("endTurn") }),
 ]);
 const replaySchema = z.object({
