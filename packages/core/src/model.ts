@@ -28,9 +28,10 @@ export interface Faction {
   readonly gold: number;
   readonly food: number;
   readonly delegatedCityIds: readonly CityId[];
+  readonly diplomacyUsedThisTurn: boolean;
 }
 
-export type FactionDefinition = Omit<Faction, "delegatedCityIds">;
+export type FactionDefinition = Omit<Faction, "delegatedCityIds" | "diplomacyUsedThisTurn">;
 
 export interface City {
   readonly id: CityId;
@@ -58,10 +59,11 @@ export interface General {
   readonly cityId: CityId;
   readonly factionId: FactionId | null;
   readonly loyalty: number;
+  readonly isKnown: boolean;
   readonly actedThisTurn: boolean;
 }
 
-export type GeneralDefinition = Omit<General, "actedThisTurn">;
+export type GeneralDefinition = Omit<General, "actedThisTurn" | "isKnown"> & { readonly isKnownAtStart: boolean };
 
 export interface Trait {
   readonly id: TraitId;
@@ -127,6 +129,8 @@ export interface GameState {
   readonly cities: Readonly<Record<string, City>>;
   readonly generals: Readonly<Record<string, General>>;
   readonly diplomacy: readonly DiplomacyRelation[];
+  readonly traits: readonly Trait[];
+  readonly events: readonly GameEvent[];
   readonly pendingEventId: EventId | null;
   readonly resolvedEventIds: readonly EventId[];
 }
@@ -142,6 +146,9 @@ export type GameCommand =
   | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
   | { readonly type: "recruitTroops"; readonly cityId: CityId; readonly count: number }
   | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
+  | { readonly type: "searchGeneral"; readonly cityId: CityId }
+  | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
+  | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "endTurn" };
 
 export type DomainError =
@@ -155,6 +162,12 @@ export type DomainError =
   | { readonly code: "city-stat-at-maximum"; readonly cityId: CityId; readonly stat: "commerce" | "irrigation" }
   | { readonly code: "invalid-troop-count"; readonly count: number }
   | { readonly code: "city-troop-capacity-exceeded"; readonly cityId: CityId; readonly maximum: number }
+  | { readonly code: "no-hidden-general"; readonly cityId: CityId }
+  | { readonly code: "general-not-found"; readonly generalId: GeneralId }
+  | { readonly code: "general-not-recruitable"; readonly generalId: GeneralId }
+  | { readonly code: "no-general-recruiter"; readonly cityId: CityId }
+  | { readonly code: "diplomacy-already-used"; readonly factionId: FactionId }
+  | { readonly code: "diplomacy-objective-unavailable"; readonly factionId: FactionId; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly code: "insufficient-food"; readonly required: number; readonly available: number }
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
@@ -196,6 +209,67 @@ export type DomainEvent =
       readonly cityId: CityId;
       readonly factionId: FactionId;
       readonly policy: DelegationPolicy | null;
+    }
+  | {
+      readonly type: "generalSearchFailed";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly roll: number;
+      readonly successChance: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "generalDiscovered";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly generalId: GeneralId;
+      readonly roll: number;
+      readonly successChance: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "generalRecruitmentFailed";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly generalId: GeneralId;
+      readonly roll: number;
+      readonly successChance: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "generalRecruited";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly generalId: GeneralId;
+      readonly roll: number;
+      readonly successChance: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "diplomacyFailed";
+      readonly factionId: FactionId;
+      readonly targetFactionId: FactionId;
+      readonly objective: "alliance" | "truce";
+      readonly roll: number;
+      readonly successChance: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "diplomacySucceeded";
+      readonly factionId: FactionId;
+      readonly targetFactionId: FactionId;
+      readonly objective: "alliance" | "truce";
+      readonly relationStatus: RelationStatus;
+      readonly expiresAtMonth: number | null;
+      readonly roll: number;
+      readonly successChance: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "truceExpired";
+      readonly factionA: FactionId;
+      readonly factionB: FactionId;
+      readonly month: number;
     }
   | {
       readonly type: "turnAdvanced";

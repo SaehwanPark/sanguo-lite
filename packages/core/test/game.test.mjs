@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createRng } from "../../../dist/packages/core/src/rng.js";
+import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
 import { listLegalCommands, stepGame } from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
@@ -11,6 +11,25 @@ const parsedScenario = parseScenario(fixture);
 assert.equal(parsedScenario.ok, true);
 const scenario = parsedScenario.value;
 
+function findSeedForRolls(maxRolls) {
+  for (let seed = 1; seed < 100_000; seed += 1) {
+    let state = createRng(seed);
+    let matches = true;
+    for (const maxRoll of maxRolls) {
+      const roll = nextInt(state, 1, 100);
+      state = roll.nextState;
+      if (roll.value > maxRoll) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      return seed;
+    }
+  }
+  throw new Error("No seed found for requested deterministic rolls.");
+}
+
 test("the representative scenario creates a valid initial game state", () => {
   const state = createInitialState(scenario, "fac_cao");
 
@@ -19,7 +38,7 @@ test("the representative scenario creates a valid initial game state", () => {
   assert.equal(state.phase, "strategy");
   assert.equal(Object.keys(state.factions).length, 2);
   assert.equal(Object.keys(state.cities).length, 8);
-  assert.equal(Object.keys(state.generals).length, 24);
+  assert.equal(Object.keys(state.generals).length, 25);
 });
 
 test("developing a city spends gold once and emits a replayable domain event", () => {
@@ -91,6 +110,71 @@ test("recruiting troops spends faction gold and food within city capacity", () =
     stepGame(fullCity, { type: "recruitTroops", cityId: "city_xuchang", count: 1000 }, createRng(3)).error,
     { code: "city-troop-capacity-exceeded", cityId: "city_xuchang", maximum: 30000 },
   );
+});
+
+test("searching reveals a hidden general and recruitment updates faction membership", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const rng = createRng(findSeedForRolls([93, 66]));
+  const searched = stepGame(initial, { type: "searchGeneral", cityId: "city_xuchang" }, rng);
+
+  assert.equal(searched.ok, true);
+  assert.equal(searched.nextState.generals.gen_liuye.isKnown, true);
+  assert.equal(searched.nextState.generals.gen_liuye.factionId, null);
+  assert.equal(searched.nextState.factions.fac_cao.gold, 2350);
+  assert.equal(searched.events[0].type, "generalDiscovered");
+
+  const newMonth = stepGame(searched.nextState, { type: "endTurn" }, searched.nextRng);
+  assert.equal(newMonth.ok, true);
+  const recruited = stepGame(newMonth.nextState, {
+    type: "recruitGeneral", cityId: "city_xuchang", generalId: "gen_liuye",
+  }, newMonth.nextRng);
+
+  assert.equal(recruited.ok, true);
+  assert.equal(recruited.nextState.generals.gen_liuye.factionId, "fac_cao");
+  assert.equal(recruited.nextState.generals.gen_liuye.loyalty, 70);
+  assert.equal(recruited.nextState.factions.fac_cao.gold, 2050);
+  assert.equal(recruited.events[0].type, "generalRecruited");
+});
+
+test("failed searches spend their stated cost and consume only the supplied RNG state", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const seed = (() => {
+    for (let candidate = 1; candidate < 100_000; candidate += 1) {
+      if (nextInt(createRng(candidate), 1, 100).value > 93) return candidate;
+    }
+    throw new Error("No seed found for a failed search.");
+  })();
+  const rng = createRng(seed);
+  const result = stepGame(initial, { type: "searchGeneral", cityId: "city_xuchang" }, rng);
+
+  assert.equal(result.ok, true);
+  assert.equal(result.nextState.factions.fac_cao.gold, 2350);
+  assert.equal(result.nextState.cities.city_xuchang.actedThisTurn, true);
+  assert.equal(result.nextState.generals.gen_liuye.isKnown, false);
+  assert.equal(result.nextRng.cursor, 1);
+  assert.equal(result.events[0].type, "generalSearchFailed");
+});
+
+test("successful diplomacy creates a six-month truce and expiry restores hostility", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const negotiated = stepGame(initial, {
+    type: "negotiate", targetFactionId: "fac_yuan", objective: "truce",
+  }, createRng(findSeedForRolls([65])));
+
+  assert.equal(negotiated.ok, true);
+  assert.equal(negotiated.nextState.factions.fac_cao.gold, 2200);
+  assert.equal(negotiated.nextState.factions.fac_cao.diplomacyUsedThisTurn, true);
+  assert.equal(negotiated.nextState.diplomacy[0].status, "neutral");
+  assert.equal(negotiated.nextState.diplomacy[0].expiresAtMonth, 2407);
+  assert.equal(negotiated.events[0].type, "diplomacySucceeded");
+
+  const beforeExpiry = { ...negotiated.nextState, month: 6 };
+  const expired = stepGame(beforeExpiry, { type: "endTurn" }, negotiated.nextRng);
+  assert.equal(expired.ok, true);
+  assert.equal(expired.nextState.month, 7);
+  assert.equal(expired.nextState.diplomacy[0].status, "hostile");
+  assert.equal(expired.events.some((event) => event.type === "truceExpired"), true);
+  assert.equal(expired.nextState.factions.fac_cao.diplomacyUsedThisTurn, false);
 });
 
 test("city delegation runs its policy at turn end and disables direct city commands", () => {
@@ -168,6 +252,7 @@ test("legal command previews match active ownership, action state, and available
   };
   const poorCommands = listLegalCommands(unavailable, "fac_cao");
   assert.ok(!poorCommands.some((command) => command.type === "developCity"));
+  assert.ok(poorCommands.some((command) => command.type === "searchGeneral" && command.cityId === "city_xuchang"));
   assert.ok(poorCommands.some((command) => command.type === "endTurn"));
   assert.deepEqual(listLegalCommands(initial, "fac_yuan"), []);
 });

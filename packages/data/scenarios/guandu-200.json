@@ -48,7 +48,8 @@
     { "id": "gen_gaolan", "name": "고람", "stats": { "might": 82, "intellect": 68, "charisma": 70 }, "traitId": "trait_tactics", "birthYear": 165, "cityId": "city_puyang", "factionId": "fac_yuan", "loyalty": 96 },
     { "id": "gen_yanliang", "name": "안량", "stats": { "might": 95, "intellect": 45, "charisma": 59 }, "traitId": "trait_march", "birthYear": 162, "cityId": "city_guandu", "factionId": "fac_yuan", "loyalty": 100 },
     { "id": "gen_shenpei", "name": "심배", "stats": { "might": 20, "intellect": 88, "charisma": 79 }, "traitId": "trait_finance", "birthYear": 153, "cityId": "city_guandu", "factionId": "fac_yuan", "loyalty": 93 },
-    { "id": "gen_chunyuqiong", "name": "순우경", "stats": { "might": 72, "intellect": 62, "charisma": 67 }, "traitId": "trait_tactics", "birthYear": 150, "cityId": "city_guandu", "factionId": "fac_yuan", "loyalty": 98 }
+    { "id": "gen_chunyuqiong", "name": "순우경", "stats": { "might": 72, "intellect": 62, "charisma": 67 }, "traitId": "trait_tactics", "birthYear": 150, "cityId": "city_guandu", "factionId": "fac_yuan", "loyalty": 98 },
+    { "id": "gen_liuye", "name": "유엽", "stats": { "might": 38, "intellect": 88, "charisma": 74 }, "traitId": "trait_civil_affairs", "birthYear": 164, "cityId": "city_xuchang", "factionId": null, "loyalty": 65, "isKnownAtStart": false }
   ],
   "diplomacy": [
     { "factionA": "fac_cao", "factionB": "fac_yuan", "status": "hostile", "expiresAtMonth": null }
