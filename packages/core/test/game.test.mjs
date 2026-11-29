@@ -48,6 +48,75 @@ test("developing a city spends gold once and emits a replayable domain event", (
   assert.equal(state.cities.city_xuchang.actedThisTurn, false);
 });
 
+test("commerce and irrigation improvements use the shared city action and gold budget", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const commerce = stepGame(initial, { type: "improveCityCommerce", cityId: "city_xuchang" }, createRng(3));
+
+  assert.equal(commerce.ok, true);
+  assert.equal(commerce.nextState.cities.city_xuchang.commerce, 81);
+  assert.equal(commerce.nextState.factions.fac_cao.gold, 2300);
+  assert.equal(commerce.events[0].type, "cityCommerceImproved");
+  assert.deepEqual(
+    stepGame(commerce.nextState, { type: "improveCityIrrigation", cityId: "city_xuchang" }, createRng(3)).error,
+    { code: "city-already-acted", cityId: "city_xuchang" },
+  );
+
+  const irrigation = stepGame(initial, { type: "improveCityIrrigation", cityId: "city_xuchang" }, createRng(3));
+  assert.equal(irrigation.ok, true);
+  assert.equal(irrigation.nextState.cities.city_xuchang.irrigation, 77);
+  assert.equal(irrigation.events[0].type, "cityIrrigationImproved");
+});
+
+test("recruiting troops spends faction gold and food within city capacity", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const recruited = stepGame(initial, { type: "recruitTroops", cityId: "city_xuchang", count: 1000 }, createRng(3));
+
+  assert.equal(recruited.ok, true);
+  assert.equal(recruited.nextState.cities.city_xuchang.troops, 21000);
+  assert.equal(recruited.nextState.factions.fac_cao.gold, 1400);
+  assert.equal(recruited.nextState.factions.fac_cao.food, 6200);
+  assert.deepEqual(recruited.events[0], {
+    type: "troopsRecruited", cityId: "city_xuchang", factionId: "fac_cao", count: 1000, goldSpent: 1000, foodSpent: 2000,
+  });
+
+  assert.deepEqual(
+    stepGame(initial, { type: "recruitTroops", cityId: "city_xuchang", count: 750 }, createRng(3)).error,
+    { code: "invalid-troop-count", count: 750 },
+  );
+  const fullCity = {
+    ...initial,
+    cities: { ...initial.cities, city_xuchang: { ...initial.cities.city_xuchang, troops: 29500 } },
+  };
+  assert.deepEqual(
+    stepGame(fullCity, { type: "recruitTroops", cityId: "city_xuchang", count: 1000 }, createRng(3)).error,
+    { code: "city-troop-capacity-exceeded", cityId: "city_xuchang", maximum: 30000 },
+  );
+});
+
+test("city delegation runs its policy at turn end and disables direct city commands", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const delegated = stepGame(initial, {
+    type: "setCityDelegation", cityId: "city_xuchang", policy: "economy",
+  }, createRng(3));
+
+  assert.equal(delegated.ok, true);
+  assert.equal(delegated.nextState.cities.city_xuchang.delegationPolicy, "economy");
+  assert.deepEqual(delegated.nextState.factions.fac_cao.delegatedCityIds, ["city_xuchang"]);
+  assert.deepEqual(
+    stepGame(delegated.nextState, { type: "developCity", cityId: "city_xuchang" }, createRng(3)).error,
+    { code: "city-delegated", cityId: "city_xuchang" },
+  );
+  assert.ok(!listLegalCommands(delegated.nextState, "fac_cao").some((command) => command.type === "developCity" && command.cityId === "city_xuchang"));
+
+  const advanced = stepGame(delegated.nextState, { type: "endTurn" }, createRng(3));
+  assert.equal(advanced.ok, true);
+  assert.equal(advanced.nextState.month, 2);
+  assert.equal(advanced.nextState.cities.city_xuchang.commerce, 81);
+  assert.equal(advanced.nextState.factions.fac_cao.gold, 2300);
+  assert.equal(advanced.nextState.cities.city_xuchang.actedThisTurn, false);
+  assert.deepEqual(advanced.events.map((event) => event.type), ["cityCommerceImproved", "turnAdvanced"]);
+});
+
 test("invalid ownership, phase, action reuse, and insufficient funds are rejected without mutation", () => {
   const initial = createInitialState(scenario, "fac_cao");
   const rng = createRng(123);
