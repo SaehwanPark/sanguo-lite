@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { City, CityId, DomainEvent, FactionId, GameCommand, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import {
   estimateBattleAttackCasualties,
@@ -12,7 +12,7 @@ import {
   listRecruitableTroopCounts,
 } from "../../core/src/game.js";
 import type { ReplayDocument } from "../../core/src/replay.js";
-import { latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeResolvedBattle } from "./history.js";
+import { latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import scenarioJson from "../../data/scenarios/guandu-200.json" with { type: "json" };
 import scenarioSource from "../../data/scenarios/guandu-200.json?raw";
@@ -253,6 +253,11 @@ export function App() {
   const newGameButton = useRef<HTMLButtonElement>(null);
   const cancelNewGameButton = useRef<HTMLButtonElement>(null);
   const confirmNewGameButton = useRef<HTMLButtonElement>(null);
+  const monthCloseButtonRef = useRef<HTMLButtonElement>(null);
+  const headerContentRef = useRef<HTMLElement>(null);
+  const mainContentRef = useRef<HTMLElement>(null);
+  const historyContentRef = useRef<HTMLElement>(null);
+  const eventReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const beginGame = async (factionId = selectedFactionId, nextSeed = seed) => {
     setIsLoading(true);
@@ -367,6 +372,9 @@ export function App() {
 
   const apply = (command: GameCommand) => {
     if (session === null || pageMode === "audit") return;
+    if (command.type === "endTurn" && document.activeElement instanceof HTMLElement) {
+      eventReturnFocusRef.current = document.activeElement;
+    }
     const result = applyBrowserCommand(session, command);
     setSession(result.session);
     const didAutosave = result.session.replay.commands.length === 0 || saveGameSession(result.session.replay);
@@ -479,11 +487,42 @@ export function App() {
   const endTurnCommand: GameCommand = { type: "endTurn" };
   const canEndTurn = state?.phase === "strategy" && pageMode === "game";
   const event = state === null ? undefined : eventDetail(state);
+  const isEventDialogOpen = pageMode === "game" && state?.phase === "event" && event !== undefined;
   const displayedReplay = reviewReplay ?? session?.replay ?? null;
+
+  useLayoutEffect(() => {
+    for (const element of [headerContentRef.current, mainContentRef.current, historyContentRef.current]) {
+      if (element === null) continue;
+      element.inert = isEventDialogOpen;
+      if (isEventDialogOpen) element.setAttribute("aria-hidden", "true");
+      else element.removeAttribute("aria-hidden");
+    }
+  }, [isEventDialogOpen]);
+
+  useEffect(() => {
+    if (isEventDialogOpen) {
+      if (eventReturnFocusRef.current === null) {
+        const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+          ? document.activeElement
+          : monthCloseButtonRef.current;
+        eventReturnFocusRef.current = active;
+      }
+      return;
+    }
+    const returnTarget = eventReturnFocusRef.current;
+    if (returnTarget === null) return;
+    window.requestAnimationFrame(() => {
+      const focusTarget = returnTarget.isConnected && returnTarget.closest("[inert]") === null
+        ? returnTarget
+        : monthCloseButtonRef.current;
+      focusTarget?.focus();
+    });
+    eventReturnFocusRef.current = null;
+  }, [isEventDialogOpen]);
 
   return (
     <div className="app-shell" data-testid="game-shell" data-state={state?.phase ?? "loading"}>
-      <header className="topbar">
+      <header ref={headerContentRef} className="topbar">
         <div className="brand-block">
           <div className="brand-seal" aria-hidden="true">SL</div>
           <div>
@@ -512,14 +551,14 @@ export function App() {
             <input aria-label="게임 시드" type="number" value={seed} min={0} max={4_294_967_295} onInput={(event) => setSeed(Number(event.currentTarget.value))} />
           </label>
           <button ref={newGameButton} className="quiet-button" type="button" onClick={startNewGame} disabled={isLoading} aria-haspopup="dialog" aria-controls="new-game-dialog" data-testid="new-game">새 게임</button>
-          <button className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading} onClick={() => apply(endTurnCommand)} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? "ready" : "disabled"}>
+          <button ref={monthCloseButtonRef} className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading} onClick={() => apply(endTurnCommand)} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? "ready" : "disabled"}>
             <span className="turn-main">이번 달 마치기 <span aria-hidden="true">↗</span></span>
             <span className="turn-details" data-testid="turn-guidance">{monthCloseDetails}</span>
           </button>
         </div>
       </header>
 
-      <main className="main-grid">
+      <main ref={mainContentRef} className="main-grid">
         <section className="map-panel panel" aria-label="전략 화면">
           <div className="panel-toolbar">
             <div>
@@ -595,7 +634,7 @@ export function App() {
         </aside>
       </main>
 
-      <footer className="history-panel panel" aria-label="명령 결과 기록" data-testid="event-log">
+      <footer ref={historyContentRef} className="history-panel panel" aria-label="명령 결과 기록" data-testid="event-log">
         <div className="history-heading">
           <div>
             <p className="eyebrow">기록 · 시드 {session?.replay.seed ?? seed}</p>
@@ -1302,7 +1341,29 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
 }
 
 function EventDialog({ state, title, narrative, choices, legal, apply }: { state: GameState; title: string; narrative: string; choices: GameState["events"][number]["choices"]; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
-  return <div className="dialog-backdrop" data-testid="event-modal" data-state="pending"><section className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title"><div className="dialog-ornament">令 · {state.year}년 {state.month}월</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative">{narrative}</p><div className="event-choices">{choices.map((choice) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{choice.hint}</small></span><span className="choice-arrow">→</span></button>; })}</div><p className="dialog-footnote">선택한 효과는 리플레이와 전황 기록에 남습니다.</p></section></div>;
+  const dialogRef = useRef<HTMLElement>(null);
+  const firstChoiceRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    window.requestAnimationFrame(() => firstChoiceRef.current?.focus());
+  }, [state.pendingEventId]);
+  const trapChoiceFocus = (event: KeyboardEvent) => {
+    if (event.key !== "Tab") return;
+    const enabledChoices = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    const firstChoice = enabledChoices[0];
+    const lastChoice = enabledChoices.at(-1);
+    if (firstChoice === undefined || lastChoice === undefined) {
+      event.preventDefault();
+      dialogRef.current?.focus();
+    } else if (event.shiftKey && document.activeElement === firstChoice) {
+      event.preventDefault();
+      lastChoice.focus();
+    } else if (!event.shiftKey && document.activeElement === lastChoice) {
+      event.preventDefault();
+      firstChoice.focus();
+    }
+  };
+
+  return <div className="dialog-backdrop" data-testid="event-modal" data-state="pending"><section ref={dialogRef} className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title" aria-describedby="event-description" tabIndex={-1} onKeyDown={trapChoiceFocus}><div className="dialog-ornament">令 · {state.year}년 {state.month}월</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative" id="event-description">{narrative}</p><div className="event-choices">{choices.map((choice, index) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button ref={index === 0 ? firstChoiceRef : null} type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{summarizeEventChoice(state, choice)}</small></span><span className="choice-arrow">→</span></button>; })}</div><p className="dialog-footnote">선택한 효과는 리플레이와 전황 기록에 남습니다.</p></section></div>;
 }
 
 function CampaignOutcomeDialog({ state, onNewGame }: { state: GameState; onNewGame: () => void }) {
@@ -1346,7 +1407,7 @@ function CampaignOutcomeDialog({ state, onNewGame }: { state: GameState; onNewGa
 function EventChoices({ state, legal, apply }: { state: GameState; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
   const event = eventDetail(state);
   if (event === undefined) return null;
-  return <div className="event-choices compact">{event.choices.map((choice) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; return <button type="button" className="event-choice" disabled={!commandIsAvailable(legal, command)} onClick={() => apply(command)}><span className="choice-mark">令</span><span><strong>{choice.label}</strong><small>{choice.hint}</small></span></button>; })}</div>;
+  return <div className="event-choices compact">{event.choices.map((choice) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; return <button type="button" className="event-choice" disabled={!commandIsAvailable(legal, command)} onClick={() => apply(command)}><span className="choice-mark">令</span><span><strong>{choice.label}</strong><small>{summarizeEventChoice(state, choice)}</small></span></button>; })}</div>;
 }
 
 function ReplayView({ replay, step, onStep, state }: { replay: ReplayDocument; step: number; onStep: (step: number) => void; state: GameState }) {

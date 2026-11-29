@@ -1,4 +1,4 @@
-import type { DomainEvent, GameState } from "../../core/src/model.js";
+import type { DomainEvent, EventChoice, GameState } from "../../core/src/model.js";
 import type { ReplayDocument, ReplayEvent } from "../../core/src/replay.js";
 
 export interface ReplayEventDate {
@@ -15,6 +15,80 @@ export interface MonthOutcomeSummary {
   readonly foodIncome: number;
   readonly maintenance: number;
   readonly outcome: string;
+}
+
+interface EventChoiceChange {
+  readonly key: string;
+  readonly targetName: string;
+  readonly resourceName: string;
+  readonly valueBefore: number;
+  readonly projectedValue: number;
+  readonly requestedDelta: number;
+  readonly upperBound: number | null;
+}
+
+export function summarizeEventChoice(state: GameState, choice: EventChoice, stateAfter?: GameState): string {
+  const projected = new Map<string, EventChoiceChange>();
+  for (const effect of choice.effects) {
+    if (effect.type === "adjustFactionGold") {
+      const faction = state.factions[effect.factionId];
+      if (faction === undefined) continue;
+      const key = `faction:${faction.id}`;
+      const current = projected.get(key);
+      const valueBefore = current?.valueBefore ?? faction.gold;
+      const currentValue = current?.projectedValue ?? faction.gold;
+      projected.set(key, {
+        key,
+        targetName: faction.name,
+        resourceName: "金",
+        valueBefore,
+        projectedValue: Math.max(0, currentValue + effect.delta),
+        requestedDelta: (current?.requestedDelta ?? 0) + effect.delta,
+        upperBound: null,
+      });
+      continue;
+    }
+
+    const general = state.generals[effect.generalId];
+    if (general === undefined) continue;
+    const key = `general:${general.id}`;
+    const current = projected.get(key);
+    const valueBefore = current?.valueBefore ?? general.loyalty;
+    const currentValue = current?.projectedValue ?? general.loyalty;
+    projected.set(key, {
+      key,
+      targetName: general.name,
+      resourceName: "충성",
+      valueBefore,
+      projectedValue: Math.max(0, Math.min(100, currentValue + effect.delta)),
+      requestedDelta: (current?.requestedDelta ?? 0) + effect.delta,
+      upperBound: 100,
+    });
+  }
+
+  const summaries = [...projected.values()].map((change) => {
+    const actualValue = stateAfter === undefined
+      ? change.projectedValue
+      : change.key.startsWith("faction:")
+        ? stateAfter.factions[change.key.slice("faction:".length)]?.gold ?? change.projectedValue
+        : stateAfter.generals[change.key.slice("general:".length)]?.loyalty ?? change.projectedValue;
+    const delta = actualValue - change.valueBefore;
+    if (delta === 0) {
+      const limit = change.upperBound !== null && change.requestedDelta > 0 && actualValue === change.upperBound
+        ? "상한"
+        : change.requestedDelta < 0 && actualValue === 0
+          ? "하한"
+          : null;
+      return `${change.targetName} · ${change.resourceName} 변화 없음${limit === null ? "" : ` (${formatNumber(actualValue)} ${limit})`}`;
+    }
+    const limit = change.upperBound !== null && change.requestedDelta > delta && actualValue === change.upperBound
+      ? " · 상한"
+      : change.requestedDelta < delta && actualValue === 0
+        ? " · 하한"
+        : "";
+    return `${change.targetName} · ${change.resourceName} ${signed(delta)} (${formatNumber(change.valueBefore)} → ${formatNumber(actualValue)}${limit})`;
+  });
+  return summaries.length === 0 ? "선택으로 바뀌는 금·충성이 없습니다." : summaries.join(" · ");
 }
 
 export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent): ReplayEventDate | undefined {
@@ -90,7 +164,13 @@ export function summarizeDomainEvent(
   if (event.type === "battleUnitWaited") return `${generalName(event.generalId)} · 이번 라운드 행동을 넘김`;
   if (event.type === "generalDiscovered" || event.type === "generalRecruited") return generalName(event.generalId);
   if (event.type === "eventTriggered") return event.title;
-  if (event.type === "eventChoiceResolved") return `선택 ${event.choiceId}`;
+  if (event.type === "eventChoiceResolved") {
+    const eventBefore = stateBefore?.events.find((candidate) => candidate.id === event.eventId);
+    const choice = eventBefore?.choices.find((candidate) => candidate.id === event.choiceId);
+    return choice === undefined || stateBefore === undefined
+      ? `선택 ${event.choiceId}`
+      : `선택 ${choice.label} · ${summarizeEventChoice(stateBefore, choice, stateAfter)}`;
+  }
   if (event.type === "citySupplyChanged") return `${cityName(event.cityId)} · ${event.isSupplied ? "보급 연결" : "보급 단절"}`;
   if (event.type === "campaignEnded") {
     const result = event.result === "victory" ? "전 도시 통일 승리" : "마지막 영토 상실로 패배";

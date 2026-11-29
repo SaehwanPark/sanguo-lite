@@ -1,9 +1,9 @@
 {
   "formatVersion": 1,
-  "applicationVersion": "0.10.0",
+  "applicationVersion": "0.11.0",
   "packageName": "sanguo-lite",
   "scenarioId": "scen_guandu_200",
-  "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+  "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
   "policy": "balanced delegation for the player faction; automatic policy for opponents",
   "requestedTurnsPerSession": 12,
   "seedStart": 1200,
@@ -79,7 +79,7 @@
     {
       "seed": 1200,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -99,8 +99,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1200-fac_cao.json.gz",
-      "replaySha256": "2e118d5f7414ae402ba612b23ed12ec12cb540d0fd74a69ab1c821916849c872",
-      "replayGzipSha256": "539627a1a1c6798b00adf4a86151f001f136a6342803a8cdff1bcea071b1e9af",
+      "replaySha256": "7479d31b934b120d812bb31802cccb6377549a612e3fed0ebafa1f70f0178041",
+      "replayGzipSha256": "9e54c6ca64de75a0d0b80add50c40a10bfa3722e9eebbacdcd8715c6e308d2a9",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 154,
@@ -745,16 +745,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -765,12 +766,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -1490,7 +1491,7 @@
     {
       "seed": 1201,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -1567,8 +1568,8 @@
         }
       ],
       "replay": "replays/seed-1201-fac_cao.json.gz",
-      "replaySha256": "325c0cab29a513500ee7ee7ba12663007521a6c92c15c08c721d1f544b1b7a94",
-      "replayGzipSha256": "a66badb60419ba2ce62c7908c4d8a454e8b96dad2654c3ffff0e88d957bc9ff4",
+      "replaySha256": "f94e222996a3b7e6b5a006172bc92c5eba60a5b8af303e446e94651b83053197",
+      "replayGzipSha256": "e69b854f15bf67018512a5268c9eb9a2a23772408366435fa0f2e3c14b2aff48",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 405,
@@ -2212,16 +2213,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -2232,12 +2234,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -2957,7 +2959,7 @@
     {
       "seed": 1202,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -3013,8 +3015,8 @@
         }
       ],
       "replay": "replays/seed-1202-fac_cao.json.gz",
-      "replaySha256": "f75acc3b25ee4141b8653107701ee0e7a41d34b93d6f1d89766d55597987188e",
-      "replayGzipSha256": "5d7e6d8b60744cd4cc5f670594429c906f4fbdc4c2ef6c51d02171c440358bb2",
+      "replaySha256": "c8275fe4acd32dbfa03ce20e89b3a4a89245c3944f47d4ecc2c4247d40b27570",
+      "replayGzipSha256": "4eed1e2d29b791f7adedcabbafb98bc92b296f1e8fb91141fc072924ce56c6b1",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 286,
@@ -3658,16 +3660,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -3678,12 +3681,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -4403,7 +4406,7 @@
     {
       "seed": 1203,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -4430,8 +4433,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1203-fac_cao.json.gz",
-      "replaySha256": "1fc9f76454560547620c8cda7383de863912e874610e6d3cb358b644060b2736",
-      "replayGzipSha256": "b02cb32a45ee1b2c2a171448bc7cf3dff8801eb866fa83888225b89f7be6d095",
+      "replaySha256": "65b76119c28e9b1349e4f56213dbc3f63c88d8e21359d9f27db0cd890033b43a",
+      "replayGzipSha256": "05060c3c17e147448a4763ce3e4ff6eeab6b96fd33387c616b40823644e87201",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 195,
@@ -5076,16 +5079,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -5096,12 +5100,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -5821,7 +5825,7 @@
     {
       "seed": 1204,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -5898,8 +5902,8 @@
         }
       ],
       "replay": "replays/seed-1204-fac_cao.json.gz",
-      "replaySha256": "05d3fd663cfc96ec00ddd3dbe17304884a8f2eb17a056e745f5e7301dc24fa93",
-      "replayGzipSha256": "b8cbadbc013ee102a49f26a8aa7880714a1254b7b20ea9c0d0a708299bc234b5",
+      "replaySha256": "f8521bca87eb99b2543b25c5fd5d3abc688f3373fe27ff60c841f9bca88e25a0",
+      "replayGzipSha256": "0ab5882c95e096e8cc21d1ad7db7c91b8183578dec734b2d663daa0fe91b7ce3",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 437,
@@ -6543,16 +6547,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -6563,12 +6568,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -7288,7 +7293,7 @@
     {
       "seed": 1205,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -7357,8 +7362,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1205-fac_cao.json.gz",
-      "replaySha256": "160a586759779be1d029346f6779862b146f920dfbde19993687fa17357209c4",
-      "replayGzipSha256": "8b3f6240c029921b38ee05c43504d26c833308605dcbfc04030001bf0bf37772",
+      "replaySha256": "c27b452c334a43669d2c2b8134cb35ad664f2bb462aafa99297d86c8b536b644",
+      "replayGzipSha256": "576832be7c7a01c3e51df7a95f82885bb83d28e4751bf83b6bf4c8df3c042793",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 441,
@@ -8003,16 +8008,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -8023,12 +8029,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -8748,7 +8754,7 @@
     {
       "seed": 1206,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -8803,8 +8809,8 @@
       ],
       "captures": [],
       "replay": "replays/seed-1206-fac_cao.json.gz",
-      "replaySha256": "9f3220fca8284a6e89922f2cdf3501db80681f94a328bcdd7c0317c222962d8d",
-      "replayGzipSha256": "2db773f8c4d890aa11348ce655bc76f7ec60c7dc740a4655f823ad5b9da592a9",
+      "replaySha256": "a9760aa303cf0251b868dd04904f0539300679106c065b5c65d52f2c9930ddb2",
+      "replayGzipSha256": "3440e811f65229b61caba1961a6c631965b971925cbd6a519d014036d728ace2",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 359,
@@ -9449,16 +9455,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -9469,12 +9476,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -10194,7 +10201,7 @@
     {
       "seed": 1207,
       "activeFactionId": "fac_cao",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
@@ -10257,8 +10264,8 @@
         }
       ],
       "replay": "replays/seed-1207-fac_cao.json.gz",
-      "replaySha256": "08ef53cbf1913698af68c091c6bcab0482dde7cc55e11f3d1bc1f3977c5cb388",
-      "replayGzipSha256": "5a96a38edfd9d6decd02bc12dd07a7191db12bef5fa44f5da6fea4568bab8f5c",
+      "replaySha256": "4ea45b5ab451273a73b9b35f3eb15768af13b45f1c98f0f56ca4308e8e8288f6",
+      "replayGzipSha256": "de864f0cafe7364087fb567293a44697181732187b1c90d3188d757db335b3ec",
       "replayAudit": {
         "matches": true,
         "commandsReplayed": 335,
@@ -10902,16 +10909,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -10922,12 +10930,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -11647,15 +11655,15 @@
     {
       "seed": 1200,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
         "month": 1,
         "phase": "strategy"
       },
-      "commandCount": 195,
-      "eventCount": 182,
+      "commandCount": 194,
+      "eventCount": 180,
       "battles": [
         {
           "commandIndex": 49,
@@ -11665,7 +11673,7 @@
           "cause": "retreat"
         },
         {
-          "commandIndex": 100,
+          "commandIndex": 99,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
@@ -11674,11 +11682,11 @@
       ],
       "captures": [],
       "replay": "replays/seed-1200-fac_yuan.json.gz",
-      "replaySha256": "8717c319111178492ccf5f644389d4480901e33d23d64c18d732a4af81e5d7e3",
-      "replayGzipSha256": "96e74c5fbb9c905eeb70a136e6fb4b001f0b15bd630137562afa9e6e02fc3b52",
+      "replaySha256": "ed2b3a4dcbd43f753e4a0d274c986b9a9b40f455b3b37b0c52d28d344f51ad8f",
+      "replayGzipSha256": "fdc2ea9c193f81f9169bbf3b2309f62289822b847461c76b436e509fbf60da2f",
       "replayAudit": {
         "matches": true,
-        "commandsReplayed": 195,
+        "commandsReplayed": 194,
         "finalState": {
           "scenarioId": "scen_guandu_200",
           "year": 201,
@@ -11698,7 +11706,7 @@
               "name": "조조군",
               "rulerGeneralId": "gen_caocao",
               "color": "#315C8C",
-              "gold": 34430,
+              "gold": 34630,
               "food": 163281,
               "delegatedCityIds": [],
               "diplomacyUsedThisTurn": false
@@ -12320,16 +12328,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -12340,12 +12349,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -12354,9 +12363,7 @@
             }
           ],
           "pendingEventId": null,
-          "resolvedEventIds": [
-            "evt_supply_report"
-          ],
+          "resolvedEventIds": [],
           "triggeredEventIds": []
         },
         "finalRng": {
@@ -12423,7 +12430,7 @@
           "afterCommandCount": 54,
           "year": 200,
           "month": 2,
-          "phase": "event",
+          "phase": "strategy",
           "factions": [
             {
               "factionId": "fac_cao",
@@ -12447,7 +12454,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 104,
+          "afterCommandCount": 103,
           "year": 200,
           "month": 2,
           "phase": "strategy",
@@ -12458,7 +12465,7 @@
               "cityTroops": 58394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 4290,
+              "gold": 4490,
               "food": 19221
             },
             {
@@ -12474,7 +12481,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 105,
+          "afterCommandCount": 104,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -12485,7 +12492,7 @@
               "cityTroops": 58394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 7230,
+              "gold": 7430,
               "food": 30781
             },
             {
@@ -12501,7 +12508,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 113,
+          "afterCommandCount": 112,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -12512,7 +12519,7 @@
               "cityTroops": 59394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 5930,
+              "gold": 6130,
               "food": 28781
             },
             {
@@ -12528,7 +12535,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 114,
+          "afterCommandCount": 113,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -12539,7 +12546,7 @@
               "cityTroops": 59394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 8870,
+              "gold": 9070,
               "food": 40841
             },
             {
@@ -12555,7 +12562,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 122,
+          "afterCommandCount": 121,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -12566,7 +12573,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 7570,
+              "gold": 7770,
               "food": 38841
             },
             {
@@ -12582,7 +12589,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 123,
+          "afterCommandCount": 122,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -12593,7 +12600,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 10660,
+              "gold": 10860,
               "food": 50801
             },
             {
@@ -12609,7 +12616,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 131,
+          "afterCommandCount": 130,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -12620,7 +12627,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 10260,
+              "gold": 10460,
               "food": 50801
             },
             {
@@ -12636,7 +12643,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 132,
+          "afterCommandCount": 131,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -12647,7 +12654,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 13350,
+              "gold": 13550,
               "food": 63661
             },
             {
@@ -12663,7 +12670,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 140,
+          "afterCommandCount": 139,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -12674,7 +12681,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 12950,
+              "gold": 13150,
               "food": 63661
             },
             {
@@ -12690,7 +12697,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 141,
+          "afterCommandCount": 140,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -12701,7 +12708,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 16190,
+              "gold": 16390,
               "food": 76521
             },
             {
@@ -12717,7 +12724,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 149,
+          "afterCommandCount": 148,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -12728,7 +12735,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 15790,
+              "gold": 15990,
               "food": 76521
             },
             {
@@ -12744,7 +12751,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 150,
+          "afterCommandCount": 149,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -12755,7 +12762,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 19080,
+              "gold": 19280,
               "food": 89981
             },
             {
@@ -12771,7 +12778,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 158,
+          "afterCommandCount": 157,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -12782,7 +12789,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 18680,
+              "gold": 18880,
               "food": 89981
             },
             {
@@ -12798,7 +12805,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 159,
+          "afterCommandCount": 158,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -12809,7 +12816,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 21970,
+              "gold": 22170,
               "food": 104041
             },
             {
@@ -12825,7 +12832,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 167,
+          "afterCommandCount": 166,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -12836,7 +12843,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 21570,
+              "gold": 21770,
               "food": 104041
             },
             {
@@ -12852,7 +12859,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 168,
+          "afterCommandCount": 167,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -12863,7 +12870,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 25010,
+              "gold": 25210,
               "food": 118101
             },
             {
@@ -12879,7 +12886,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 176,
+          "afterCommandCount": 175,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -12890,7 +12897,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 24610,
+              "gold": 24810,
               "food": 118101
             },
             {
@@ -12906,7 +12913,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 177,
+          "afterCommandCount": 176,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -12917,7 +12924,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 28100,
+              "gold": 28300,
               "food": 132761
             },
             {
@@ -12933,7 +12940,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 185,
+          "afterCommandCount": 184,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -12944,7 +12951,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 27700,
+              "gold": 27900,
               "food": 132761
             },
             {
@@ -12960,7 +12967,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 186,
+          "afterCommandCount": 185,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -12971,7 +12978,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 31190,
+              "gold": 31390,
               "food": 148021
             },
             {
@@ -12987,7 +12994,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 194,
+          "afterCommandCount": 193,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -12998,7 +13005,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 30790,
+              "gold": 30990,
               "food": 148021
             },
             {
@@ -13014,7 +13021,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 195,
+          "afterCommandCount": 194,
           "year": 201,
           "month": 1,
           "phase": "strategy",
@@ -13025,7 +13032,7 @@
               "cityTroops": 60394,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 34430,
+              "gold": 34630,
               "food": 163281
             },
             {
@@ -13048,7 +13055,7 @@
           "cityTroops": 60394,
           "battleTroops": 0,
           "generals": 13,
-          "gold": 34430,
+          "gold": 34630,
           "food": 163281
         },
         {
@@ -13065,15 +13072,15 @@
     {
       "seed": 1201,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
         "month": 1,
         "phase": "strategy"
       },
-      "commandCount": 154,
-      "eventCount": 160,
+      "commandCount": 153,
+      "eventCount": 158,
       "battles": [
         {
           "commandIndex": 49,
@@ -13085,11 +13092,11 @@
       ],
       "captures": [],
       "replay": "replays/seed-1201-fac_yuan.json.gz",
-      "replaySha256": "c105dd375f4302a98af02e79c921386aa7567155dd7dcb7e50fc9c36bac5cfa8",
-      "replayGzipSha256": "371d1f81510f2f8aea2f9a3422f24760adca3a59f6c84243ee0b9652213adb4b",
+      "replaySha256": "c13efc252b25e14172ef24b8834396d5d73e8e6b5a845845097fb1f6f964ec8c",
+      "replayGzipSha256": "434ef5e750fd6d824f3dc607ab25ef1174e0b95ca564a7e458eae7efc9cda045",
       "replayAudit": {
         "matches": true,
-        "commandsReplayed": 154,
+        "commandsReplayed": 153,
         "finalState": {
           "scenarioId": "scen_guandu_200",
           "year": 201,
@@ -13109,7 +13116,7 @@
               "name": "조조군",
               "rulerGeneralId": "gen_caocao",
               "color": "#315C8C",
-              "gold": 36630,
+              "gold": 36830,
               "food": 169036,
               "delegatedCityIds": [],
               "diplomacyUsedThisTurn": false
@@ -13731,16 +13738,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -13751,12 +13759,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -13765,9 +13773,7 @@
             }
           ],
           "pendingEventId": null,
-          "resolvedEventIds": [
-            "evt_supply_report"
-          ],
+          "resolvedEventIds": [],
           "triggeredEventIds": []
         },
         "finalRng": {
@@ -13834,7 +13840,7 @@
           "afterCommandCount": 54,
           "year": 200,
           "month": 2,
-          "phase": "event",
+          "phase": "strategy",
           "factions": [
             {
               "factionId": "fac_cao",
@@ -13858,7 +13864,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 63,
+          "afterCommandCount": 62,
           "year": 200,
           "month": 2,
           "phase": "strategy",
@@ -13869,7 +13875,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 4190,
+              "gold": 4390,
               "food": 19403
             },
             {
@@ -13885,7 +13891,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 64,
+          "afterCommandCount": 63,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -13896,7 +13902,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 7130,
+              "gold": 7330,
               "food": 30906
             },
             {
@@ -13912,7 +13918,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 72,
+          "afterCommandCount": 71,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -13923,7 +13929,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 6730,
+              "gold": 6930,
               "food": 30906
             },
             {
@@ -13939,7 +13945,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 73,
+          "afterCommandCount": 72,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -13950,7 +13956,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 9720,
+              "gold": 9920,
               "food": 43009
             },
             {
@@ -13966,7 +13972,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 81,
+          "afterCommandCount": 80,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -13977,7 +13983,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 9320,
+              "gold": 9520,
               "food": 43009
             },
             {
@@ -13993,7 +13999,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 82,
+          "afterCommandCount": 81,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -14004,7 +14010,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 12460,
+              "gold": 12660,
               "food": 55412
             },
             {
@@ -14020,7 +14026,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 90,
+          "afterCommandCount": 89,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -14031,7 +14037,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 12060,
+              "gold": 12260,
               "food": 55412
             },
             {
@@ -14047,7 +14053,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 91,
+          "afterCommandCount": 90,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -14058,7 +14064,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 15200,
+              "gold": 15400,
               "food": 68415
             },
             {
@@ -14074,7 +14080,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 99,
+          "afterCommandCount": 98,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -14085,7 +14091,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14800,
+              "gold": 15000,
               "food": 68415
             },
             {
@@ -14101,7 +14107,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 100,
+          "afterCommandCount": 99,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -14112,7 +14118,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 18090,
+              "gold": 18290,
               "food": 81418
             },
             {
@@ -14128,7 +14134,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 108,
+          "afterCommandCount": 107,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -14139,7 +14145,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 17690,
+              "gold": 17890,
               "food": 81418
             },
             {
@@ -14155,7 +14161,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 109,
+          "afterCommandCount": 108,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -14166,7 +14172,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 21030,
+              "gold": 21230,
               "food": 95021
             },
             {
@@ -14182,7 +14188,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 117,
+          "afterCommandCount": 116,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -14193,7 +14199,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 20630,
+              "gold": 20830,
               "food": 95021
             },
             {
@@ -14209,7 +14215,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 118,
+          "afterCommandCount": 117,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -14220,7 +14226,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 23970,
+              "gold": 24170,
               "food": 109224
             },
             {
@@ -14236,7 +14242,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 126,
+          "afterCommandCount": 125,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -14247,7 +14253,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 23570,
+              "gold": 23770,
               "food": 109224
             },
             {
@@ -14263,7 +14269,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 127,
+          "afterCommandCount": 126,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -14274,7 +14280,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 27060,
+              "gold": 27260,
               "food": 123427
             },
             {
@@ -14290,7 +14296,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 135,
+          "afterCommandCount": 134,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -14301,7 +14307,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 26660,
+              "gold": 26860,
               "food": 123427
             },
             {
@@ -14317,7 +14323,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 136,
+          "afterCommandCount": 135,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -14328,7 +14334,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 30200,
+              "gold": 30400,
               "food": 138230
             },
             {
@@ -14344,7 +14350,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 144,
+          "afterCommandCount": 143,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -14355,7 +14361,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 29800,
+              "gold": 30000,
               "food": 138230
             },
             {
@@ -14371,7 +14377,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 145,
+          "afterCommandCount": 144,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -14382,7 +14388,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 33340,
+              "gold": 33540,
               "food": 153633
             },
             {
@@ -14398,7 +14404,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 153,
+          "afterCommandCount": 152,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -14409,7 +14415,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 32940,
+              "gold": 33140,
               "food": 153633
             },
             {
@@ -14425,7 +14431,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 154,
+          "afterCommandCount": 153,
           "year": 201,
           "month": 1,
           "phase": "strategy",
@@ -14436,7 +14442,7 @@
               "cityTroops": 61963,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 36630,
+              "gold": 36830,
               "food": 169036
             },
             {
@@ -14459,7 +14465,7 @@
           "cityTroops": 61963,
           "battleTroops": 0,
           "generals": 13,
-          "gold": 36630,
+          "gold": 36830,
           "food": 169036
         },
         {
@@ -14476,15 +14482,15 @@
     {
       "seed": 1202,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
         "month": 1,
         "phase": "strategy"
       },
-      "commandCount": 154,
-      "eventCount": 160,
+      "commandCount": 153,
+      "eventCount": 158,
       "battles": [
         {
           "commandIndex": 49,
@@ -14496,11 +14502,11 @@
       ],
       "captures": [],
       "replay": "replays/seed-1202-fac_yuan.json.gz",
-      "replaySha256": "cf37ee131114a0827e43bee3f42831dab12f87515ef0f6bc9587c014eaa4431d",
-      "replayGzipSha256": "dce458c463be03062da1786fe30efb09d48efd2cc74d4984125244e9b57dbdda",
+      "replaySha256": "f3a5be7340f1c28b8f7ffc9355bf8f74aafe6ebe35a03f86093e2a5b8d94c103",
+      "replayGzipSha256": "1def7fed5253f494d3034ecad3445f9c4e42c3cfeab0465f4f58b14910b8d3ca",
       "replayAudit": {
         "matches": true,
-        "commandsReplayed": 154,
+        "commandsReplayed": 153,
         "finalState": {
           "scenarioId": "scen_guandu_200",
           "year": 201,
@@ -14520,7 +14526,7 @@
               "name": "조조군",
               "rulerGeneralId": "gen_caocao",
               "color": "#315C8C",
-              "gold": 35830,
+              "gold": 36030,
               "food": 165028,
               "delegatedCityIds": [],
               "diplomacyUsedThisTurn": false
@@ -15142,16 +15148,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -15162,12 +15169,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -15176,9 +15183,7 @@
             }
           ],
           "pendingEventId": null,
-          "resolvedEventIds": [
-            "evt_supply_report"
-          ],
+          "resolvedEventIds": [],
           "triggeredEventIds": []
         },
         "finalRng": {
@@ -15245,7 +15250,7 @@
           "afterCommandCount": 54,
           "year": 200,
           "month": 2,
-          "phase": "event",
+          "phase": "strategy",
           "factions": [
             {
               "factionId": "fac_cao",
@@ -15269,7 +15274,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 63,
+          "afterCommandCount": 62,
           "year": 200,
           "month": 2,
           "phase": "strategy",
@@ -15280,7 +15285,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 4440,
+              "gold": 4640,
               "food": 19344
             },
             {
@@ -15296,7 +15301,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 64,
+          "afterCommandCount": 63,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -15307,7 +15312,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 7380,
+              "gold": 7580,
               "food": 30788
             },
             {
@@ -15323,7 +15328,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 72,
+          "afterCommandCount": 71,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -15334,7 +15339,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 6780,
+              "gold": 6980,
               "food": 30788
             },
             {
@@ -15350,7 +15355,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 73,
+          "afterCommandCount": 72,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -15361,7 +15366,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 9770,
+              "gold": 9970,
               "food": 42532
             },
             {
@@ -15377,7 +15382,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 81,
+          "afterCommandCount": 80,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -15388,7 +15393,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 9170,
+              "gold": 9370,
               "food": 42532
             },
             {
@@ -15404,7 +15409,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 82,
+          "afterCommandCount": 81,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -15415,7 +15420,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 12260,
+              "gold": 12460,
               "food": 54576
             },
             {
@@ -15431,7 +15436,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 90,
+          "afterCommandCount": 89,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -15442,7 +15447,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 11660,
+              "gold": 11860,
               "food": 54576
             },
             {
@@ -15458,7 +15463,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 91,
+          "afterCommandCount": 90,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -15469,7 +15474,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14750,
+              "gold": 14950,
               "food": 66920
             },
             {
@@ -15485,7 +15490,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 99,
+          "afterCommandCount": 98,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -15496,7 +15501,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14350,
+              "gold": 14550,
               "food": 66920
             },
             {
@@ -15512,7 +15517,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 100,
+          "afterCommandCount": 99,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -15523,7 +15528,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 17590,
+              "gold": 17790,
               "food": 79564
             },
             {
@@ -15539,7 +15544,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 108,
+          "afterCommandCount": 107,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -15550,7 +15555,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 17190,
+              "gold": 17390,
               "food": 79564
             },
             {
@@ -15566,7 +15571,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 109,
+          "afterCommandCount": 108,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -15577,7 +15582,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 20480,
+              "gold": 20680,
               "food": 92808
             },
             {
@@ -15593,7 +15598,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 117,
+          "afterCommandCount": 116,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -15604,7 +15609,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 20080,
+              "gold": 20280,
               "food": 92808
             },
             {
@@ -15620,7 +15625,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 118,
+          "afterCommandCount": 117,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -15631,7 +15636,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 23370,
+              "gold": 23570,
               "food": 106652
             },
             {
@@ -15647,7 +15652,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 126,
+          "afterCommandCount": 125,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -15658,7 +15663,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 22970,
+              "gold": 23170,
               "food": 106652
             },
             {
@@ -15674,7 +15679,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 127,
+          "afterCommandCount": 126,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -15685,7 +15690,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 26410,
+              "gold": 26610,
               "food": 120496
             },
             {
@@ -15701,7 +15706,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 135,
+          "afterCommandCount": 134,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -15712,7 +15717,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 26010,
+              "gold": 26210,
               "food": 120496
             },
             {
@@ -15728,7 +15733,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 136,
+          "afterCommandCount": 135,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -15739,7 +15744,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 29500,
+              "gold": 29700,
               "food": 134940
             },
             {
@@ -15755,7 +15760,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 144,
+          "afterCommandCount": 143,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -15766,7 +15771,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 29100,
+              "gold": 29300,
               "food": 134940
             },
             {
@@ -15782,7 +15787,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 145,
+          "afterCommandCount": 144,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -15793,7 +15798,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 32590,
+              "gold": 32790,
               "food": 149984
             },
             {
@@ -15809,7 +15814,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 153,
+          "afterCommandCount": 152,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -15820,7 +15825,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 32190,
+              "gold": 32390,
               "food": 149984
             },
             {
@@ -15836,7 +15841,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 154,
+          "afterCommandCount": 153,
           "year": 201,
           "month": 1,
           "phase": "strategy",
@@ -15847,7 +15852,7 @@
               "cityTroops": 62555,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 35830,
+              "gold": 36030,
               "food": 165028
             },
             {
@@ -15870,7 +15875,7 @@
           "cityTroops": 62555,
           "battleTroops": 0,
           "generals": 13,
-          "gold": 35830,
+          "gold": 36030,
           "food": 165028
         },
         {
@@ -15887,15 +15892,15 @@
     {
       "seed": 1203,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
         "month": 1,
         "phase": "strategy"
       },
-      "commandCount": 318,
-      "eventCount": 248,
+      "commandCount": 317,
+      "eventCount": 246,
       "battles": [
         {
           "commandIndex": 49,
@@ -15905,28 +15910,28 @@
           "cause": "retreat"
         },
         {
-          "commandIndex": 100,
+          "commandIndex": 99,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 186,
+          "commandIndex": 185,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 245,
+          "commandIndex": 244,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 313,
+          "commandIndex": 312,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
@@ -15935,11 +15940,11 @@
       ],
       "captures": [],
       "replay": "replays/seed-1203-fac_yuan.json.gz",
-      "replaySha256": "ddf89d93547feb6b498ab2de9f0f170b55d65f32996c2679eba76c3e65cdcddb",
-      "replayGzipSha256": "16e211c4c1f281f0e594a513d7a6ce010b572f0349d1d249397148397d05cacb",
+      "replaySha256": "9ac64b7a22c28131a574a700a19a68cd151bf3272a7f44ea03b4fb55c5483627",
+      "replayGzipSha256": "2d0507cedc4e57bda80cc347f25a4a6d768418c019804ca7d3bb23c09626218d",
       "replayAudit": {
         "matches": true,
-        "commandsReplayed": 318,
+        "commandsReplayed": 317,
         "finalState": {
           "scenarioId": "scen_guandu_200",
           "year": 201,
@@ -15959,7 +15964,7 @@
               "name": "조조군",
               "rulerGeneralId": "gen_caocao",
               "color": "#315C8C",
-              "gold": 29530,
+              "gold": 29730,
               "food": 150440,
               "delegatedCityIds": [],
               "diplomacyUsedThisTurn": false
@@ -16581,16 +16586,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -16601,12 +16607,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -16615,9 +16621,7 @@
             }
           ],
           "pendingEventId": null,
-          "resolvedEventIds": [
-            "evt_supply_report"
-          ],
+          "resolvedEventIds": [],
           "triggeredEventIds": []
         },
         "finalRng": {
@@ -16684,7 +16688,7 @@
           "afterCommandCount": 54,
           "year": 200,
           "month": 2,
-          "phase": "event",
+          "phase": "strategy",
           "factions": [
             {
               "factionId": "fac_cao",
@@ -16708,7 +16712,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 104,
+          "afterCommandCount": 103,
           "year": 200,
           "month": 2,
           "phase": "strategy",
@@ -16719,7 +16723,7 @@
               "cityTroops": 56893,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 4540,
+              "gold": 4740,
               "food": 19287
             },
             {
@@ -16735,7 +16739,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 105,
+          "afterCommandCount": 104,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -16746,7 +16750,7 @@
               "cityTroops": 56893,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 7480,
+              "gold": 7680,
               "food": 30997
             },
             {
@@ -16762,7 +16766,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 113,
+          "afterCommandCount": 112,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -16773,7 +16777,7 @@
               "cityTroops": 57893,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 5980,
+              "gold": 6180,
               "food": 28997
             },
             {
@@ -16789,7 +16793,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 114,
+          "afterCommandCount": 113,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -16800,7 +16804,7 @@
               "cityTroops": 57893,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 8920,
+              "gold": 9120,
               "food": 40907
             },
             {
@@ -16816,7 +16820,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 122,
+          "afterCommandCount": 121,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -16827,7 +16831,7 @@
               "cityTroops": 58893,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 7620,
+              "gold": 7820,
               "food": 38907
             },
             {
@@ -16843,7 +16847,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 123,
+          "afterCommandCount": 122,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -16854,7 +16858,7 @@
               "cityTroops": 58893,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 10660,
+              "gold": 10860,
               "food": 51017
             },
             {
@@ -16870,7 +16874,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 131,
+          "afterCommandCount": 130,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -16881,7 +16885,7 @@
               "cityTroops": 59893,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 9360,
+              "gold": 9560,
               "food": 49017
             },
             {
@@ -16897,7 +16901,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 132,
+          "afterCommandCount": 131,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -16908,7 +16912,7 @@
               "cityTroops": 59893,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 12450,
+              "gold": 12650,
               "food": 61327
             },
             {
@@ -16924,7 +16928,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 140,
+          "afterCommandCount": 139,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -16935,7 +16939,7 @@
               "cityTroops": 60893,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 11150,
+              "gold": 11350,
               "food": 59327
             },
             {
@@ -16951,7 +16955,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 141,
+          "afterCommandCount": 140,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -16962,7 +16966,7 @@
               "cityTroops": 60893,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14340,
+              "gold": 14540,
               "food": 71837
             },
             {
@@ -16978,7 +16982,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 190,
+          "afterCommandCount": 189,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -16989,7 +16993,7 @@
               "cityTroops": 56203,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14040,
+              "gold": 14240,
               "food": 71837
             },
             {
@@ -17005,7 +17009,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 191,
+          "afterCommandCount": 190,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -17016,7 +17020,7 @@
               "cityTroops": 56203,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 17230,
+              "gold": 17430,
               "food": 85116
             },
             {
@@ -17032,7 +17036,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 199,
+          "afterCommandCount": 198,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -17043,7 +17047,7 @@
               "cityTroops": 57203,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 15930,
+              "gold": 16130,
               "food": 83116
             },
             {
@@ -17059,7 +17063,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 200,
+          "afterCommandCount": 199,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -17070,7 +17074,7 @@
               "cityTroops": 57203,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 19170,
+              "gold": 19370,
               "food": 96595
             },
             {
@@ -17086,7 +17090,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 249,
+          "afterCommandCount": 248,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -17097,7 +17101,7 @@
               "cityTroops": 54326,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 18870,
+              "gold": 19070,
               "food": 96595
             },
             {
@@ -17113,7 +17117,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 250,
+          "afterCommandCount": 249,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -17124,7 +17128,7 @@
               "cityTroops": 54326,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 22210,
+              "gold": 22410,
               "food": 110662
             },
             {
@@ -17140,7 +17144,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 258,
+          "afterCommandCount": 257,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -17151,7 +17155,7 @@
               "cityTroops": 55326,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 20910,
+              "gold": 21110,
               "food": 108662
             },
             {
@@ -17167,7 +17171,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 259,
+          "afterCommandCount": 258,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -17178,7 +17182,7 @@
               "cityTroops": 55326,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 24250,
+              "gold": 24450,
               "food": 122929
             },
             {
@@ -17194,7 +17198,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 267,
+          "afterCommandCount": 266,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -17205,7 +17209,7 @@
               "cityTroops": 56326,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 22950,
+              "gold": 23150,
               "food": 120929
             },
             {
@@ -17221,7 +17225,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 268,
+          "afterCommandCount": 267,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -17232,7 +17236,7 @@
               "cityTroops": 56326,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 26340,
+              "gold": 26540,
               "food": 135396
             },
             {
@@ -17248,7 +17252,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 317,
+          "afterCommandCount": 316,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -17259,7 +17263,7 @@
               "cityTroops": 53560,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 26040,
+              "gold": 26240,
               "food": 135396
             },
             {
@@ -17275,7 +17279,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 318,
+          "afterCommandCount": 317,
           "year": 201,
           "month": 1,
           "phase": "strategy",
@@ -17286,7 +17290,7 @@
               "cityTroops": 53560,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 29530,
+              "gold": 29730,
               "food": 150440
             },
             {
@@ -17309,7 +17313,7 @@
           "cityTroops": 53560,
           "battleTroops": 0,
           "generals": 13,
-          "gold": 29530,
+          "gold": 29730,
           "food": 150440
         },
         {
@@ -17326,15 +17330,15 @@
     {
       "seed": 1204,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
         "month": 1,
         "phase": "strategy"
       },
-      "commandCount": 425,
-      "eventCount": 307,
+      "commandCount": 424,
+      "eventCount": 305,
       "battles": [
         {
           "commandIndex": 49,
@@ -17344,49 +17348,49 @@
           "cause": "retreat"
         },
         {
-          "commandIndex": 100,
+          "commandIndex": 99,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 150,
+          "commandIndex": 149,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 200,
+          "commandIndex": 199,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 250,
+          "commandIndex": 249,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 300,
+          "commandIndex": 299,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 359,
+          "commandIndex": 358,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 393,
+          "commandIndex": 392,
           "winnerFactionId": "fac_cao",
           "loserFactionId": "fac_yuan",
           "targetCityId": "city_puyang",
@@ -17395,7 +17399,7 @@
       ],
       "captures": [
         {
-          "commandIndex": 393,
+          "commandIndex": 392,
           "cityId": "city_puyang",
           "previousFactionId": "fac_yuan",
           "newFactionId": "fac_cao",
@@ -17403,11 +17407,11 @@
         }
       ],
       "replay": "replays/seed-1204-fac_yuan.json.gz",
-      "replaySha256": "f25d3b81000d809369efdccd095ce513c754fe156a76b90fa57cbb6d162f41b9",
-      "replayGzipSha256": "9094346a6af30cd63c37a97533d48726b4908f7b1427003eea3b4ffde34feeac",
+      "replaySha256": "ced15ae4b0d0c9d9626fa840b2d8f52dc00231fdb5f21cf61125430ccd0a50b0",
+      "replayGzipSha256": "66a5da36fd7a40ea239bf1c5050d44b0839ca18544896687bd94dfacf139ea7f",
       "replayAudit": {
         "matches": true,
-        "commandsReplayed": 425,
+        "commandsReplayed": 424,
         "finalState": {
           "scenarioId": "scen_guandu_200",
           "year": 201,
@@ -17427,7 +17431,7 @@
               "name": "조조군",
               "rulerGeneralId": "gen_caocao",
               "color": "#315C8C",
-              "gold": 32060,
+              "gold": 32260,
               "food": 172044,
               "delegatedCityIds": [],
               "diplomacyUsedThisTurn": false
@@ -18048,16 +18052,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -18068,12 +18073,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -18082,9 +18087,7 @@
             }
           ],
           "pendingEventId": null,
-          "resolvedEventIds": [
-            "evt_supply_report"
-          ],
+          "resolvedEventIds": [],
           "triggeredEventIds": []
         },
         "finalRng": {
@@ -18151,7 +18154,7 @@
           "afterCommandCount": 54,
           "year": 200,
           "month": 2,
-          "phase": "event",
+          "phase": "strategy",
           "factions": [
             {
               "factionId": "fac_cao",
@@ -18175,7 +18178,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 104,
+          "afterCommandCount": 103,
           "year": 200,
           "month": 2,
           "phase": "strategy",
@@ -18186,7 +18189,7 @@
               "cityTroops": 58528,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 4290,
+              "gold": 4490,
               "food": 19346
             },
             {
@@ -18202,7 +18205,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 105,
+          "afterCommandCount": 104,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -18213,7 +18216,7 @@
               "cityTroops": 58528,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 7230,
+              "gold": 7430,
               "food": 30893
             },
             {
@@ -18229,7 +18232,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 154,
+          "afterCommandCount": 153,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -18240,7 +18243,7 @@
               "cityTroops": 55274,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 6730,
+              "gold": 6930,
               "food": 30893
             },
             {
@@ -18256,7 +18259,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 155,
+          "afterCommandCount": 154,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -18267,7 +18270,7 @@
               "cityTroops": 55274,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 9670,
+              "gold": 9870,
               "food": 43065
             },
             {
@@ -18283,7 +18286,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 204,
+          "afterCommandCount": 203,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -18294,7 +18297,7 @@
               "cityTroops": 53487,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 9170,
+              "gold": 9370,
               "food": 43065
             },
             {
@@ -18310,7 +18313,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 205,
+          "afterCommandCount": 204,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -18321,7 +18324,7 @@
               "cityTroops": 53487,
               "battleTroops": 0,
               "generals": 12,
-              "gold": 12210,
+              "gold": 12410,
               "food": 55416
             },
             {
@@ -18337,7 +18340,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 254,
+          "afterCommandCount": 253,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -18348,7 +18351,7 @@
               "cityTroops": 52757,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 11710,
+              "gold": 11910,
               "food": 55416
             },
             {
@@ -18364,7 +18367,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 255,
+          "afterCommandCount": 254,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -18375,7 +18378,7 @@
               "cityTroops": 52757,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14750,
+              "gold": 14950,
               "food": 68140
             },
             {
@@ -18391,7 +18394,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 304,
+          "afterCommandCount": 303,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -18402,7 +18405,7 @@
               "cityTroops": 51927,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14450,
+              "gold": 14650,
               "food": 68140
             },
             {
@@ -18418,7 +18421,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 305,
+          "afterCommandCount": 304,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -18429,7 +18432,7 @@
               "cityTroops": 51927,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 17590,
+              "gold": 17790,
               "food": 81247
             },
             {
@@ -18445,7 +18448,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 313,
+          "afterCommandCount": 312,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -18456,7 +18459,7 @@
               "cityTroops": 52927,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 16290,
+              "gold": 16490,
               "food": 79247
             },
             {
@@ -18472,7 +18475,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 314,
+          "afterCommandCount": 313,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -18483,7 +18486,7 @@
               "cityTroops": 52927,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 19480,
+              "gold": 19680,
               "food": 92554
             },
             {
@@ -18499,7 +18502,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 363,
+          "afterCommandCount": 362,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -18510,7 +18513,7 @@
               "cityTroops": 52097,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 19180,
+              "gold": 19380,
               "food": 92554
             },
             {
@@ -18526,7 +18529,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 364,
+          "afterCommandCount": 363,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -18537,7 +18540,7 @@
               "cityTroops": 52097,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 22370,
+              "gold": 22570,
               "food": 106544
             },
             {
@@ -18553,7 +18556,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 397,
+          "afterCommandCount": 396,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -18564,7 +18567,7 @@
               "cityTroops": 51497,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 22070,
+              "gold": 22270,
               "food": 106544
             },
             {
@@ -18580,7 +18583,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 398,
+          "afterCommandCount": 397,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -18591,7 +18594,7 @@
               "cityTroops": 51497,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 26230,
+              "gold": 26430,
               "food": 125694
             },
             {
@@ -18607,7 +18610,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 406,
+          "afterCommandCount": 405,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -18618,7 +18621,7 @@
               "cityTroops": 53497,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 23930,
+              "gold": 24130,
               "food": 121694
             },
             {
@@ -18634,7 +18637,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 407,
+          "afterCommandCount": 406,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -18645,7 +18648,7 @@
               "cityTroops": 53497,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 28140,
+              "gold": 28340,
               "food": 140944
             },
             {
@@ -18661,7 +18664,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 415,
+          "afterCommandCount": 414,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -18672,7 +18675,7 @@
               "cityTroops": 55497,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 25840,
+              "gold": 26040,
               "food": 136944
             },
             {
@@ -18688,7 +18691,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 416,
+          "afterCommandCount": 415,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -18699,7 +18702,7 @@
               "cityTroops": 55497,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 30050,
+              "gold": 30250,
               "food": 156594
             },
             {
@@ -18715,7 +18718,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 424,
+          "afterCommandCount": 423,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -18726,7 +18729,7 @@
               "cityTroops": 57497,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 27750,
+              "gold": 27950,
               "food": 152594
             },
             {
@@ -18742,7 +18745,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 425,
+          "afterCommandCount": 424,
           "year": 201,
           "month": 1,
           "phase": "strategy",
@@ -18753,7 +18756,7 @@
               "cityTroops": 57497,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 32060,
+              "gold": 32260,
               "food": 172044
             },
             {
@@ -18776,7 +18779,7 @@
           "cityTroops": 57497,
           "battleTroops": 0,
           "generals": 13,
-          "gold": 32060,
+          "gold": 32260,
           "food": 172044
         },
         {
@@ -18793,15 +18796,15 @@
     {
       "seed": 1205,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
         "month": 1,
         "phase": "strategy"
       },
-      "commandCount": 400,
-      "eventCount": 292,
+      "commandCount": 399,
+      "eventCount": 290,
       "battles": [
         {
           "commandIndex": 49,
@@ -18811,42 +18814,42 @@
           "cause": "retreat"
         },
         {
-          "commandIndex": 100,
+          "commandIndex": 99,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 159,
+          "commandIndex": 158,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 209,
+          "commandIndex": 208,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 277,
+          "commandIndex": 276,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 336,
+          "commandIndex": 335,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 386,
+          "commandIndex": 385,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
@@ -18855,11 +18858,11 @@
       ],
       "captures": [],
       "replay": "replays/seed-1205-fac_yuan.json.gz",
-      "replaySha256": "b615208b7d90843f22bdb1c87b016876eae7bac0a05cc13917bb3c501f4ad3f3",
-      "replayGzipSha256": "09d7a8a556e2d28899ae54d2a7150bcc61fee0e24019a48c4290df80688cca72",
+      "replaySha256": "342659a7cf161c2b4a931581fb2cf190917a8705a227992ecd411ed7dbbe5a7f",
+      "replayGzipSha256": "7c247cdff74c359bc653cdf80d4fbdc93937e43cf168e762418b78c5de186946",
       "replayAudit": {
         "matches": true,
-        "commandsReplayed": 400,
+        "commandsReplayed": 399,
         "finalState": {
           "scenarioId": "scen_guandu_200",
           "year": 201,
@@ -18879,7 +18882,7 @@
               "name": "조조군",
               "rulerGeneralId": "gen_caocao",
               "color": "#315C8C",
-              "gold": 31630,
+              "gold": 31830,
               "food": 158329,
               "delegatedCityIds": [],
               "diplomacyUsedThisTurn": false
@@ -19501,16 +19504,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -19521,12 +19525,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -19535,9 +19539,7 @@
             }
           ],
           "pendingEventId": null,
-          "resolvedEventIds": [
-            "evt_supply_report"
-          ],
+          "resolvedEventIds": [],
           "triggeredEventIds": []
         },
         "finalRng": {
@@ -19604,7 +19606,7 @@
           "afterCommandCount": 54,
           "year": 200,
           "month": 2,
-          "phase": "event",
+          "phase": "strategy",
           "factions": [
             {
               "factionId": "fac_cao",
@@ -19628,7 +19630,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 104,
+          "afterCommandCount": 103,
           "year": 200,
           "month": 2,
           "phase": "strategy",
@@ -19639,7 +19641,7 @@
               "cityTroops": 57268,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 4290,
+              "gold": 4490,
               "food": 19393
             },
             {
@@ -19655,7 +19657,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 105,
+          "afterCommandCount": 104,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -19666,7 +19668,7 @@
               "cityTroops": 57268,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 7230,
+              "gold": 7430,
               "food": 31066
             },
             {
@@ -19682,7 +19684,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 113,
+          "afterCommandCount": 112,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -19693,7 +19695,7 @@
               "cityTroops": 58268,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 5930,
+              "gold": 6130,
               "food": 29066
             },
             {
@@ -19709,7 +19711,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 114,
+          "afterCommandCount": 113,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -19720,7 +19722,7 @@
               "cityTroops": 58268,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 8870,
+              "gold": 9070,
               "food": 41239
             },
             {
@@ -19736,7 +19738,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 163,
+          "afterCommandCount": 162,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -19747,7 +19749,7 @@
               "cityTroops": 56080,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 8570,
+              "gold": 8770,
               "food": 41239
             },
             {
@@ -19763,7 +19765,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 164,
+          "afterCommandCount": 163,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -19774,7 +19776,7 @@
               "cityTroops": 56080,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 11660,
+              "gold": 11860,
               "food": 53631
             },
             {
@@ -19790,7 +19792,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 213,
+          "afterCommandCount": 212,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -19801,7 +19803,7 @@
               "cityTroops": 53662,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 11360,
+              "gold": 11560,
               "food": 53631
             },
             {
@@ -19817,7 +19819,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 214,
+          "afterCommandCount": 213,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -19828,7 +19830,7 @@
               "cityTroops": 53662,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14450,
+              "gold": 14650,
               "food": 66864
             },
             {
@@ -19844,7 +19846,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 222,
+          "afterCommandCount": 221,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -19855,7 +19857,7 @@
               "cityTroops": 54662,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 13150,
+              "gold": 13350,
               "food": 64864
             },
             {
@@ -19871,7 +19873,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 223,
+          "afterCommandCount": 222,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -19882,7 +19884,7 @@
               "cityTroops": 54662,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 16340,
+              "gold": 16540,
               "food": 77997
             },
             {
@@ -19898,7 +19900,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 231,
+          "afterCommandCount": 230,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -19909,7 +19911,7 @@
               "cityTroops": 55662,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 15040,
+              "gold": 15240,
               "food": 75997
             },
             {
@@ -19925,7 +19927,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 232,
+          "afterCommandCount": 231,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -19936,7 +19938,7 @@
               "cityTroops": 55662,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 18280,
+              "gold": 18480,
               "food": 89330
             },
             {
@@ -19952,7 +19954,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 281,
+          "afterCommandCount": 280,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -19963,7 +19965,7 @@
               "cityTroops": 53515,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 17980,
+              "gold": 18180,
               "food": 89330
             },
             {
@@ -19979,7 +19981,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 282,
+          "afterCommandCount": 281,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -19990,7 +19992,7 @@
               "cityTroops": 53515,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 21220,
+              "gold": 21420,
               "food": 103478
             },
             {
@@ -20006,7 +20008,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 290,
+          "afterCommandCount": 289,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -20017,7 +20019,7 @@
               "cityTroops": 54515,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 19920,
+              "gold": 20120,
               "food": 101478
             },
             {
@@ -20033,7 +20035,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 291,
+          "afterCommandCount": 290,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -20044,7 +20046,7 @@
               "cityTroops": 54515,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 23260,
+              "gold": 23460,
               "food": 115526
             },
             {
@@ -20060,7 +20062,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 340,
+          "afterCommandCount": 339,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -20071,7 +20073,7 @@
               "cityTroops": 53062,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 22960,
+              "gold": 23160,
               "food": 115526
             },
             {
@@ -20087,7 +20089,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 341,
+          "afterCommandCount": 340,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -20098,7 +20100,7 @@
               "cityTroops": 53062,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 26350,
+              "gold": 26550,
               "food": 130019
             },
             {
@@ -20114,7 +20116,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 390,
+          "afterCommandCount": 389,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -20125,7 +20127,7 @@
               "cityTroops": 51945,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 26050,
+              "gold": 26250,
               "food": 130019
             },
             {
@@ -20141,7 +20143,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 391,
+          "afterCommandCount": 390,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -20152,7 +20154,7 @@
               "cityTroops": 51945,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 29440,
+              "gold": 29640,
               "food": 145224
             },
             {
@@ -20168,7 +20170,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 399,
+          "afterCommandCount": 398,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -20179,7 +20181,7 @@
               "cityTroops": 52945,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 28140,
+              "gold": 28340,
               "food": 143224
             },
             {
@@ -20195,7 +20197,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 400,
+          "afterCommandCount": 399,
           "year": 201,
           "month": 1,
           "phase": "strategy",
@@ -20206,7 +20208,7 @@
               "cityTroops": 52945,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 31630,
+              "gold": 31830,
               "food": 158329
             },
             {
@@ -20229,7 +20231,7 @@
           "cityTroops": 52945,
           "battleTroops": 0,
           "generals": 13,
-          "gold": 31630,
+          "gold": 31830,
           "food": 158329
         },
         {
@@ -20246,15 +20248,15 @@
     {
       "seed": 1206,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
         "month": 1,
         "phase": "strategy"
       },
-      "commandCount": 454,
-      "eventCount": 323,
+      "commandCount": 453,
+      "eventCount": 321,
       "battles": [
         {
           "commandIndex": 49,
@@ -20264,56 +20266,56 @@
           "cause": "retreat"
         },
         {
-          "commandIndex": 100,
+          "commandIndex": 99,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 150,
+          "commandIndex": 149,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 200,
+          "commandIndex": 199,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 259,
+          "commandIndex": 258,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 318,
+          "commandIndex": 317,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 368,
+          "commandIndex": 367,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 418,
+          "commandIndex": 417,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 440,
+          "commandIndex": 439,
           "winnerFactionId": "fac_cao",
           "loserFactionId": "fac_yuan",
           "targetCityId": "city_puyang",
@@ -20322,7 +20324,7 @@
       ],
       "captures": [
         {
-          "commandIndex": 440,
+          "commandIndex": 439,
           "cityId": "city_puyang",
           "previousFactionId": "fac_yuan",
           "newFactionId": "fac_cao",
@@ -20330,11 +20332,11 @@
         }
       ],
       "replay": "replays/seed-1206-fac_yuan.json.gz",
-      "replaySha256": "48ad8c34cadc91f1db364b6be06d16ab328f98945f978ff9a742894141a15019",
-      "replayGzipSha256": "87bd56c07b2580d80f261eca40e0d0aba8ddff493620c1b519b05188aa4eb4ea",
+      "replaySha256": "f0cd8558d0c62ac47edf9fd7fe895cee0c220ab3c62259d83b768eaeb457138d",
+      "replayGzipSha256": "d81695ae91a8928e1a3e4d34f9184b3fa6d96d89a9aa42fed647f9946d847cd2",
       "replayAudit": {
         "matches": true,
-        "commandsReplayed": 454,
+        "commandsReplayed": 453,
         "finalState": {
           "scenarioId": "scen_guandu_200",
           "year": 201,
@@ -20354,7 +20356,7 @@
               "name": "조조군",
               "rulerGeneralId": "gen_caocao",
               "color": "#315C8C",
-              "gold": 34470,
+              "gold": 34670,
               "food": 172549,
               "delegatedCityIds": [],
               "diplomacyUsedThisTurn": false
@@ -20975,16 +20977,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -20995,12 +20998,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -21009,9 +21012,7 @@
             }
           ],
           "pendingEventId": null,
-          "resolvedEventIds": [
-            "evt_supply_report"
-          ],
+          "resolvedEventIds": [],
           "triggeredEventIds": []
         },
         "finalRng": {
@@ -21078,7 +21079,7 @@
           "afterCommandCount": 54,
           "year": 200,
           "month": 2,
-          "phase": "event",
+          "phase": "strategy",
           "factions": [
             {
               "factionId": "fac_cao",
@@ -21102,7 +21103,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 104,
+          "afterCommandCount": 103,
           "year": 200,
           "month": 2,
           "phase": "strategy",
@@ -21113,7 +21114,7 @@
               "cityTroops": 57665,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 4290,
+              "gold": 4490,
               "food": 19371
             },
             {
@@ -21129,7 +21130,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 105,
+          "afterCommandCount": 104,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -21140,7 +21141,7 @@
               "cityTroops": 57665,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 7230,
+              "gold": 7430,
               "food": 31004
             },
             {
@@ -21156,7 +21157,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 154,
+          "afterCommandCount": 153,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -21167,7 +21168,7 @@
               "cityTroops": 54854,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 6930,
+              "gold": 7130,
               "food": 31004
             },
             {
@@ -21183,7 +21184,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 155,
+          "afterCommandCount": 154,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -21194,7 +21195,7 @@
               "cityTroops": 54854,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 9870,
+              "gold": 10070,
               "food": 43518
             },
             {
@@ -21210,7 +21211,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 204,
+          "afterCommandCount": 203,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -21221,7 +21222,7 @@
               "cityTroops": 53316,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 9570,
+              "gold": 9770,
               "food": 43518
             },
             {
@@ -21237,7 +21238,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 205,
+          "afterCommandCount": 204,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -21248,7 +21249,7 @@
               "cityTroops": 53316,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 12660,
+              "gold": 12860,
               "food": 56186
             },
             {
@@ -21264,7 +21265,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 213,
+          "afterCommandCount": 212,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -21275,7 +21276,7 @@
               "cityTroops": 54316,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 11360,
+              "gold": 11560,
               "food": 54186
             },
             {
@@ -21291,7 +21292,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 214,
+          "afterCommandCount": 213,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -21302,7 +21303,7 @@
               "cityTroops": 54316,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14450,
+              "gold": 14650,
               "food": 67354
             },
             {
@@ -21318,7 +21319,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 263,
+          "afterCommandCount": 262,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -21329,7 +21330,7 @@
               "cityTroops": 52656,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14150,
+              "gold": 14350,
               "food": 67354
             },
             {
@@ -21345,7 +21346,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 264,
+          "afterCommandCount": 263,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -21356,7 +21357,7 @@
               "cityTroops": 52656,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 17340,
+              "gold": 17540,
               "food": 80688
             },
             {
@@ -21372,7 +21373,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 272,
+          "afterCommandCount": 271,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -21383,7 +21384,7 @@
               "cityTroops": 53656,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 16040,
+              "gold": 16240,
               "food": 78688
             },
             {
@@ -21399,7 +21400,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 273,
+          "afterCommandCount": 272,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -21410,7 +21411,7 @@
               "cityTroops": 53656,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 19280,
+              "gold": 19480,
               "food": 92222
             },
             {
@@ -21426,7 +21427,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 322,
+          "afterCommandCount": 321,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -21437,7 +21438,7 @@
               "cityTroops": 52773,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 18980,
+              "gold": 19180,
               "food": 92222
             },
             {
@@ -21453,7 +21454,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 323,
+          "afterCommandCount": 322,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -21464,7 +21465,7 @@
               "cityTroops": 52773,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 22220,
+              "gold": 22420,
               "food": 106444
             },
             {
@@ -21480,7 +21481,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 372,
+          "afterCommandCount": 371,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -21491,7 +21492,7 @@
               "cityTroops": 51943,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 21920,
+              "gold": 22120,
               "food": 106444
             },
             {
@@ -21507,7 +21508,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 373,
+          "afterCommandCount": 372,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -21518,7 +21519,7 @@
               "cityTroops": 51943,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 25260,
+              "gold": 25460,
               "food": 120749
             },
             {
@@ -21534,7 +21535,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 422,
+          "afterCommandCount": 421,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -21545,7 +21546,7 @@
               "cityTroops": 51393,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 24960,
+              "gold": 25160,
               "food": 120749
             },
             {
@@ -21561,7 +21562,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 423,
+          "afterCommandCount": 422,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -21572,7 +21573,7 @@
               "cityTroops": 51393,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 28350,
+              "gold": 28550,
               "food": 135409
             },
             {
@@ -21588,7 +21589,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 444,
+          "afterCommandCount": 443,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -21599,7 +21600,7 @@
               "cityTroops": 51293,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 28050,
+              "gold": 28250,
               "food": 135409
             },
             {
@@ -21615,7 +21616,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 445,
+          "afterCommandCount": 444,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -21626,7 +21627,7 @@
               "cityTroops": 51293,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 32360,
+              "gold": 32560,
               "food": 156079
             },
             {
@@ -21642,7 +21643,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 453,
+          "afterCommandCount": 452,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -21653,7 +21654,7 @@
               "cityTroops": 53293,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 30060,
+              "gold": 30260,
               "food": 152079
             },
             {
@@ -21669,7 +21670,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 454,
+          "afterCommandCount": 453,
           "year": 201,
           "month": 1,
           "phase": "strategy",
@@ -21680,7 +21681,7 @@
               "cityTroops": 53293,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 34470,
+              "gold": 34670,
               "food": 172549
             },
             {
@@ -21703,7 +21704,7 @@
           "cityTroops": 53293,
           "battleTroops": 0,
           "generals": 13,
-          "gold": 34470,
+          "gold": 34670,
           "food": 172549
         },
         {
@@ -21720,15 +21721,15 @@
     {
       "seed": 1207,
       "activeFactionId": "fac_yuan",
-      "scenarioDigest": "7dbf3dc6bcdd83d08a8f26e70549403c92fa9b24ec3f63eee3eaef3f8729e586",
+      "scenarioDigest": "ce08b4020e6f70caa873bb7aaffc2581b6b65750b9f000ed0b63e6619f0a1324",
       "turnsAdvanced": 12,
       "finalMonth": {
         "year": 201,
         "month": 1,
         "phase": "strategy"
       },
-      "commandCount": 359,
-      "eventCount": 270,
+      "commandCount": 358,
+      "eventCount": 268,
       "battles": [
         {
           "commandIndex": 49,
@@ -21738,35 +21739,35 @@
           "cause": "retreat"
         },
         {
-          "commandIndex": 100,
+          "commandIndex": 99,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 168,
+          "commandIndex": 167,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 245,
+          "commandIndex": 244,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 304,
+          "commandIndex": 303,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
           "cause": "retreat"
         },
         {
-          "commandIndex": 354,
+          "commandIndex": 353,
           "winnerFactionId": "fac_yuan",
           "loserFactionId": "fac_cao",
           "targetCityId": "city_puyang",
@@ -21775,11 +21776,11 @@
       ],
       "captures": [],
       "replay": "replays/seed-1207-fac_yuan.json.gz",
-      "replaySha256": "8ca0dd010aff9356c4c97234a9ea8ed9bc18ca31d3610eb142d221db41c84e7a",
-      "replayGzipSha256": "428d3db2ec53a6b62fd5eed1e44be70cf3073a2a5e4583a3f7c5fe5e45bd2325",
+      "replaySha256": "0c9fa0691443050c43d3a4e61aabc03b44ad822d0bc2cef0266e27fcf854bb99",
+      "replayGzipSha256": "393721a1c66979c68aee11e02f8cfb26645cee34ab1d78ab6eb0772d6f7ae6ba",
       "replayAudit": {
         "matches": true,
-        "commandsReplayed": 359,
+        "commandsReplayed": 358,
         "finalState": {
           "scenarioId": "scen_guandu_200",
           "year": 201,
@@ -21799,7 +21800,7 @@
               "name": "조조군",
               "rulerGeneralId": "gen_caocao",
               "color": "#315C8C",
-              "gold": 30630,
+              "gold": 30830,
               "food": 154224,
               "delegatedCityIds": [],
               "diplomacyUsedThisTurn": false
@@ -22421,16 +22422,17 @@
                 "minYear": 200,
                 "maxYear": 200,
                 "month": 2,
+                "requiredPlayerFactionId": "fac_cao",
                 "requiredCityOwner": null,
                 "requiredGeneralInCity": null,
                 "onceOnly": true
               },
-              "narrative": "전선의 보급 상황을 보고받았습니다. 군량을 비축하거나 장수들을 격려할 수 있습니다.",
+              "narrative": "조조군의 보급 보고입니다. 금 200을 전선 준비에 쓰거나, 전선을 지휘한 장료를 치하할 수 있습니다.",
               "choices": [
                 {
                   "id": "choice_store_gold",
-                  "label": "보급 준비에 투자한다",
-                  "hint": "조조군 금 -200",
+                  "label": "보급 준비에 금 200을 쓴다",
+                  "hint": "금 200을 전선에 배정",
                   "effects": [
                     {
                       "type": "adjustFactionGold",
@@ -22441,12 +22443,12 @@
                 },
                 {
                   "id": "choice_reward_general",
-                  "label": "순욱을 치하한다",
-                  "hint": "순욱 충성 +8",
+                  "label": "장료를 치하한다",
+                  "hint": "전선을 지휘한 장수의 충성도 상승",
                   "effects": [
                     {
                       "type": "adjustGeneralLoyalty",
-                      "generalId": "gen_xunyu",
+                      "generalId": "gen_zhangliao",
                       "delta": 8
                     }
                   ]
@@ -22455,9 +22457,7 @@
             }
           ],
           "pendingEventId": null,
-          "resolvedEventIds": [
-            "evt_supply_report"
-          ],
+          "resolvedEventIds": [],
           "triggeredEventIds": []
         },
         "finalRng": {
@@ -22524,7 +22524,7 @@
           "afterCommandCount": 54,
           "year": 200,
           "month": 2,
-          "phase": "event",
+          "phase": "strategy",
           "factions": [
             {
               "factionId": "fac_cao",
@@ -22548,7 +22548,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 104,
+          "afterCommandCount": 103,
           "year": 200,
           "month": 2,
           "phase": "strategy",
@@ -22559,7 +22559,7 @@
               "cityTroops": 57492,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 4290,
+              "gold": 4490,
               "food": 19324
             },
             {
@@ -22575,7 +22575,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 105,
+          "afterCommandCount": 104,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -22586,7 +22586,7 @@
               "cityTroops": 57492,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 7230,
+              "gold": 7430,
               "food": 30974
             },
             {
@@ -22602,7 +22602,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 113,
+          "afterCommandCount": 112,
           "year": 200,
           "month": 3,
           "phase": "strategy",
@@ -22613,7 +22613,7 @@
               "cityTroops": 58492,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 5930,
+              "gold": 6130,
               "food": 28974
             },
             {
@@ -22629,7 +22629,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 114,
+          "afterCommandCount": 113,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -22640,7 +22640,7 @@
               "cityTroops": 58492,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 8870,
+              "gold": 9070,
               "food": 41124
             },
             {
@@ -22656,7 +22656,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 122,
+          "afterCommandCount": 121,
           "year": 200,
           "month": 4,
           "phase": "strategy",
@@ -22667,7 +22667,7 @@
               "cityTroops": 59492,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 7570,
+              "gold": 7770,
               "food": 39124
             },
             {
@@ -22683,7 +22683,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 123,
+          "afterCommandCount": 122,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -22694,7 +22694,7 @@
               "cityTroops": 59492,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 10660,
+              "gold": 10860,
               "food": 51174
             },
             {
@@ -22710,7 +22710,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 172,
+          "afterCommandCount": 171,
           "year": 200,
           "month": 5,
           "phase": "strategy",
@@ -22721,7 +22721,7 @@
               "cityTroops": 55523,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 10360,
+              "gold": 10560,
               "food": 51174
             },
             {
@@ -22737,7 +22737,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 173,
+          "afterCommandCount": 172,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -22748,7 +22748,7 @@
               "cityTroops": 55523,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 13450,
+              "gold": 13650,
               "food": 64221
             },
             {
@@ -22764,7 +22764,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 181,
+          "afterCommandCount": 180,
           "year": 200,
           "month": 6,
           "phase": "strategy",
@@ -22775,7 +22775,7 @@
               "cityTroops": 56523,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 12150,
+              "gold": 12350,
               "food": 62221
             },
             {
@@ -22791,7 +22791,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 182,
+          "afterCommandCount": 181,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -22802,7 +22802,7 @@
               "cityTroops": 56523,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 15340,
+              "gold": 15540,
               "food": 75168
             },
             {
@@ -22818,7 +22818,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 190,
+          "afterCommandCount": 189,
           "year": 200,
           "month": 7,
           "phase": "strategy",
@@ -22829,7 +22829,7 @@
               "cityTroops": 57523,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 14040,
+              "gold": 14240,
               "food": 73168
             },
             {
@@ -22845,7 +22845,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 191,
+          "afterCommandCount": 190,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -22856,7 +22856,7 @@
               "cityTroops": 57523,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 17280,
+              "gold": 17480,
               "food": 86315
             },
             {
@@ -22872,7 +22872,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 199,
+          "afterCommandCount": 198,
           "year": 200,
           "month": 8,
           "phase": "strategy",
@@ -22883,7 +22883,7 @@
               "cityTroops": 58523,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 15980,
+              "gold": 16180,
               "food": 84315
             },
             {
@@ -22899,7 +22899,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 200,
+          "afterCommandCount": 199,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -22910,7 +22910,7 @@
               "cityTroops": 58523,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 19220,
+              "gold": 19420,
               "food": 97962
             },
             {
@@ -22926,7 +22926,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 249,
+          "afterCommandCount": 248,
           "year": 200,
           "month": 9,
           "phase": "strategy",
@@ -22937,7 +22937,7 @@
               "cityTroops": 55335,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 18920,
+              "gold": 19120,
               "food": 97962
             },
             {
@@ -22953,7 +22953,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 250,
+          "afterCommandCount": 249,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -22964,7 +22964,7 @@
               "cityTroops": 55335,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 22260,
+              "gold": 22460,
               "food": 111928
             },
             {
@@ -22980,7 +22980,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 258,
+          "afterCommandCount": 257,
           "year": 200,
           "month": 10,
           "phase": "strategy",
@@ -22991,7 +22991,7 @@
               "cityTroops": 56335,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 20960,
+              "gold": 21160,
               "food": 109928
             },
             {
@@ -23007,7 +23007,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 259,
+          "afterCommandCount": 258,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -23018,7 +23018,7 @@
               "cityTroops": 56335,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 24350,
+              "gold": 24550,
               "food": 124094
             },
             {
@@ -23034,7 +23034,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 308,
+          "afterCommandCount": 307,
           "year": 200,
           "month": 11,
           "phase": "strategy",
@@ -23045,7 +23045,7 @@
               "cityTroops": 54017,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 24050,
+              "gold": 24250,
               "food": 124094
             },
             {
@@ -23061,7 +23061,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 309,
+          "afterCommandCount": 308,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -23072,7 +23072,7 @@
               "cityTroops": 54017,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 27440,
+              "gold": 27640,
               "food": 139092
             },
             {
@@ -23088,7 +23088,7 @@
           "moment": "start"
         },
         {
-          "afterCommandCount": 358,
+          "afterCommandCount": 357,
           "year": 200,
           "month": 12,
           "phase": "strategy",
@@ -23099,7 +23099,7 @@
               "cityTroops": 52675,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 27140,
+              "gold": 27340,
               "food": 139092
             },
             {
@@ -23115,7 +23115,7 @@
           "moment": "end"
         },
         {
-          "afterCommandCount": 359,
+          "afterCommandCount": 358,
           "year": 201,
           "month": 1,
           "phase": "strategy",
@@ -23126,7 +23126,7 @@
               "cityTroops": 52675,
               "battleTroops": 0,
               "generals": 13,
-              "gold": 30630,
+              "gold": 30830,
               "food": 154224
             },
             {
@@ -23149,7 +23149,7 @@
           "cityTroops": 52675,
           "battleTroops": 0,
           "generals": 13,
-          "gold": 30630,
+          "gold": 30830,
           "food": 154224
         },
         {
@@ -23448,7 +23448,7 @@
         "meanCityCount": 4.25,
         "meanCityShare": 0.53125,
         "meanTroops": 56860.25,
-        "meanGold": 33151.25,
+        "meanGold": 33351.25,
         "meanFood": 163116.375,
         "totalBattleWins": 2,
         "bySeed": [
@@ -23458,7 +23458,7 @@
             "cities": 4,
             "cityShare": 0.5,
             "troops": 60394,
-            "gold": 34430,
+            "gold": 34630,
             "food": 163281,
             "battleWins": 0
           },
@@ -23468,7 +23468,7 @@
             "cities": 4,
             "cityShare": 0.5,
             "troops": 61963,
-            "gold": 36630,
+            "gold": 36830,
             "food": 169036,
             "battleWins": 0
           },
@@ -23478,7 +23478,7 @@
             "cities": 4,
             "cityShare": 0.5,
             "troops": 62555,
-            "gold": 35830,
+            "gold": 36030,
             "food": 165028,
             "battleWins": 0
           },
@@ -23488,7 +23488,7 @@
             "cities": 4,
             "cityShare": 0.5,
             "troops": 53560,
-            "gold": 29530,
+            "gold": 29730,
             "food": 150440,
             "battleWins": 0
           },
@@ -23498,7 +23498,7 @@
             "cities": 5,
             "cityShare": 0.625,
             "troops": 57497,
-            "gold": 32060,
+            "gold": 32260,
             "food": 172044,
             "battleWins": 1
           },
@@ -23508,7 +23508,7 @@
             "cities": 4,
             "cityShare": 0.5,
             "troops": 52945,
-            "gold": 31630,
+            "gold": 31830,
             "food": 158329,
             "battleWins": 0
           },
@@ -23518,7 +23518,7 @@
             "cities": 5,
             "cityShare": 0.625,
             "troops": 53293,
-            "gold": 34470,
+            "gold": 34670,
             "food": 172549,
             "battleWins": 1
           },
@@ -23528,7 +23528,7 @@
             "cities": 4,
             "cityShare": 0.5,
             "troops": 52675,
-            "gold": 30630,
+            "gold": 30830,
             "food": 154224,
             "battleWins": 0
           }
@@ -23542,7 +23542,7 @@
       "meanCityCount": 3.875,
       "meanCityShare": 0.484375,
       "meanTroops": 56618.5,
-      "meanGold": 34011.25,
+      "meanGold": 34111.25,
       "meanFood": 162475.375,
       "totalBattleWins": 42,
       "bySeed": [
@@ -23632,7 +23632,7 @@
           "cities": 4,
           "cityShare": 0.5,
           "troops": 60394,
-          "gold": 34430,
+          "gold": 34630,
           "food": 163281,
           "battleWins": 0
         },
@@ -23642,7 +23642,7 @@
           "cities": 4,
           "cityShare": 0.5,
           "troops": 61963,
-          "gold": 36630,
+          "gold": 36830,
           "food": 169036,
           "battleWins": 0
         },
@@ -23652,7 +23652,7 @@
           "cities": 4,
           "cityShare": 0.5,
           "troops": 62555,
-          "gold": 35830,
+          "gold": 36030,
           "food": 165028,
           "battleWins": 0
         },
@@ -23662,7 +23662,7 @@
           "cities": 4,
           "cityShare": 0.5,
           "troops": 53560,
-          "gold": 29530,
+          "gold": 29730,
           "food": 150440,
           "battleWins": 0
         },
@@ -23672,7 +23672,7 @@
           "cities": 5,
           "cityShare": 0.625,
           "troops": 57497,
-          "gold": 32060,
+          "gold": 32260,
           "food": 172044,
           "battleWins": 1
         },
@@ -23682,7 +23682,7 @@
           "cities": 4,
           "cityShare": 0.5,
           "troops": 52945,
-          "gold": 31630,
+          "gold": 31830,
           "food": 158329,
           "battleWins": 0
         },
@@ -23692,7 +23692,7 @@
           "cities": 5,
           "cityShare": 0.625,
           "troops": 53293,
-          "gold": 34470,
+          "gold": 34670,
           "food": 172549,
           "battleWins": 1
         },
@@ -23702,7 +23702,7 @@
           "cities": 4,
           "cityShare": 0.5,
           "troops": 52675,
-          "gold": 30630,
+          "gold": 30830,
           "food": 154224,
           "battleWins": 0
         }
@@ -23884,8 +23884,8 @@
   "anomalies": [],
   "summary": {
     "replayAuditsPassed": 16,
-    "totalCommands": 5071,
-    "totalEvents": 3630,
+    "totalCommands": 5063,
+    "totalEvents": 3614,
     "totalBattles": 83,
     "invariantViolations": 0,
     "balanceSignals": 0
