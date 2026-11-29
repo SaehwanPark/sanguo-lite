@@ -1,0 +1,823 @@
+import { useEffect, useState } from "preact/hooks";
+import type { CityId, FactionId, GameCommand, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
+import {
+  estimateBattleAttackCasualties,
+  estimateBattleFireCasualties,
+  estimateBattleTacticSuccessChance,
+  estimateDiplomacySuccessChance,
+  estimateGeneralRecruitmentSuccessChance,
+  estimateGeneralSearchSuccessChance,
+  listLegalCommands,
+} from "../../core/src/game.js";
+import type { ReplayDocument } from "../../core/src/replay.js";
+import { parseScenario } from "../../core/src/scenario.js";
+import scenarioJson from "../../data/scenarios/guandu-200.json" with { type: "json" };
+import scenarioSource from "../../data/scenarios/guandu-200.json?raw";
+import {
+  applyBrowserCommand,
+  createBrowserSession,
+  readSavedReplay,
+  saveReplayDocument,
+} from "./session.js";
+import type { BrowserGameSession } from "./session.js";
+
+const parsedScenario = parseScenario(scenarioJson);
+if (!parsedScenario.ok) {
+  throw new Error("The bundled scenario failed validation.");
+}
+const scenario = parsedScenario.value;
+const factionIds = scenario.factions.map((faction) => faction.id);
+const cityPositions: Readonly<Record<string, { readonly x: number; readonly y: number }>> = {
+  city_xuchang: { x: 280, y: 385 },
+  city_chenliu: { x: 410, y: 288 },
+  city_luoyang: { x: 150, y: 210 },
+  city_runan: { x: 342, y: 505 },
+  city_ye: { x: 535, y: 204 },
+  city_nanpi: { x: 686, y: 112 },
+  city_puyang: { x: 600, y: 330 },
+  city_guandu: { x: 710, y: 438 },
+};
+const traitNames = new Map(scenario.traits.map((trait) => [trait.id, trait.name]));
+const terrainNames: Record<string, string> = { plain: "평지", forest: "숲", hill: "언덕", river: "강", fort: "성채" };
+type ViewMode = "map" | "people" | "diplomacy";
+type PageMode = "game" | "audit";
+
+function formatNumber(value: number): string {
+  return new Intl.NumberFormat("ko-KR").format(value);
+}
+
+function commandIsAvailable(commands: readonly GameCommand[], command: GameCommand): boolean {
+  return commands.some((candidate) => JSON.stringify(candidate) === JSON.stringify(command));
+}
+
+function labelForCommand(command: GameCommand): string {
+  switch (command.type) {
+    case "developCity": return "도시 개발";
+    case "improveCityCommerce": return "상업 확충";
+    case "improveCityIrrigation": return "치수 정비";
+    case "recruitTroops": return `${formatNumber(command.count)}명 징병`;
+    case "transportTroops": return "병력 수송";
+    case "setCityDelegation": return "도시 위임 설정";
+    case "searchGeneral": return "장수 탐색";
+    case "recruitGeneral": return "장수 등용";
+    case "negotiate": return command.objective === "truce" ? "휴전 교섭" : "동맹 교섭";
+    case "march": return "출진";
+    case "moveBattleUnit": return "부대 이동";
+    case "attackBattleUnit": return "근접 공격";
+    case "useBattleTactic": return command.tactic === "rally" ? "고무" : command.tactic === "fire" ? "화계" : "혼란";
+    case "endBattleTurn": return "전술 턴 종료";
+    case "retreatBattle": return "퇴각";
+    case "chooseEvent": return "사건 선택";
+    case "delegatedAction": return "위임 행동";
+    case "aiAction": return "세력 AI 행동";
+    case "endTurn": return "월 마감";
+  }
+}
+
+function labelForEvent(type: string): string {
+  const labels: Record<string, string> = {
+    cityDevelopmentImproved: "개발 완료",
+    cityCommerceImproved: "상업 확충",
+    cityIrrigationImproved: "치수 정비",
+    troopsRecruited: "병력 모집",
+    troopsTransported: "병력 수송",
+    delegationChanged: "위임 변경",
+    generalDiscovered: "장수 발견",
+    generalRecruited: "장수 등용",
+    diplomacySucceeded: "외교 성립",
+    diplomacyFailed: "외교 결렬",
+    battleStarted: "전투 시작",
+    battleUnitMoved: "부대 이동",
+    battleAttackResolved: "공격 결과",
+    battleTacticResolved: "전술 결과",
+    battleResolved: "전투 종료",
+    cityCaptured: "도시 점령",
+    eventTriggered: "사건 발생",
+    eventChoiceResolved: "사건 선택",
+    monthlySettlement: "월간 결산",
+    citySupplyChanged: "보급 변화",
+    battleRetreated: "퇴각",
+    turnAdvanced: "새 달 시작",
+  };
+  return labels[type] ?? type;
+}
+
+function axialCenter(position: HexCoordinate): { readonly x: number; readonly y: number } {
+  return { x: 85 + position.q * 110 + position.r * 54, y: 64 + position.r * 76 };
+}
+
+function hexPoints(center: { readonly x: number; readonly y: number }): string {
+  return Array.from({ length: 6 }, (_, index) => {
+    const angle = (Math.PI / 3) * index - Math.PI / 6;
+    return `${center.x + Math.cos(angle) * 43},${center.y + Math.sin(angle) * 43}`;
+  }).join(" ");
+}
+
+function eventDetail(state: GameState) {
+  if (state.pendingEventId === null) return undefined;
+  return state.events.find((candidate) => candidate.id === state.pendingEventId);
+}
+
+export function App() {
+  const [session, setSession] = useState<BrowserGameSession | null>(null);
+  const [selectedFactionId, setSelectedFactionId] = useState<FactionId>(factionIds[0]!);
+  const [seed, setSeed] = useState(809);
+  const [selectedCityId, setSelectedCityId] = useState<CityId>("city_xuchang" as CityId);
+  const [selectedGeneralId, setSelectedGeneralId] = useState<GeneralId | null>(null);
+  const [selectedTargetFactionId, setSelectedTargetFactionId] = useState<FactionId>(factionIds[1]!);
+  const [recruitCount, setRecruitCount] = useState(1_000);
+  const [viewMode, setViewMode] = useState<ViewMode>("map");
+  const [pageMode, setPageMode] = useState<PageMode>("game");
+  const [reviewReplay, setReviewReplay] = useState<ReplayDocument | null>(null);
+  const [replayStep, setReplayStep] = useState(0);
+  const [savedReplay, setSavedReplay] = useState<ReplayDocument | null>(null);
+  const [notice, setNotice] = useState("도시를 선택해 다음 명령을 준비하세요.");
+  const [isLoading, setIsLoading] = useState(true);
+
+  const beginGame = async (factionId = selectedFactionId, nextSeed = seed) => {
+    setIsLoading(true);
+    try {
+      const next = await createBrowserSession(scenario, scenarioSource, Math.max(0, Math.floor(nextSeed)) >>> 0, factionId);
+      setSession(next);
+      setSelectedFactionId(factionId);
+      setSelectedTargetFactionId(scenario.factions.find((faction) => faction.id !== factionId)?.id ?? factionId);
+      setSelectedCityId((Object.values(next.state.cities).find((city) => city.factionId === factionId)?.id ?? "city_xuchang") as CityId);
+      setSelectedGeneralId(null);
+      setReviewReplay(null);
+      setPageMode("game");
+      setNotice("관도대전이 시작되었습니다. 명령은 현재 상태와 리플레이에 함께 기록됩니다.");
+    } catch (error) {
+      setNotice(`새 게임을 시작하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const stored = readSavedReplay();
+    setSavedReplay(stored);
+    void beginGame(factionIds[0]!, 809);
+  }, []);
+
+  const liveState = session?.state ?? null;
+  const activeReplay = pageMode === "audit" ? reviewReplay : null;
+  const reviewState = activeReplay?.snapshots[replayStep]?.state ?? null;
+  const state = (pageMode === "audit" ? reviewState : liveState) ?? liveState;
+  const selectedCity = state?.cities[selectedCityId] ?? (state === null ? undefined : Object.values(state.cities).find((city) => city.factionId === state.playerFactionId));
+  const playerFaction = state?.factions[state.playerFactionId];
+  const legalCommands = state === null || pageMode === "audit"
+    ? []
+    : listLegalCommands(state, state.phase === "battle" ? state.battle?.activeFactionId ?? state.playerFactionId : state.playerFactionId);
+  const selectedGeneral = selectedCity === undefined || state === null
+    ? undefined
+    : Object.values(state.generals).find((general) => general.id === selectedGeneralId)
+      ?? Object.values(state.generals).find((general) => general.cityId === selectedCity.id && general.factionId === selectedCity.factionId);
+  const factionCityCount = state === null
+    ? 0
+    : Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).length;
+  const history = session?.replay.domainEvents.slice(-8).reverse() ?? [];
+
+  const apply = (command: GameCommand) => {
+    if (session === null || pageMode === "audit") return;
+    const result = applyBrowserCommand(session, command);
+    setSession(result.session);
+    if (result.ok) {
+      setNotice(result.events.length > 0
+        ? result.events.map((item) => labelForEvent(item.type)).join(" · ")
+        : `${labelForCommand(command)} 명령을 실행했습니다.`);
+    } else {
+      setNotice(result.error);
+    }
+    if (command.type === "march") {
+      setSelectedGeneralId(command.generalId);
+    }
+    if (command.type === "recruitGeneral") {
+      setSelectedGeneralId(command.generalId);
+    }
+  };
+
+  const openAudit = (replay: ReplayDocument) => {
+    if (replay.scenarioId !== scenario.id) {
+      setNotice("현재 설치된 시나리오와 다른 리플레이입니다.");
+      return;
+    }
+    setReviewReplay(replay);
+    setReplayStep(Math.max(0, replay.snapshots.length - 1));
+    setPageMode("audit");
+  };
+
+  const saveCurrentReplay = () => {
+    if (session === null) return;
+    const didSave = saveReplayDocument(session.replay);
+    setSavedReplay(didSave ? session.replay : readSavedReplay());
+    setNotice(didSave ? "현재 명령 열을 이 기기에 저장했습니다." : "브라우저 저장 공간에 리플레이를 저장하지 못했습니다.");
+  };
+
+  const downloadCurrentReplay = () => {
+    if (session === null) return;
+    const blob = new Blob([JSON.stringify(session.replay, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `sanguo-lite-${session.replay.seed}-${session.replay.commands.length}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const endTurnCommand: GameCommand = { type: "endTurn" };
+  const canEndTurn = state?.phase === "strategy" && pageMode === "game";
+  const selectedFaction = state === null ? undefined : state.factions[selectedTargetFactionId];
+  const diplomacyRelation = state?.diplomacy.find((relation) =>
+    (relation.factionA === state.playerFactionId && relation.factionB === selectedTargetFactionId)
+      || (relation.factionB === state.playerFactionId && relation.factionA === selectedTargetFactionId));
+  const event = state === null ? undefined : eventDetail(state);
+  const displayedReplay = reviewReplay ?? session?.replay ?? null;
+
+  return (
+    <div className="app-shell" data-testid="game-shell" data-state={state?.phase ?? "loading"}>
+      <header className="topbar">
+        <div className="brand-block">
+          <div className="brand-seal" aria-hidden="true">SL</div>
+          <div>
+            <p className="eyebrow">관도 · 200년</p>
+            <h1>삼국지 <span>라이트</span></h1>
+          </div>
+        </div>
+        <div className="campaign-status">
+          <div className="month-readout"><span className="status-dot" />{state ? `${state.year}년 ${state.month}월` : "불러오는 중"}</div>
+          <div className="resource-pair">
+            <span className="resource-item"><span className="resource-symbol gold">金</span>{formatNumber(playerFaction?.gold ?? 0)}</span>
+            <span className="resource-item"><span className="resource-symbol food">糧</span>{formatNumber(playerFaction?.food ?? 0)}</span>
+          </div>
+          <div className="territory-count">영토 <strong>{factionCityCount}</strong></div>
+        </div>
+        <div className="top-controls">
+          <label className="select-wrap" aria-label="플레이 세력">
+            <span className="sr-only">플레이 세력 선택</span>
+            <select value={selectedFactionId} onChange={(event) => setSelectedFactionId(event.currentTarget.value as FactionId)} data-testid="player-faction">
+              {scenario.factions.map((faction) => <option value={faction.id}>{faction.name}</option>)}
+            </select>
+          </label>
+          <label className="seed-field">
+            <span>시드</span>
+            <input aria-label="게임 시드" type="number" value={seed} min={0} max={4_294_967_295} onInput={(event) => setSeed(Number(event.currentTarget.value))} />
+          </label>
+          <button className="quiet-button" type="button" onClick={() => void beginGame()} data-testid="new-game">새 게임</button>
+          <button className="turn-button" type="button" disabled={!canEndTurn || isLoading} onClick={() => apply(endTurnCommand)} data-testid="end-turn" data-state={canEndTurn ? "ready" : "disabled"}>
+            다음 달 <span aria-hidden="true">↗</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="main-grid">
+        <section className="map-panel panel" aria-label="전략 화면">
+          <div className="panel-toolbar">
+            <div>
+              <p className="eyebrow">전장 현황 · {scenario.title}</p>
+              <h2>{state?.phase === "battle" ? "관도 전술 상황" : pageMode === "audit" ? "리플레이 감사" : viewMode === "map" ? "중원 전략 지도" : viewMode === "people" ? "장수 명부" : "세력 외교"}</h2>
+            </div>
+            <div className="view-switch" role="tablist" aria-label="중앙 화면">
+              <button type="button" role="tab" aria-selected={pageMode === "game" && viewMode === "map"} className={pageMode === "game" && viewMode === "map" ? "selected" : ""} onClick={() => { setPageMode("game"); setViewMode("map"); }} data-testid="view-map">지도</button>
+              <button type="button" role="tab" aria-selected={pageMode === "game" && viewMode === "people"} className={pageMode === "game" && viewMode === "people" ? "selected" : ""} onClick={() => { setPageMode("game"); setViewMode("people"); }} data-testid="view-people">장수</button>
+              <button type="button" role="tab" aria-selected={pageMode === "game" && viewMode === "diplomacy"} className={pageMode === "game" && viewMode === "diplomacy" ? "selected" : ""} onClick={() => { setPageMode("game"); setViewMode("diplomacy"); }} data-testid="view-diplomacy">외교</button>
+            </div>
+          </div>
+          <div className="map-stage" data-testid="main-viewport" data-state={state?.phase ?? "loading"}>
+            {isLoading || state === null ? <LoadingState /> : pageMode === "audit" && activeReplay !== null
+              ? <ReplayView replay={activeReplay} step={replayStep} onStep={setReplayStep} state={state} />
+              : state.phase === "battle"
+                ? <BattleMap state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} onSelectGeneral={setSelectedGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
+                : viewMode === "map"
+                ? <StrategicMap state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
+                  : viewMode === "people"
+                    ? <PeopleView state={state} playerFactionId={state.playerFactionId} onSelectCity={setSelectedCityId} onSelectGeneral={setSelectedGeneralId} />
+                    : <DiplomacyView state={state} playerFactionId={state.playerFactionId} selectedFactionId={selectedTargetFactionId} onSelectFaction={setSelectedTargetFactionId} />}
+          </div>
+          {pageMode === "audit" && displayedReplay !== null && (
+            <div className="audit-stepper" data-testid="replay-stepper">
+              <span>명령 {replayStep} / {displayedReplay.commands.length}</span>
+              <input aria-label="리플레이 단계" type="range" min={0} max={displayedReplay.commands.length} value={replayStep} onInput={(event) => setReplayStep(Number(event.currentTarget.value))} />
+              <button type="button" className="quiet-button small" disabled={replayStep <= 0} onClick={() => setReplayStep(Math.max(0, replayStep - 1))}>이전</button>
+              <button type="button" className="quiet-button small" disabled={replayStep >= displayedReplay.commands.length} onClick={() => setReplayStep(Math.min(displayedReplay.commands.length, replayStep + 1))}>다음</button>
+              <button type="button" className="quiet-button small" onClick={() => { setPageMode("game"); setReviewReplay(null); }}>돌아가기</button>
+            </div>
+          )}
+          {pageMode === "game" && (
+            <div className="map-legend" aria-label="지도 범례">
+              {scenario.factions.map((faction) => <span className="legend-entry"><i style={{ backgroundColor: faction.color }} />{faction.name}</span>)}
+              <span className="legend-entry"><i className="legend-action" />행동 가능</span>
+              <span className="legend-entry"><i className="legend-done" />행동 완료</span>
+            </div>
+          )}
+        </section>
+
+        <aside className="context-panel panel" aria-label="명령과 선택 정보" data-testid="context-panel">
+          {pageMode === "audit" && activeReplay !== null
+            ? <AuditInspector replay={activeReplay} step={replayStep} />
+            : state === null || isLoading
+              ? <LoadingState />
+              : state.phase === "battle"
+                ? <BattleInspector state={state} selectedGeneralId={selectedGeneralId} onSelectGeneral={setSelectedGeneralId} legal={legalCommands} apply={apply} />
+                : <CityInspector
+                    state={state}
+                    cityId={selectedCity?.id}
+                    generalId={selectedGeneral?.id ?? null}
+                    legal={legalCommands}
+                    recruitCount={recruitCount}
+                    onRecruitCount={setRecruitCount}
+                    apply={apply}
+                    onTargetFaction={setSelectedTargetFactionId}
+                    targetFactionId={selectedTargetFactionId}
+                    selectedFaction={selectedFaction}
+                    relation={diplomacyRelation?.status ?? "neutral"}
+                    saveReplay={saveCurrentReplay}
+                    downloadReplay={downloadCurrentReplay}
+                    savedReplay={savedReplay}
+                    openAudit={openAudit}
+                  />}
+        </aside>
+      </main>
+
+      <footer className="history-panel panel" aria-label="명령 결과 기록" data-testid="event-log">
+        <div className="history-heading">
+          <div>
+            <p className="eyebrow">기록 · 시드 {session?.replay.seed ?? seed}</p>
+            <h2>전황 기록</h2>
+          </div>
+          <p className="notice-line" data-testid="action-notice">{notice}</p>
+          <button className="quiet-button small" type="button" onClick={() => session && openAudit(session.replay)} disabled={!session} data-testid="open-replay">리플레이 보기</button>
+        </div>
+        <ol className="event-list">
+          {history.length === 0
+            ? <li className="empty-log">아직 기록된 사건이 없습니다. 도시에서 첫 명령을 내려보세요.</li>
+            : history.map(({ commandIndex, event }, index) => <li className="event-row" data-testid="event-row" data-state={index === 0 ? "latest" : "past"}>
+                <span className="event-index">{String(commandIndex + 1).padStart(2, "0")}</span>
+                <span className="event-type">{labelForEvent(event.type)}</span>
+                <span className="event-copy">{eventSummary(event, state ?? undefined)}</span>
+                <span className="event-date">{state?.year ?? "—"}.{String(state?.month ?? 0).padStart(2, "0")}</span>
+              </li>)}
+        </ol>
+      </footer>
+
+      {state?.phase === "event" && event !== undefined && pageMode === "game" && (
+        <EventDialog state={state} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} />
+      )}
+    </div>
+  );
+}
+
+function LoadingState() {
+  return <div className="loading-state"><span className="loading-orb" /><p>시나리오 상태를 불러오는 중</p></div>;
+}
+
+function StrategicMap({ state, selectedCityId, onSelect }: { state: GameState; selectedCityId: CityId | undefined; onSelect: (cityId: CityId) => void }) {
+  const cities = Object.values(state.cities);
+  const connections = cities.flatMap((city) => city.adjacentCityIds.flatMap((neighborId) => {
+    const neighbor = state.cities[neighborId];
+    if (neighbor === undefined || city.id.localeCompare(neighborId) >= 0) return [];
+    return [{ source: city, target: neighbor }];
+  }));
+  const legal = listLegalCommands(state, state.playerFactionId);
+  return (
+    <div className="strategic-map-wrap" data-testid="strategic-map" data-state={state.phase}>
+      <div className="map-caption"><span>허창에서 관도까지</span><span>도시 {cities.length} · 연결로 {connections.length}</span></div>
+      <svg className="strategic-map" viewBox="0 0 900 590" role="img" aria-label="관도대전 전략 지도">
+        <defs>
+          <pattern id="map-dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#8f927e" opacity="0.16" /></pattern>
+          <linearGradient id="map-wash" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#c2ab80" stop-opacity="0.10" /><stop offset="1" stop-color="#283d42" stop-opacity="0.08" /></linearGradient>
+        </defs>
+        <rect x="0" y="0" width="900" height="590" fill="#233137" />
+        <rect x="0" y="0" width="900" height="590" fill="url(#map-wash)" />
+        <rect x="0" y="0" width="900" height="590" fill="url(#map-dots)" />
+        <path d="M20 420 C180 315 210 525 370 428 S610 485 880 310" className="river-stroke" />
+        <path d="M36 98 C195 160 245 34 395 96 S660 190 850 76" className="map-contour" />
+        <text x="49" y="65" className="map-region">하남</text>
+        <text x="740" y="540" className="map-region">기주 · 예주</text>
+        {connections.map(({ source, target }) => {
+          const from = cityPositions[source.id] ?? { x: 100, y: 100 };
+          const to = cityPositions[target.id] ?? { x: 100, y: 100 };
+          return <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className="route-line" />;
+        })}
+        {cities.map((city) => {
+          const position = cityPositions[city.id] ?? { x: 100, y: 100 };
+          const faction = state.factions[city.factionId];
+          const selected = city.id === selectedCityId;
+          const actionAvailable = legal.some((command) => "cityId" in command && command.cityId === city.id && command.type !== "setCityDelegation");
+          const status = selected ? "selected" : city.actedThisTurn ? "acted" : actionAvailable ? "actionable" : "idle";
+          return <g key={city.id} className={`city-node ${selected ? "is-selected" : ""}`} transform={`translate(${position.x} ${position.y})`} role="button" tabIndex={0} aria-label={`${city.name}, ${faction?.name ?? "중립"}, 병력 ${formatNumber(city.troops)}`} data-testid={`city-node-${city.id}`} data-state={status} onClick={() => onSelect(city.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(city.id); }}>
+              {selected && <circle r="46" className="selected-ring" />}
+              <circle r="33" className="city-halo" fill={faction?.color ?? "#68746e"} />
+              <circle r="26" className="city-core" fill={faction?.color ?? "#68746e"} />
+              <circle r="22" className="city-inner" />
+              {city.actedThisTurn && <path d="M-7 -1 L-2 5 L9 -8" className="acted-mark" />}
+              <text y="48" className="city-label">{city.name}</text>
+              <text y="65" className="city-troops">{formatNumber(city.troops)}</text>
+            </g>;
+        })}
+      </svg>
+      <div className="map-note"><span className="note-glyph">✦</span>도시를 선택하면 내정·장수·출진 명령이 열립니다.</div>
+    </div>
+  );
+}
+
+function PeopleView({ state, playerFactionId, onSelectCity, onSelectGeneral }: { state: GameState; playerFactionId: FactionId; onSelectCity: (cityId: CityId) => void; onSelectGeneral: (generalId: GeneralId) => void }) {
+  const generals = Object.values(state.generals).filter((general) => general.isKnown || general.factionId !== null)
+    .sort((left, right) => left.cityId.localeCompare(right.cityId) || right.stats.charisma - left.stats.charisma);
+  return (
+    <div className="people-view" data-testid="general-roster">
+      <div className="section-intro"><span className="section-count">{generals.length.toString().padStart(2, "0")}</span><div><p className="eyebrow">장수와 인재</p><p>장수의 능력과 위치를 살펴 명령 담당자를 고르세요.</p></div></div>
+      <div className="general-list">
+        {generals.map((general) => {
+          const faction = general.factionId === null ? undefined : state.factions[general.factionId];
+          const city = state.cities[general.cityId];
+          return <button type="button" className="general-row" key={general.id} onClick={() => { onSelectGeneral(general.id); if (faction?.id === playerFactionId) onSelectCity(general.cityId); }} data-testid={`general-${general.id}`} data-state={general.id === state.factions[playerFactionId]?.rulerGeneralId ? "ruler" : faction === undefined ? "neutral" : "known"}>
+              <span className="general-seal" style={{ borderColor: faction?.color ?? "#c29d64", color: faction?.color ?? "#c29d64" }}>{general.name.slice(0, 1)}</span>
+              <span className="general-name"><strong>{general.name}</strong><small>{faction?.name ?? "재야 인재"} · {city?.name ?? "위치 미상"}</small></span>
+              <span className="stat-mini"><b>{general.stats.might}</b><small>무</small></span>
+              <span className="stat-mini"><b>{general.stats.intellect}</b><small>지</small></span>
+              <span className="stat-mini"><b>{general.stats.charisma}</b><small>매</small></span>
+              <span className="trait-tag">{general.traitId === null ? "특기 없음" : traitNames.get(general.traitId) ?? "특기"}</span>
+            </button>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+function DiplomacyView({ state, playerFactionId, selectedFactionId, onSelectFaction }: { state: GameState; playerFactionId: FactionId; selectedFactionId: FactionId; onSelectFaction: (factionId: FactionId) => void }) {
+  const playerTroops = Object.values(state.cities).filter((city) => city.factionId === playerFactionId).reduce((sum, city) => sum + city.troops, 0);
+  const targets = Object.values(state.factions).filter((faction) => faction.id !== playerFactionId);
+  return (
+    <div className="diplomacy-view" data-testid="diplomacy-board">
+      <div className="section-intro"><span className="section-count">外</span><div><p className="eyebrow">관계와 교섭</p><p>한 달에 한 번, 금 200으로 세력 간 관계를 조정합니다.</p></div></div>
+      <div className="diplomacy-links">
+        {targets.map((target) => {
+          const relation = state.diplomacy.find((item) => (item.factionA === playerFactionId && item.factionB === target.id) || (item.factionB === playerFactionId && item.factionA === target.id));
+          const status = relation?.status ?? "neutral";
+          return <button type="button" className={`relation-card ${selectedFactionId === target.id ? "is-selected" : ""}`} key={target.id} onClick={() => onSelectFaction(target.id)} data-testid={`relation-${target.id}`} data-state={status}>
+              <span className="relation-emblem" style={{ backgroundColor: target.color }}>{target.name.slice(0, 1)}</span>
+              <span className="relation-main"><strong>{target.name}</strong><small>{status === "hostile" ? "적대 관계" : status === "allied" ? "동맹 관계" : "중립 관계"}</small></span>
+              <span className={`relation-state ${status}`}>{status === "hostile" ? "交戰" : status === "allied" ? "盟約" : "中立"}</span>
+            </button>;
+        })}
+      </div>
+      <div className="balance-card">
+        <div><span className="eyebrow">군사 균형</span><strong>{formatNumber(playerTroops)} <small>아군 병력</small></strong></div>
+        <span className="balance-divider">↔</span>
+        {targets.map((target) => {
+          const total = Object.values(state.cities).filter((city) => city.factionId === target.id).reduce((sum, city) => sum + city.troops, 0);
+          return <div key={target.id}><span className="eyebrow">{target.name}</span><strong>{formatNumber(total)} <small>병력</small></strong></div>;
+        })}
+      </div>
+      <div className="map-note"><span className="note-glyph">文</span>외교 명령은 우측 패널에서 교섭 장수와 예상 성공률을 확인할 수 있습니다.</div>
+    </div>
+  );
+}
+
+function CityInspector({ state, cityId, generalId, legal, recruitCount, onRecruitCount, apply, onTargetFaction, targetFactionId, selectedFaction, relation, saveReplay, downloadReplay, savedReplay, openAudit }: {
+  state: GameState;
+  cityId: CityId | undefined;
+  generalId: GeneralId | null;
+  legal: readonly GameCommand[];
+  recruitCount: number;
+  onRecruitCount: (count: number) => void;
+  apply: (command: GameCommand) => void;
+  onTargetFaction: (factionId: FactionId) => void;
+  targetFactionId: FactionId;
+  selectedFaction: GameState["factions"][string] | undefined;
+  relation: string;
+  saveReplay: () => void;
+  downloadReplay: () => void;
+  savedReplay: ReplayDocument | null;
+  openAudit: (replay: ReplayDocument) => void;
+}) {
+  const city = cityId === undefined ? undefined : state.cities[cityId];
+  const owner = city === undefined ? undefined : state.factions[city.factionId];
+  const isPlayerCity = city?.factionId === state.playerFactionId;
+  const cityGenerals = city === undefined ? [] : Object.values(state.generals).filter((general) => general.cityId === city.id && (general.isKnown || general.factionId !== null)).sort((left, right) => right.stats.might - left.stats.might);
+  const marchTargets = city === undefined || !isPlayerCity ? [] : city.adjacentCityIds
+    .map((neighborId) => state.cities[neighborId])
+    .filter((neighbor): neighbor is NonNullable<typeof neighbor> => neighbor !== undefined
+      && neighbor.factionId !== state.playerFactionId
+      && neighbor.troops > 0
+      && state.diplomacy.some((item) => (item.factionA === state.playerFactionId && item.factionB === neighbor.factionId
+        || item.factionB === state.playerFactionId && item.factionA === neighbor.factionId) && item.status === "hostile")
+      && Object.values(state.generals).some((general) => general.cityId === neighbor.id && general.factionId === neighbor.factionId));
+  const marchCommanders = cityGenerals.filter((general) => general.factionId === state.playerFactionId && !general.actedThisTurn);
+  const [marchTargetCityId, setMarchTargetCityId] = useState<CityId | null>(null);
+  const [marchCommanderId, setMarchCommanderId] = useState<GeneralId | null>(generalId);
+  const [marchTroops, setMarchTroops] = useState(1_000);
+  const marchTarget = marchTargets.find((target) => target.id === marchTargetCityId) ?? marchTargets[0];
+  const marchCommander = marchCommanders.find((general) => general.id === marchCommanderId)
+    ?? marchCommanders.find((general) => general.id === generalId)
+    ?? marchCommanders[0];
+  const marchTroopOptions = Array.from({ length: Math.floor(Math.min(20_000, city?.troops ?? 0) / 1_000) }, (_, index) => (index + 1) * 1_000);
+  const marchCount = marchTroopOptions.includes(marchTroops) ? marchTroops : marchTroopOptions[0] ?? 0;
+  const marchCommand: GameCommand | null = city !== undefined && marchTarget !== undefined && marchCommander !== undefined && marchCount > 0
+    ? { type: "march", sourceCityId: city.id, targetCityId: marchTarget.id, generalId: marchCommander.id, troops: marchCount }
+    : null;
+  const marchLegal = marchCommand !== null && commandIsAvailable(legal, marchCommand);
+  const transportTargets = city === undefined || !isPlayerCity ? [] : city.adjacentCityIds
+    .map((neighborId) => state.cities[neighborId])
+    .filter((neighbor): neighbor is NonNullable<typeof neighbor> => neighbor !== undefined
+      && neighbor.factionId === state.playerFactionId
+      && neighbor.troops < 30_000);
+  const [transportTargetCityId, setTransportTargetCityId] = useState<CityId | null>(null);
+  const [transportTroopCount, setTransportTroopCount] = useState(1_000);
+  const transportTarget = transportTargets.find((target) => target.id === transportTargetCityId) ?? transportTargets[0];
+  const transportMaximum = Math.min(20_000, city?.troops ?? 0, transportTarget === undefined ? 0 : 30_000 - transportTarget.troops);
+  const transportOptions = Array.from({ length: Math.floor(transportMaximum / 1_000) }, (_, index) => (index + 1) * 1_000);
+  const transportCount = transportOptions.includes(transportTroopCount) ? transportTroopCount : transportOptions[0] ?? 0;
+  const transportCommand: GameCommand | null = city !== undefined && transportTarget !== undefined && transportCount > 0
+    ? { type: "transportTroops", sourceCityId: city.id, targetCityId: transportTarget.id, count: transportCount }
+    : null;
+  const transportLegal = transportCommand !== null && commandIsAvailable(legal, transportCommand);
+  const diplomacyTargets = Object.values(state.factions).filter((faction) => faction.id !== state.playerFactionId);
+  const target = selectedFaction ?? diplomacyTargets[0];
+  const targetRelation = relation;
+  const targetRuler = target === undefined ? undefined : state.generals[target.rulerGeneralId];
+  const envoy = Object.values(state.generals).filter((general) => general.factionId === state.playerFactionId).sort((left, right) => right.stats.charisma - left.stats.charisma)[0];
+  const diplomacyUsed = state.factions[state.playerFactionId]?.diplomacyUsedThisTurn ?? true;
+  const truceCommand: GameCommand | null = target === undefined ? null : { type: "negotiate", targetFactionId: target.id, objective: "truce" };
+  const allianceCommand: GameCommand | null = target === undefined ? null : { type: "negotiate", targetFactionId: target.id, objective: "alliance" };
+  const truceLegal = truceCommand !== null && commandIsAvailable(legal, truceCommand);
+  const allianceLegal = allianceCommand !== null && commandIsAvailable(legal, allianceCommand);
+  const relationLabel = targetRelation === "hostile" ? "적대" : targetRelation === "allied" ? "동맹" : "중립";
+  const successChance = (objective: "truce" | "alliance") => target === undefined
+    ? 0
+    : estimateDiplomacySuccessChance(state, target.id, objective) ?? 0;
+  const searchChance = city === undefined ? null : estimateGeneralSearchSuccessChance(state, city.id);
+
+  if (state.phase === "event") {
+    return <div className="context-content"><div className="panel-kicker"><span className="kicker-icon">!</span><span>선택 대기</span></div><h3>사건을 결정하세요</h3><p className="panel-copy">사건 선택을 마치면 다음 달 명령을 이어갈 수 있습니다.</p><EventChoices state={state} legal={legal} apply={apply} /></div>;
+  }
+
+  return (
+    <div className="context-content" data-testid="city-inspector" data-state={city?.actedThisTurn ? "acted" : "ready"}>
+      <div className="panel-kicker"><span className="kicker-icon">城</span><span>{city === undefined ? "도시 정보" : owner?.name ?? "도시 정보"}</span><span className={`state-pill ${city?.actedThisTurn ? "muted" : "ready"}`}>{city?.actedThisTurn ? "행동 완료" : isPlayerCity ? "명령 가능" : "대상 도시"}</span></div>
+      <div className="city-title-row"><div><h3>{city?.name ?? "도시를 선택하세요"}</h3><p>{city?.isSupplied ? "보급 연결 유지 중" : "보급 경로가 끊겼습니다"}</p></div>{city !== undefined && <span className="city-crest" style={{ backgroundColor: owner?.color }}>{city.name.slice(0, 1)}</span>}</div>
+      {city !== undefined && <>
+        <div className="city-stat-grid">
+          <StatMeter label="개발" value={city.development} accent="cream" />
+          <StatMeter label="상업" value={city.commerce} accent="gold" />
+          <StatMeter label="치수" value={city.irrigation} accent="blue" />
+        </div>
+        <div className="city-resource-row"><div><small>민충성</small><strong>{city.morale}<em>/100</em></strong></div><div><small>주둔 병력</small><strong>{formatNumber(city.troops)}<em>명</em></strong></div><div><small>연결 도시</small><strong>{city.adjacentCityIds.length}<em>곳</em></strong></div></div>
+        <div className="command-section">
+          <div className="subsection-heading"><span>도시 명령</span><small>한 턴에 주요 내정 1회</small></div>
+          <div className="action-grid">
+            <CommandTile command={{ type: "developCity", cityId: city.id }} label="개발" detail={`개발도 ${city.development} → ${Math.min(100, city.development + 5)}`} cost="金 100" legal={legal} apply={apply} />
+            <CommandTile command={{ type: "improveCityCommerce", cityId: city.id }} label="상업" detail={`상업 ${city.commerce} → ${Math.min(100, city.commerce + 5)}`} cost="金 100" legal={legal} apply={apply} />
+            <CommandTile command={{ type: "improveCityIrrigation", cityId: city.id }} label="치수" detail={`치수 ${city.irrigation} → ${Math.min(100, city.irrigation + 5)}`} cost="金 100" legal={legal} apply={apply} />
+          </div>
+          <div className="recruit-row">
+            <label className="compact-select"><span>징병 규모</span><select value={recruitCount} onChange={(event) => onRecruitCount(Number(event.currentTarget.value))}>{[1_000, 2_000, 3_000, 4_000, 5_000].map((count) => <option value={count}>{formatNumber(count)}명</option>)}</select></label>
+            <button className="secondary-button" type="button" disabled={!commandIsAvailable(legal, { type: "recruitTroops", cityId: city.id, count: recruitCount })} onClick={() => apply({ type: "recruitTroops", cityId: city.id, count: recruitCount })} data-testid="recruit-troops" data-state={commandIsAvailable(legal, { type: "recruitTroops", cityId: city.id, count: recruitCount }) ? "ready" : "disabled"}>
+              <strong>징병</strong><small>金 {formatNumber(recruitCount)} · 糧 {formatNumber(recruitCount * 2)}</small>
+            </button>
+          </div>
+        </div>
+
+        <div className="delegation-row">
+          <div><strong>내정 위임</strong><small>턴 종료 시 정책별 행동 1회</small></div>
+          <select aria-label={`${city.name} 위임 정책`} value={city.delegationPolicy ?? "none"} disabled={!isPlayerCity} onChange={(event) => apply({ type: "setCityDelegation", cityId: city.id, policy: event.currentTarget.value === "none" ? null : event.currentTarget.value as "economy" | "military" | "balanced" })} data-testid="delegation-policy" data-state={city.delegationPolicy === null ? "manual" : "delegated"}>
+            <option value="none">직접 명령</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">균형</option>
+          </select>
+        </div>
+
+        <div className="command-section compact-section">
+          <div className="subsection-heading"><span>인접 아군 도시 수송</span><small>금·군량 소모 없음</small></div>
+          {transportTargets.length === 0 ? <p className="empty-inline">수송 가능한 인접 아군 도시가 없습니다.</p> : <div className="recruit-row transport-row">
+            <label className="compact-select"><span>도착 도시</span><select value={transportTarget?.id ?? ""} onChange={(event) => setTransportTargetCityId(event.currentTarget.value as CityId)} data-testid="transport-target">
+              {transportTargets.map((targetCity) => <option value={targetCity.id}>{targetCity.name} · {formatNumber(targetCity.troops)}</option>)}
+            </select></label>
+            <label className="compact-select"><span>병력 규모</span><select value={transportCount} onChange={(event) => setTransportTroopCount(Number(event.currentTarget.value))} data-testid="transport-count">
+              {transportOptions.map((count) => <option value={count}>{formatNumber(count)}명</option>)}
+            </select></label>
+            <p className="transport-preview" data-testid="transport-preview">{transportTarget === undefined ? "도착 도시 없음" : `${formatNumber(city?.troops ?? 0)}명 → ${formatNumber((city?.troops ?? 0) - transportCount)}명 · ${transportTarget.name} ${formatNumber(transportTarget.troops)} → ${formatNumber(transportTarget.troops + transportCount)}명`}</p>
+            <button className="secondary-button transport-command" type="button" disabled={!transportLegal} onClick={() => transportCommand && apply(transportCommand)} data-testid="transport-command" data-state={transportLegal ? "ready" : "disabled"}>
+              <strong>병력 수송</strong><small>{formatNumber(transportCount)}명 · 도시 행동 1회</small>
+            </button>
+          </div>}
+        </div>
+
+        <div className="command-section compact-section">
+          <div className="subsection-heading"><span>인접 도시 출진</span><small>{marchTargets.length}곳 가능</small></div>
+          {marchTargets.length === 0 ? <p className="empty-inline">출진 가능한 인접 적 도시가 없습니다.</p> : <>
+            <div className="march-select-row">
+              <label className="compact-select"><span>목표 도시</span><select value={marchTarget?.id ?? ""} onChange={(event) => setMarchTargetCityId(event.currentTarget.value as CityId)} data-testid="march-target">
+                {marchTargets.map((targetCity) => <option value={targetCity.id}>{targetCity.name} · {formatNumber(targetCity.troops)}</option>)}
+              </select></label>
+              <label className="compact-select"><span>지휘 장수</span><select value={marchCommander?.id ?? ""} onChange={(event) => setMarchCommanderId(event.currentTarget.value as GeneralId)} data-testid="march-general">
+                {marchCommanders.map((commander) => <option value={commander.id}>{commander.name}</option>)}
+              </select></label>
+            </div>
+            <div className="recruit-row march-action-row">
+              <label className="compact-select"><span>출진 병력</span><select value={marchCount} onChange={(event) => setMarchTroops(Number(event.currentTarget.value))} data-testid="march-troops">
+                {marchTroopOptions.map((count) => <option value={count}>{formatNumber(count)}명</option>)}
+              </select></label>
+              <button className="secondary-button" type="button" disabled={!marchLegal} onClick={() => marchCommand && apply(marchCommand)} data-testid="march-command" data-state={marchLegal ? "ready" : "disabled"}>
+                <strong>출진</strong><small>{marchTarget === undefined ? "목표 없음" : `수비 ${formatNumber(marchTarget.troops)}명`}</small>
+              </button>
+            </div>
+          </>}
+        </div>
+
+        <div className="command-section compact-section">
+          <div className="subsection-heading"><span>주둔 장수</span><small>{cityGenerals.length}명</small></div>
+          <div className="garrison-list">
+            {cityGenerals.length === 0 ? <p className="empty-inline">이 도시에 확인된 장수가 없습니다.</p> : cityGenerals.slice(0, 3).map((general) => <div className="garrison-person" key={general.id} data-state={general.id === generalId ? "selected" : "idle"}>
+              <span className="person-initial">{general.name.slice(0, 1)}</span><span className="person-info"><strong>{general.name}</strong><small>{general.traitId === null ? "특기 없음" : traitNames.get(general.traitId)}</small></span>
+              <span className="person-stat"><b>{general.stats.might}</b><small>무력</small></span><span className="person-stat"><b>{general.stats.intellect}</b><small>지력</small></span><span className="person-stat"><b>{general.stats.charisma}</b><small>매력</small></span>
+            </div>)}
+          </div>
+          <div className="people-actions">
+            <button className="quiet-button small" type="button" disabled={!commandIsAvailable(legal, { type: "searchGeneral", cityId: city.id })} onClick={() => apply({ type: "searchGeneral", cityId: city.id })} data-testid="search-general">장수 탐색 <small>예상 {searchChance ?? 0}% · 金 50</small></button>
+            {Object.values(state.generals).filter((general) => general.cityId === city.id && general.factionId === null && general.isKnown).map((general) => <button className="quiet-button small" type="button" disabled={!commandIsAvailable(legal, { type: "recruitGeneral", cityId: city.id, generalId: general.id })} onClick={() => apply({ type: "recruitGeneral", cityId: city.id, generalId: general.id })} data-testid={`recruit-${general.id}`}>{general.name} 등용 · 예상 {estimateGeneralRecruitmentSuccessChance(state, city.id, general.id) ?? 0}% · 金 300</button>)}
+          </div>
+        </div>
+      </>}
+
+      <div className="command-section diplomacy-brief">
+        <div className="subsection-heading"><span>외교 관계</span><small>세력당 턴 1회 · 金 200</small></div>
+        <div className="diplomacy-select-row">
+          <label className="compact-select"><span>대상 세력</span><select value={target?.id ?? targetFactionId} onChange={(event) => onTargetFaction(event.currentTarget.value as FactionId)}>{diplomacyTargets.map((faction) => <option value={faction.id}>{faction.name}</option>)}</select></label>
+          <span className={`state-pill ${targetRelation}`}>{relationLabel}</span>
+        </div>
+        <div className="envoy-brief"><span className="envoy-avatar">{envoy?.name.slice(0, 1) ?? "使"}</span><span><small>교섭 담당 · {envoy?.name ?? "없음"}</small><strong>매력 {envoy?.stats.charisma ?? "—"} <i>→</i> {targetRuler?.name ?? "상대 군주"} {targetRuler?.stats.charisma ?? "—"}</strong></span></div>
+        <div className="diplomacy-actions">
+          <button className="secondary-button" type="button" disabled={!truceLegal || diplomacyUsed} onClick={() => truceCommand && apply(truceCommand)} data-testid="propose-truce" data-state={truceLegal && !diplomacyUsed ? "ready" : "disabled"}><strong>휴전 제안</strong><small>예상 {successChance("truce")}% · 6개월</small></button>
+          <button className="secondary-button" type="button" disabled={!allianceLegal || diplomacyUsed} onClick={() => allianceCommand && apply(allianceCommand)} data-testid="propose-alliance" data-state={allianceLegal && !diplomacyUsed ? "ready" : "disabled"}><strong>동맹 제안</strong><small>예상 {successChance("alliance")}%</small></button>
+        </div>
+        {diplomacyUsed && <p className="muted-note">이번 달 외교 행동을 사용했습니다.</p>}
+      </div>
+
+      <div className="replay-tools">
+        <button type="button" className="quiet-button small" onClick={saveReplay} data-testid="save-replay">기록 저장</button>
+        <button type="button" className="quiet-button small" onClick={downloadReplay} data-testid="download-replay">JSON 내보내기</button>
+        {savedReplay !== null && <button type="button" className="quiet-button small" onClick={() => openAudit(savedReplay)} data-testid="load-saved-replay">저장 기록 열기</button>}
+      </div>
+    </div>
+  );
+}
+
+function StatMeter({ label, value, accent }: { label: string; value: number; accent: string }) {
+  return <div className="stat-meter" data-state={value >= 90 ? "high" : value < 40 ? "low" : "normal"}><div><span>{label}</span><strong>{value}</strong></div><div className="meter-track"><i className={accent} style={{ width: `${value}%` }} /></div></div>;
+}
+
+function CommandTile({ command, label, detail, cost, legal, apply }: { command: GameCommand; label: string; detail: string; cost: string; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
+  const enabled = commandIsAvailable(legal, command);
+  return <button className="command-tile" type="button" disabled={!enabled} onClick={() => apply(command)} data-testid={`command-${command.type}`} data-state={enabled ? "ready" : "disabled"}>
+      <span className="tile-symbol">{command.type === "developCity" ? "築" : command.type === "improveCityCommerce" ? "市" : "水"}</span><strong>{label}</strong><small>{detail}</small><em>{cost}</em>
+    </button>;
+}
+
+function BattleMap({ state, playerColor, selectedGeneralId, onSelectGeneral, onSelectHex, legal }: { state: GameState; playerColor: string; selectedGeneralId: GeneralId | null; onSelectGeneral: (generalId: GeneralId) => void; onSelectHex: (generalId: GeneralId, destination: HexCoordinate) => void; legal: readonly GameCommand[] }) {
+  const battle = state.battle;
+  if (battle === null) return <LoadingState />;
+  const tiles = battle.tiles;
+  const units = Object.values(battle.units);
+  const selected = selectedGeneralId === null ? undefined : battle.units[selectedGeneralId];
+  const moves = selected === undefined ? [] : legal.filter((command): command is Extract<GameCommand, { type: "moveBattleUnit" }> => command.type === "moveBattleUnit" && command.generalId === selected.generalId);
+  return (
+    <div className="battle-map-wrap" data-testid="battle-map" data-state={battle.activeFactionId === state.playerFactionId ? "player-turn" : "opponent-turn"}>
+      <div className="battle-map-meta"><div><span className="battle-round">{String(battle.round).padStart(2, "0")}</span><span><small>ROUND</small><strong>전술 라운드</strong></span></div><div className="battle-frontline"><span>{state.cities[battle.sourceCityId]?.name ?? "출진지"}</span><i /><span>{state.cities[battle.targetCityId]?.name ?? "전장"}</span></div><span className="state-pill ready">{battle.activeFactionId === state.playerFactionId ? "아군 차례" : "상대 차례"}</span></div>
+      <svg className="battle-svg" viewBox="0 0 930 460" role="img" aria-label="전술 헥스 전장" data-testid="hex-map">
+        <defs><pattern id="battle-grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M 22 0 L 0 0 0 22" fill="none" stroke="#cfbd9a" strokeOpacity=".05" strokeWidth="1" /></pattern></defs>
+        <rect x="0" y="0" width="930" height="460" fill="url(#battle-grid)" />
+        <path d="M260 0 C300 125 230 240 305 460" className="battle-river" />
+        {tiles.map((tile) => {
+          const center = axialCenter(tile.position);
+          const isMove = moves.some((move) => move.destination.q === tile.position.q && move.destination.r === tile.position.r);
+          const occupied = units.some((unit) => unit.position.q === tile.position.q && unit.position.r === tile.position.r);
+          return <g key={`${tile.position.q},${tile.position.r}`} className={`hex-tile terrain-${tile.terrain} ${isMove ? "reachable" : ""}`} data-testid={`hex-${tile.position.q}-${tile.position.r}`} data-state={isMove ? "move-available" : occupied ? "occupied" : tile.terrain} onClick={() => isMove && selected !== undefined && onSelectHex(selected.generalId, tile.position)}>
+              <polygon points={hexPoints(center)} />
+              <text x={center.x} y={center.y + 4}>{terrainNames[tile.terrain]}</text>
+            </g>;
+        })}
+        {units.map((unit) => {
+          const center = axialCenter(unit.position);
+          const general = state.generals[unit.generalId];
+          const faction = state.factions[unit.factionId];
+          const isSelected = selectedGeneralId === unit.generalId;
+          return <g key={unit.generalId} className={`battle-unit ${unit.factionId === state.playerFactionId ? "friendly" : "hostile"} ${isSelected ? "selected" : ""}`} transform={`translate(${center.x} ${center.y})`} role="button" tabIndex={0} aria-label={`${general?.name ?? "장수"} ${formatNumber(unit.troops)}명, 사기 ${unit.morale}`} data-testid={`battle-unit-${unit.generalId}`} data-state={isSelected ? "selected" : unit.actedThisRound ? "acted" : "ready"} onClick={(event) => { event.stopPropagation(); onSelectGeneral(unit.generalId); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelectGeneral(unit.generalId); }}>
+              <circle r="32" className="unit-selection-ring" />
+              <circle r="25" fill={faction?.color ?? playerColor} className="unit-token" />
+              <text className="unit-name" y="-2">{general?.name.slice(0, 2) ?? "軍"}</text>
+              <text className="unit-count" y="44">{Math.round(unit.troops / 1000)}k</text>
+              <rect x="-26" y="-40" width="52" height="5" rx="2" className="morale-track" />
+              <rect x="-26" y="-40" width={`${52 * unit.morale / 100}`} height="5" rx="2" className="morale-fill" />
+            </g>;
+        })}
+      </svg>
+      <div className="battle-map-caption"><span><i className="terrain-dot forest" />숲·언덕·강은 이동 비용과 피해가 다릅니다.</span><span>{moves.length}개 이동 칸 선택 가능</span></div>
+    </div>
+  );
+}
+
+function BattleInspector({ state, selectedGeneralId, onSelectGeneral, legal, apply }: { state: GameState; selectedGeneralId: GeneralId | null; onSelectGeneral: (generalId: GeneralId) => void; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
+  const battle = state.battle;
+  if (battle === null) return <LoadingState />;
+  const unit = battle.units[selectedGeneralId ?? battle.attackerGeneralId];
+  const target = unit === undefined ? undefined : Object.values(battle.units).find((candidate) => candidate.factionId !== unit.factionId);
+  const general = unit === undefined ? undefined : state.generals[unit.generalId];
+  const targetGeneral = target === undefined ? undefined : state.generals[target.generalId];
+  const attack = unit !== undefined && target !== undefined ? { type: "attackBattleUnit" as const, attackerGeneralId: unit.generalId, targetGeneralId: target.generalId } : null;
+  const fire = unit !== undefined && target !== undefined ? { type: "useBattleTactic" as const, generalId: unit.generalId, tactic: "fire" as const, targetGeneralId: target.generalId } : null;
+  const confuse = unit !== undefined && target !== undefined ? { type: "useBattleTactic" as const, generalId: unit.generalId, tactic: "confuse" as const, targetGeneralId: target.generalId } : null;
+  const rally = unit === undefined ? null : { type: "useBattleTactic" as const, generalId: unit.generalId, tactic: "rally" as const };
+  const active = battle.activeFactionId === state.playerFactionId;
+  const fireChance = unit === undefined || target === undefined
+    ? null
+    : estimateBattleTacticSuccessChance(state, unit.generalId, target.generalId, "fire");
+  const confuseChance = unit === undefined || target === undefined
+    ? null
+    : estimateBattleTacticSuccessChance(state, unit.generalId, target.generalId, "confuse");
+  const estimatedAttack = unit === undefined || target === undefined
+    ? null
+    : estimateBattleAttackCasualties(state, unit.generalId, target.generalId);
+  const estimatedFire = unit === undefined || target === undefined
+    ? null
+    : estimateBattleFireCasualties(state, unit.generalId, target.generalId);
+  const selectedLegal = (command: GameCommand | null) => command !== null && commandIsAvailable(legal, command);
+  return (
+    <div className="context-content" data-testid="battle-inspector" data-state={active ? "player-turn" : "opponent-turn"}>
+      <div className="panel-kicker"><span className="kicker-icon">戰</span><span>전술 명령</span><span className={`state-pill ${active ? "ready" : "muted"}`}>{active ? "아군 차례" : "상대 차례"}</span></div>
+      {unit === undefined ? <p className="empty-inline">선택할 부대가 없습니다.</p> : <>
+        <div className="battle-unit-card"><span className="unit-portrait" style={{ backgroundColor: state.factions[unit.factionId]?.color }}>{general?.name.slice(0, 1) ?? "軍"}</span><div><h3>{general?.name ?? "장수"}</h3><p>{state.factions[unit.factionId]?.name ?? "세력"} · {terrainNames[battle.tiles.find((tile) => tile.position.q === unit.position.q && tile.position.r === unit.position.r)?.terrain ?? "plain"]}</p></div><span className="unit-round-status">{unit.actedThisRound ? "행동 완료" : "준비"}</span></div>
+        <div className="battle-readouts"><div><small>병력</small><strong>{formatNumber(unit.troops)}</strong></div><div><small>사기</small><strong>{unit.morale}<em>/100</em></strong></div><div><small>무력</small><strong>{general?.stats.might ?? "—"}</strong></div></div>
+        <div className="preview-card" data-testid="battle-preview"><div className="subsection-heading"><span>예상 교전</span><small>{targetGeneral?.name ?? "적 부대"}</small></div><p>{estimatedAttack === null ? "대상을 선택하세요." : `근접 피해 ${formatNumber(estimatedAttack.minimum)}–${formatNumber(estimatedAttack.maximum)}명 · 화계 ${fireChance ?? 0}% 성공 시 ${formatNumber(estimatedFire?.minimum ?? 0)}–${formatNumber(estimatedFire?.maximum ?? 0)}명`}</p></div>
+        <div className="command-section"><div className="subsection-heading"><span>전술 선택</span><small>한 라운드 행동 1회</small></div>
+          <div className="tactic-grid">
+            <button className="tactic-button" type="button" disabled={!active || !selectedLegal(attack)} onClick={() => attack && apply(attack)} data-testid="battle-attack"><strong>근접 공격</strong><small>{selectedLegal(attack) ? "인접 · 피해 프리뷰" : "사거리 밖"}</small></button>
+            <button className="tactic-button" type="button" disabled={!active || !selectedLegal(fire)} onClick={() => fire && apply(fire)} data-testid="battle-fire"><strong>화계</strong><small>{fireChance ?? 0}% · 사거리 2</small></button>
+            <button className="tactic-button" type="button" disabled={!active || !selectedLegal(confuse)} onClick={() => confuse && apply(confuse)} data-testid="battle-confuse"><strong>혼란</strong><small>{confuseChance ?? 0}% · 사거리 3</small></button>
+            <button className="tactic-button" type="button" disabled={!active || !selectedLegal(rally)} onClick={() => rally && apply(rally)} data-testid="battle-rally"><strong>고무</strong><small>사기 +20</small></button>
+          </div>
+          <button className="secondary-button wide" type="button" disabled={!active || !commandIsAvailable(legal, { type: "endBattleTurn" })} onClick={() => apply({ type: "endBattleTurn" })} data-testid="battle-end-turn"><strong>전술 턴 넘기기</strong><small>상대 행동 후 아군 차례로 돌아옵니다</small></button>
+          <button className="retreat-button" type="button" disabled={!active || !commandIsAvailable(legal, { type: "retreatBattle" })} onClick={() => apply({ type: "retreatBattle" })} data-testid="battle-retreat">전장 퇴각</button>
+        </div>
+      </>}
+      <div className="battle-order">활성 장수: <button type="button" onClick={() => onSelectGeneral(battle.attackerGeneralId)}>{state.generals[battle.attackerGeneralId]?.name ?? "공격군"}</button><span> · </span><button type="button" onClick={() => onSelectGeneral(battle.defenderGeneralId)}>{state.generals[battle.defenderGeneralId]?.name ?? "수비군"}</button></div>
+    </div>
+  );
+}
+
+function EventDialog({ state, title, narrative, choices, legal, apply }: { state: GameState; title: string; narrative: string; choices: GameState["events"][number]["choices"]; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
+  return <div className="dialog-backdrop" data-testid="event-modal" data-state="pending"><section className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title"><div className="dialog-ornament">令 · {state.year}년 {state.month}월</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative">{narrative}</p><div className="event-choices">{choices.map((choice) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{choice.hint}</small></span><span className="choice-arrow">→</span></button>; })}</div><p className="dialog-footnote">선택한 효과는 리플레이와 전황 기록에 남습니다.</p></section></div>;
+}
+
+function EventChoices({ state, legal, apply }: { state: GameState; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
+  const event = eventDetail(state);
+  if (event === undefined) return null;
+  return <div className="event-choices compact">{event.choices.map((choice) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; return <button type="button" className="event-choice" disabled={!commandIsAvailable(legal, command)} onClick={() => apply(command)}><span className="choice-mark">令</span><span><strong>{choice.label}</strong><small>{choice.hint}</small></span></button>; })}</div>;
+}
+
+function ReplayView({ replay, step, onStep, state }: { replay: ReplayDocument; step: number; onStep: (step: number) => void; state: GameState }) {
+  const rows = replay.commands;
+  return <div className="replay-view" data-testid="replay-viewer" data-state="reviewing">
+      <div className="replay-cover"><span className="replay-glyph">回</span><div><p className="eyebrow">시드 {replay.seed} · {scenario.title}</p><h3>{state.year}년 {state.month}월 · {state.phase === "battle" ? "전투" : state.phase === "event" ? "사건" : "전략"}</h3><p>현재 단계의 명령과 상태 스냅샷을 확인합니다.</p></div></div>
+      <div className="replay-timeline">{rows.length === 0 ? <p className="empty-inline">저장된 명령이 없습니다.</p> : rows.map((entry, index) => {
+        const events = replay.domainEvents.filter((item) => item.commandIndex === entry.index);
+        return <button type="button" className="timeline-row" key={entry.index} onClick={() => onStep(index + 1)} data-testid={`replay-command-${entry.index}`} data-state={step === index + 1 ? "selected" : index + 1 < step ? "past" : "future"}>
+            <span className="timeline-index">{String(index + 1).padStart(2, "0")}</span><span className="timeline-command">{labelForCommand(entry.command)}</span><span className={`timeline-outcome ${entry.outcome.ok ? "success" : "failed"}`}>{entry.outcome.ok ? "완료" : "거절"}</span><small>{events.map(({ event }) => labelForEvent(event.type)).join(" · ") || "상태 전이"}</small>
+          </button>;
+      })}</div>
+    </div>;
+}
+
+function AuditInspector({ replay, step }: { replay: ReplayDocument; step: number }) {
+  const command = replay.commands[step - 1];
+  const events = replay.domainEvents.filter((item) => item.commandIndex === step - 1);
+  return <div className="context-content" data-testid="audit-inspector"><div className="panel-kicker"><span className="kicker-icon">回</span><span>재생 감사</span><span className="state-pill muted">{step === 0 ? "시작 상태" : `${step} / ${replay.commands.length}`}</span></div><h3>{command === undefined ? "시작 스냅샷" : labelForCommand(command.command)}</h3><p className="panel-copy">명령 결과와 연결된 도메인 이벤트를 시간 순서대로 살펴봅니다.</p>{command !== undefined && <div className="audit-command"><small>COMMAND {String(command.index + 1).padStart(2, "0")}</small><pre>{JSON.stringify(command.command, null, 2)}</pre><span className={command.outcome.ok ? "outcome-good" : "outcome-bad"}>{command.outcome.ok ? "명령 성공" : `거절: ${command.outcome.error.code}`}</span></div>}<div className="audit-events"><div className="subsection-heading"><span>연결된 사건</span><small>{events.length}건</small></div>{events.length === 0 ? <p className="empty-inline">이 단계에서 발생한 도메인 사건이 없습니다.</p> : events.map(({ event }) => <div className="audit-event"><span className="timeline-node" /><div><strong>{labelForEvent(event.type)}</strong><small>{eventSummary(event, replay.snapshots[step]?.state ?? replay.snapshots[0]!.state)}</small></div></div>)}</div><div className="audit-digest"><span>시나리오 다이제스트</span><code>{replay.scenarioDigest.slice(0, 20)}…</code></div></div>;
+}
+
+function eventSummary(event: { readonly type: string; readonly [key: string]: unknown }, state?: GameState): string {
+  const cityId = typeof event.cityId === "string" ? event.cityId : undefined;
+  const cityName = cityId === undefined ? undefined : state?.cities[cityId]?.name ?? scenario.cities.find((city) => city.id === cityId)?.name;
+  if (event.type === "troopsTransported") {
+    const sourceId = String(event.sourceCityId);
+    const targetId = String(event.targetCityId);
+    const sourceName = state?.cities[sourceId]?.name ?? scenario.cities.find((city) => city.id === sourceId)?.name ?? "출발 도시";
+    const targetName = state?.cities[targetId]?.name ?? scenario.cities.find((city) => city.id === targetId)?.name ?? "도착 도시";
+    return `${sourceName} → ${targetName} · ${formatNumber(Number(event.count ?? 0))}명`;
+  }
+  const generalName = (generalId: unknown) => typeof generalId === "string"
+    ? state?.generals[generalId]?.name ?? scenario.generals.find((general) => general.id === generalId)?.name ?? "장수"
+    : "장수";
+  if (event.type === "turnAdvanced") return `${event.year}년 ${event.month}월로 진행`;
+  if (event.type === "cityCaptured") return `${cityName ?? "도시"} 점령 · 병력 ${formatNumber(Number(event.survivingTroops ?? 0))}`;
+  if (event.type === "generalDiscovered" || event.type === "generalRecruited") return state?.generals[String(event.generalId)]?.name ?? "장수 변화";
+  if (event.type === "battleAttackResolved") return `${generalName(event.attackerGeneralId)} → ${generalName(event.targetGeneralId)} · 피해 ${formatNumber(Number(event.casualties ?? 0))}명 · 사기 -${Number(event.moraleLoss ?? 0)}`;
+  if (event.type === "battleTacticResolved") {
+    const tacticName = event.tactic === "fire" ? "화계" : event.tactic === "confuse" ? "혼란" : "고무";
+    const outcome = event.success === true ? "성공" : event.success === false ? "실패" : "완료";
+    return `${generalName(event.generalId)} ${tacticName} ${outcome} · 피해 ${formatNumber(Number(event.casualties ?? 0))}명 · 사기 ${Number(event.moraleChange ?? 0) > 0 ? "+" : ""}${Number(event.moraleChange ?? 0)}`;
+  }
+  if (event.type === "eventTriggered") return String(event.title ?? "새 사건");
+  if (event.type === "monthlySettlement") return `금 +${formatNumber(Number(event.goldIncome ?? 0))} · 군량 +${formatNumber(Number(event.foodIncome ?? 0))}`;
+  if (event.type === "battleStarted") return `${state?.cities[String(event.sourceCityId)]?.name ?? "출진지"} → ${state?.cities[String(event.targetCityId)]?.name ?? "전장"}`;
+  if (cityName !== undefined) return cityName;
+  if (typeof event.factionId === "string") return state?.factions[event.factionId]?.name ?? "세력 행동";
+  return "명령 결과가 상태에 반영되었습니다.";
+}

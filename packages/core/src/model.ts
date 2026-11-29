@@ -186,6 +186,7 @@ export type GameCommand =
   | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
   | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
   | { readonly type: "recruitTroops"; readonly cityId: CityId; readonly count: number }
+  | { readonly type: "transportTroops"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly count: number }
   | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
   | { readonly type: "searchGeneral"; readonly cityId: CityId }
   | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
@@ -206,6 +207,7 @@ export type FactionActionCommand =
   | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
   | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
   | { readonly type: "recruitTroops"; readonly cityId: CityId; readonly count: number }
+  | { readonly type: "transportTroops"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly count: number }
   | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
   | { readonly type: "searchGeneral"; readonly cityId: CityId }
   | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
@@ -284,6 +286,13 @@ export type DomainEvent =
       readonly count: number;
       readonly goldSpent: number;
       readonly foodSpent: number;
+    }
+  | {
+      readonly type: "troopsTransported";
+      readonly sourceCityId: CityId;
+      readonly targetCityId: CityId;
+      readonly factionId: FactionId;
+      readonly count: number;
     }
   | {
       readonly type: "delegationChanged";

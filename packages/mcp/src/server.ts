@@ -9,6 +9,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityIrrigation"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitTroops"), cityId: z.string().min(1), count: z.number().int() }),
+  z.object({ type: z.literal("transportTroops"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
@@ -24,7 +25,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
 ]);
 
 function createGameServer(manager: GameSessionManager): McpServer {
-  const server = new McpServer({ name: "sanguo-lite-simulation", version: "0.0.0" });
+  const server = new McpServer({ name: "sanguo-lite-simulation", version: "0.1.0" });
 
   server.registerTool(
     "list_scenarios",

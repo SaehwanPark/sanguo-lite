@@ -120,6 +120,36 @@ test("recruiting troops spends faction gold and food within city capacity", () =
   );
 });
 
+test("transporting troops moves forces between adjacent owned cities and uses the source city action", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const command = { type: "transportTroops", sourceCityId: "city_xuchang", targetCityId: "city_chenliu", count: 5_000 };
+  assert.ok(listLegalCommands(initial, "fac_cao").some((candidate) => JSON.stringify(candidate) === JSON.stringify(command)));
+
+  const transported = stepGame(initial, command, createRng(3));
+  assert.equal(transported.ok, true);
+  assert.equal(transported.nextState.cities.city_xuchang.troops, 15_000);
+  assert.equal(transported.nextState.cities.city_xuchang.actedThisTurn, true);
+  assert.equal(transported.nextState.cities.city_chenliu.troops, 20_000);
+  assert.equal(transported.nextState.cities.city_chenliu.actedThisTurn, false);
+  assert.equal(transported.nextState.factions.fac_cao.gold, initial.factions.fac_cao.gold);
+  assert.equal(transported.nextState.factions.fac_cao.food, initial.factions.fac_cao.food);
+  assert.deepEqual(transported.events[0], {
+    type: "troopsTransported", sourceCityId: "city_xuchang", targetCityId: "city_chenliu", factionId: "fac_cao", count: 5_000,
+  });
+  assert.deepEqual(
+    stepGame(transported.nextState, { type: "developCity", cityId: "city_xuchang" }, transported.nextRng).error,
+    { code: "city-already-acted", cityId: "city_xuchang" },
+  );
+  assert.deepEqual(
+    stepGame(initial, { ...command, count: 21_000 }, createRng(3)).error,
+    { code: "invalid-troop-count", count: 21_000 },
+  );
+  assert.deepEqual(
+    stepGame(initial, { type: "transportTroops", sourceCityId: "city_luoyang", targetCityId: "city_ye", count: 1_000 }, createRng(3)).error,
+    { code: "city-not-owned", cityId: "city_ye", factionId: "fac_cao" },
+  );
+});
+
 test("searching reveals a hidden general and recruitment updates faction membership", () => {
   const initial = createInitialState(scenario, "fac_cao");
   const rng = createRng(findSeedForRolls([93, 66]));
