@@ -14,7 +14,7 @@
 * **탈착식 데이터 주도(Data-Driven) 구조:** 시나리오, 장수, 도시, 이벤트를 엔진 코드와 분리된 외부 JSON으로 관리합니다.
 * **결정론적 함수형 코어 & AI 우선 검증:** 순수 상태 전이와 시드 기반 RNG, MCP 시뮬레이션, 리플레이 감사와 브라우저 검증을 사용합니다.
 
-M1 도메인 코어, M2 MCP 리플레이 하네스, M3 게임 핵심 루프, M4 브라우저 UI를 완료했고 M5에서 Tauri 데스크톱 앱과 다중 시드 감사를 마무리하고 있습니다. 8개 시드를 양 세력별로 실행한 16개 시뮬레이션의 리플레이를 감사해 시나리오 시작 병력과 AI 전투 정책을 조정했습니다. 검증 결과와 재현 자료는 [체크리스트](CHECKLIST.md) 및 [M5 감사 보고서](artifacts/simulation-audit/m5/README.md)에서 확인할 수 있습니다.
+M1 도메인 코어, M2 MCP 리플레이 하네스, M3 게임 핵심 루프, M4 브라우저 UI, M5 Tauri 데스크톱 앱과 다중 시드 감사를 완료했습니다. 8개 시드를 양 세력별로 실행한 16개 시뮬레이션의 리플레이를 감사해 시나리오 시작 병력과 AI 전투 정책을 조정했습니다. 검증 결과와 재현 자료는 [체크리스트](CHECKLIST.md) 및 [M5 감사 보고서](artifacts/simulation-audit/m5/README.md)에서 확인할 수 있습니다.
 
 ---
 
@@ -36,7 +36,7 @@ sanguo-lite/
 * **Core Engine:** Pure Functional State Machine + Seeded Deterministic RNG
 * **Frontend:** Preact + Vite, SVG strategy and tactical maps, browser replay viewer
 * **Desktop:** Tauri v2 app that packages the same Vite frontend
-* **Testing & Audit:** Domain and browser-session tests, 16-seed MCP replay audit, scenario checks, and viewport interaction checks
+* **Testing & Audit:** Domain and browser-session tests, 16-session MCP replay audit, scenario checks, and viewport interaction checks
 
 ---
 
