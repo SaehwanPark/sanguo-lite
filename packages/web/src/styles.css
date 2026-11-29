@@ -85,6 +85,8 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .view-switch { display: flex; align-items: center; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: rgba(9, 16, 21, .4); }
 .view-switch button { border: 0; background: transparent; padding: 7px 12px; border-radius: 7px; color: #91a0a0; cursor: pointer; font-size: 10px; }
 .view-switch button.selected { background: #33444a; color: #eadfc7; box-shadow: inset 0 0 0 1px rgba(219, 186, 121, .18); }
+.view-switch button[data-state="after-battle"] { color: #d4bc88; outline: 1px dashed rgba(212, 188, 136, .36); outline-offset: -2px; }
+.view-return-note { margin: 5px 0 0; color: #b9a978; font-size: 9px; }
 .map-stage { position: relative; min-height: 0; overflow: hidden; }
 .map-legend { display: flex; align-items: center; gap: 15px; padding: 0 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 9px; }
 .legend-entry { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -356,6 +358,9 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .battle-unit-card p { margin: 0; color: #899592; font-size: 9px; }
 .unit-round-status { margin-left: auto; color: var(--gold); font-size: 8px; }
 .battle-readouts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding-bottom: 11px; border-bottom: 1px solid var(--line); }
+.battle-guidance { margin: 10px 0 12px; padding: 9px 10px; border-left: 2px solid rgba(213, 180, 113, .65); border-radius: 0 8px 8px 0; background: rgba(207, 172, 110, .08); color: #e1d4b5; font-size: 10px; line-height: 1.5; }
+.battle-guidance[data-state="move-available"] { border-color: rgba(141, 180, 151, .7); background: rgba(94, 145, 112, .08); color: #c0d4c5; }
+.battle-guidance[data-state="no-action"] { border-color: rgba(129, 145, 143, .4); background: rgba(10, 18, 23, .22); color: #9ca8a4; }
 .battle-readouts > div { display: flex; flex-direction: column; gap: 5px; }
 .battle-readouts small { color: #82918e; font-size: 8px; }
 .battle-readouts strong { color: #e7e3d8; font: 13px var(--mono); }
@@ -406,15 +411,22 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .dialog-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px; background: rgba(7, 11, 15, .74); backdrop-filter: blur(6px); }
 .save-dialog-backdrop { z-index: 14; }
 .event-dialog { width: min(480px, 92vw); padding: 27px 30px 21px; border: 1px solid rgba(209, 177, 113, .35); border-radius: 20px; background: radial-gradient(circle at 50% 0%, rgba(193, 154, 88, .13), transparent 36%), #18252d; box-shadow: 0 24px 70px rgba(0, 0, 0, .45); }
-.replace-dialog { width: min(520px, 92vw); }
+.replace-dialog { width: min(520px, 92vw); max-height: calc(100dvh - 40px); overflow-y: auto; }
+.new-game-confirm-backdrop { z-index: 13; }
+.new-game-settings { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, .55fr); align-items: end; gap: 10px; margin: 16px 0 4px; }
+.new-game-settings .seed-field { min-height: 38px; }
 .campaign-outcome-backdrop { z-index: 12; }
-.campaign-outcome-dialog { text-align: center; }
+.campaign-outcome-dialog { max-height: calc(100dvh - 40px); overflow-y: auto; text-align: center; }
 .campaign-result-seal { width: 48px; height: 48px; margin: 0 auto 13px; display: grid; place-items: center; border: 1px solid rgba(207, 172, 110, .4); border-radius: 15px 15px 15px 6px; color: var(--gold-bright); background: rgba(207, 172, 110, .1); font-size: 21px; font-weight: 800; }
 .campaign-outcome-dialog.defeat .campaign-result-seal { border-color: rgba(194, 118, 112, .45); color: #d99289; background: rgba(194, 118, 112, .1); }
 .campaign-outcome-details { display: grid; gap: 7px; margin: 17px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: rgba(9, 17, 22, .28); text-align: left; }
 .campaign-outcome-details > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: #879592; font-size: 10px; }
 .campaign-outcome-details strong { color: #e3ddcd; font: 600 10px var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
 .campaign-new-game { min-height: 38px; padding: 0 24px; }
+.campaign-outcome-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 18px; }
+.campaign-outcome-actions button { min-height: 38px; padding: 0 10px; }
+.campaign-outcome-actions .campaign-new-game { width: 100%; }
+.replay-save-message { margin: 10px 0 0; color: #b6c9b6; font-size: 9px; line-height: 1.5; }
 .replace-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 20px; }
 .replace-actions button { min-height: 38px; padding: 0 18px; }
 .dialog-ornament { margin-bottom: 20px; color: #a79360; text-align: center; font: 10px var(--mono); letter-spacing: .2em; }
