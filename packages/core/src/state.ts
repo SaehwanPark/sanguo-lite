@@ -1,0 +1,28 @@
+import type { FactionId, GameState, ScenarioData } from "./model.js";
+
+export function createInitialState(scenario: ScenarioData, playerFactionId?: FactionId): GameState {
+  const defaultFactionId = scenario.factions[0]?.id;
+  const activeFactionId = playerFactionId ?? defaultFactionId;
+
+  if (activeFactionId === undefined || !scenario.factions.some((faction) => faction.id === activeFactionId)) {
+    throw new RangeError("The active faction must exist in the scenario.");
+  }
+
+  return {
+    scenarioId: scenario.id,
+    year: scenario.startYear,
+    month: scenario.startMonth,
+    activeFactionId,
+    phase: "strategy",
+    factions: Object.fromEntries(
+      scenario.factions.map((faction) => [faction.id, { ...faction, delegatedCityIds: [] }]),
+    ),
+    cities: Object.fromEntries(scenario.cities.map((city) => [city.id, { ...city, actedThisTurn: false }])),
+    generals: Object.fromEntries(
+      scenario.generals.map((general) => [general.id, { ...general, actedThisTurn: false }]),
+    ),
+    diplomacy: scenario.diplomacy.map((relation) => ({ ...relation })),
+    pendingEventId: null,
+    resolvedEventIds: [],
+  };
+}

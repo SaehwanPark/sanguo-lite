@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { createRng } from "../../../dist/packages/core/src/rng.js";
+import { stepGame } from "../../../dist/packages/core/src/game.js";
+import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
+import { createInitialState } from "../../../dist/packages/core/src/state.js";
+
+const fixture = JSON.parse(readFileSync(new URL("../../data/scenarios/guandu-200.json", import.meta.url), "utf8"));
+const parsedScenario = parseScenario(fixture);
+assert.equal(parsedScenario.ok, true);
+const scenario = parsedScenario.value;
+
+test("the representative scenario creates a valid initial game state", () => {
+  const state = createInitialState(scenario, "fac_cao");
+
+  assert.equal(state.year, 200);
+  assert.equal(state.month, 1);
+  assert.equal(state.phase, "strategy");
+  assert.equal(Object.keys(state.factions).length, 2);
+  assert.equal(Object.keys(state.cities).length, 8);
+  assert.equal(Object.keys(state.generals).length, 24);
+});
+
+test("developing a city spends gold once and emits a replayable domain event", () => {
+  const state = createInitialState(scenario, "fac_cao");
+  const rng = createRng(42);
+  const command = { type: "developCity", cityId: "city_xuchang" };
+  const first = stepGame(state, command, rng);
+  const repeated = stepGame(state, command, rng);
+
+  assert.equal(first.ok, true);
+  assert.deepEqual(first, repeated);
+  assert.equal(first.nextState.factions.fac_cao.gold, 2300);
+  assert.equal(first.nextState.cities.city_xuchang.development, 85);
+  assert.equal(first.nextState.cities.city_xuchang.actedThisTurn, true);
+  assert.equal(first.nextRng, rng);
+  assert.deepEqual(first.events, [{
+    type: "cityDevelopmentImproved",
+    cityId: "city_xuchang",
+    factionId: "fac_cao",
+    previousDevelopment: 80,
+    newDevelopment: 85,
+    goldSpent: 100,
+  }]);
+  assert.equal(state.factions.fac_cao.gold, 2400);
+  assert.equal(state.cities.city_xuchang.development, 80);
+  assert.equal(state.cities.city_xuchang.actedThisTurn, false);
+});
+
+test("invalid ownership, phase, action reuse, and insufficient funds are rejected without mutation", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const rng = createRng(123);
+  const command = { type: "developCity", cityId: "city_xuchang" };
+  const otherFactionCommand = { type: "developCity", cityId: "city_ye" };
+  const usedCity = {
+    ...initial,
+    cities: { ...initial.cities, city_xuchang: { ...initial.cities.city_xuchang, actedThisTurn: true } },
+  };
+  const noFunds = {
+    ...initial,
+    factions: { ...initial.factions, fac_cao: { ...initial.factions.fac_cao, gold: 99 } },
+  };
+  const wrongPhase = { ...initial, phase: "battle" };
+
+  assert.deepEqual(stepGame(initial, otherFactionCommand, rng).error, {
+    code: "city-not-owned", cityId: "city_ye", factionId: "fac_cao",
+  });
+  assert.deepEqual(stepGame(usedCity, command, rng).error, { code: "city-already-acted", cityId: "city_xuchang" });
+  assert.deepEqual(stepGame(noFunds, command, rng).error, { code: "insufficient-gold", required: 100, available: 99 });
+  assert.deepEqual(stepGame(wrongPhase, command, rng).error, { code: "invalid-phase", phase: "battle" });
+  assert.deepEqual(initial.factions.fac_cao.gold, 2400);
+  assert.deepEqual(initial.cities.city_xuchang.development, 80);
+  assert.deepEqual(rng, { seed: 123, cursor: 0 });
+});
+
+test("a city at maximum development is rejected", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const state = {
+    ...initial,
+    cities: { ...initial.cities, city_xuchang: { ...initial.cities.city_xuchang, development: 100 } },
+  };
+  const result = stepGame(state, { type: "developCity", cityId: "city_xuchang" }, createRng(7));
+
+  assert.deepEqual(result.error, { code: "development-at-maximum", cityId: "city_xuchang" });
+});

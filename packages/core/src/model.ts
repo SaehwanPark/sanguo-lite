@@ -29,6 +29,8 @@ export interface Faction {
   readonly delegatedCityIds: readonly CityId[];
 }
 
+export type FactionDefinition = Omit<Faction, "delegatedCityIds">;
+
 export interface City {
   readonly id: CityId;
   readonly name: string;
@@ -43,6 +45,8 @@ export interface City {
   readonly actedThisTurn: boolean;
 }
 
+export type CityDefinition = Omit<City, "actedThisTurn">;
+
 export interface General {
   readonly id: GeneralId;
   readonly name: string;
@@ -54,6 +58,8 @@ export interface General {
   readonly loyalty: number;
   readonly actedThisTurn: boolean;
 }
+
+export type GeneralDefinition = Omit<General, "actedThisTurn">;
 
 export interface Trait {
   readonly id: TraitId;
@@ -84,10 +90,14 @@ export interface EventChoice {
 export interface GameEvent {
   readonly id: EventId;
   readonly title: string;
-  readonly minYear: number;
-  readonly maxYear: number;
-  readonly month: number | null;
-  readonly onceOnly: boolean;
+  readonly trigger: {
+    readonly minYear: number | null;
+    readonly maxYear: number | null;
+    readonly month: number | null;
+    readonly requiredCityOwner: { readonly cityId: CityId; readonly factionId: FactionId } | null;
+    readonly requiredGeneralInCity: { readonly generalId: GeneralId; readonly cityId: CityId } | null;
+    readonly onceOnly: boolean;
+  };
   readonly narrative: string;
   readonly choices: readonly EventChoice[];
 }
@@ -97,9 +107,9 @@ export interface ScenarioData {
   readonly title: string;
   readonly startYear: number;
   readonly startMonth: number;
-  readonly factions: readonly Faction[];
-  readonly cities: readonly City[];
-  readonly generals: readonly General[];
+  readonly factions: readonly FactionDefinition[];
+  readonly cities: readonly CityDefinition[];
+  readonly generals: readonly GeneralDefinition[];
   readonly traits: readonly Trait[];
   readonly diplomacy: readonly DiplomacyRelation[];
   readonly events: readonly GameEvent[];
