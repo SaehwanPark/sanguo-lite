@@ -135,7 +135,8 @@ export interface RngState {
 }
 
 export type GameCommand =
-  | { readonly type: "developCity"; readonly cityId: CityId };
+  | { readonly type: "developCity"; readonly cityId: CityId }
+  | { readonly type: "endTurn" };
 
 export type DomainError =
   | { readonly code: "city-not-found"; readonly cityId: CityId }
@@ -146,14 +147,23 @@ export type DomainError =
   | { readonly code: "development-at-maximum"; readonly cityId: CityId }
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
-export type DomainEvent = {
-  readonly type: "cityDevelopmentImproved";
-  readonly cityId: CityId;
-  readonly factionId: FactionId;
-  readonly previousDevelopment: number;
-  readonly newDevelopment: number;
-  readonly goldSpent: number;
-};
+export type DomainEvent =
+  | {
+      readonly type: "cityDevelopmentImproved";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly previousDevelopment: number;
+      readonly newDevelopment: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "turnAdvanced";
+      readonly factionId: FactionId;
+      readonly previousYear: number;
+      readonly previousMonth: number;
+      readonly year: number;
+      readonly month: number;
+    };
 
 export type StepGameResult =
   | {

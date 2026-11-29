@@ -1,14 +1,72 @@
-import type { CityId, DomainError, GameCommand, GameState, RngState, StepGameResult } from "./model.js";
+import type { CityId, DomainError, FactionId, GameCommand, GameState, RngState, StepGameResult } from "./model.js";
 
 const DEVELOPMENT_COST = 100;
 const DEVELOPMENT_GAIN = 5;
 const MAX_DEVELOPMENT = 100;
 
+export function listLegalCommands(state: GameState, factionId: FactionId): readonly GameCommand[] {
+  if (state.phase !== "strategy" || state.activeFactionId !== factionId) {
+    return [];
+  }
+
+  const faction = state.factions[factionId];
+  if (faction === undefined) {
+    return [];
+  }
+
+  const commands: GameCommand[] = [];
+  if (faction.gold >= DEVELOPMENT_COST) {
+    for (const city of Object.values(state.cities).sort((left, right) => left.id.localeCompare(right.id))) {
+      if (city.factionId === faction.id && !city.actedThisTurn && city.development < MAX_DEVELOPMENT) {
+        commands.push({ type: "developCity", cityId: city.id });
+      }
+    }
+  }
+  commands.push({ type: "endTurn" });
+  return commands;
+}
+
 export function stepGame(state: GameState, command: GameCommand, rng: RngState): StepGameResult {
   switch (command.type) {
     case "developCity":
       return developCity(state, command.cityId, rng);
+    case "endTurn":
+      return endTurn(state, rng);
   }
+}
+
+function endTurn(state: GameState, rng: RngState): StepGameResult {
+  if (state.phase !== "strategy") {
+    return reject({ code: "invalid-phase", phase: state.phase });
+  }
+
+  const year = state.month === 12 ? state.year + 1 : state.year;
+  const month = state.month === 12 ? 1 : state.month + 1;
+  const nextState: GameState = {
+    ...state,
+    year,
+    month,
+    cities: Object.fromEntries(
+      Object.entries(state.cities).map(([cityId, city]) => [cityId, { ...city, actedThisTurn: false }]),
+    ),
+    generals: Object.fromEntries(
+      Object.entries(state.generals).map(([generalId, general]) => [generalId, { ...general, actedThisTurn: false }]),
+    ),
+  };
+
+  return {
+    ok: true,
+    nextState,
+    nextRng: rng,
+    events: [{
+      type: "turnAdvanced",
+      factionId: state.activeFactionId,
+      previousYear: state.year,
+      previousMonth: state.month,
+      year,
+      month,
+    }],
+  };
 }
 
 function developCity(
