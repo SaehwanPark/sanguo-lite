@@ -72,6 +72,10 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .turn-button { min-width: 100px; height: 36px; padding: 0 13px; border-color: rgba(225, 191, 127, .5); background: linear-gradient(115deg, #d4b477, #bd9358); color: #1b2527; font-size: 12px; font-weight: 800; box-shadow: 0 5px 15px rgba(190, 148, 85, .13); }
 .turn-button:hover:not(:disabled) { transform: translateY(-1px); background: #e1c486; }
 .turn-button span { margin-left: 8px; }
+.turn-button.month-close-button { min-width: 205px; height: auto; min-height: 44px; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 3px; padding: 5px 10px; text-align: left; }
+.month-close-button .turn-main { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; font-size: 11px; line-height: 1.1; }
+.month-close-button .turn-main span { margin-left: 0; }
+.month-close-button .turn-details { display: block; overflow: hidden; margin: 0; color: #3b433d; font-size: 8px; line-height: 1.25; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 
 .main-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 365px); min-height: 0; gap: 12px; }
 .map-panel { display: grid; grid-template-rows: 64px minmax(0, 1fr) 38px; min-width: 0; min-height: 0; overflow: hidden; }
@@ -86,6 +90,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .legend-entry i { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
 .legend-entry .legend-action { border: 1px solid var(--gold); background: transparent; }
 .legend-entry .legend-done { background: #697678; }
+.legend-entry .legend-delegated { border: 1px dashed var(--blue); border-radius: 2px; background: rgba(131, 173, 193, .13); }
 .strategic-map-wrap { position: relative; width: 100%; height: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 12px 22px 10px; }
 .strategic-map { width: 100%; height: 100%; max-height: 570px; overflow: visible; }
 .map-caption { position: absolute; z-index: 1; left: 24px; right: 24px; top: 13px; display: flex; justify-content: space-between; color: #6f8583; font: 10px var(--mono); }
@@ -103,12 +108,32 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .city-node .selected-ring { fill: none; stroke: var(--gold-bright); stroke-width: 1.2; stroke-dasharray: 3 4; opacity: .85; }
 .city-node[data-state="actionable"] .city-core { stroke: var(--gold-bright); stroke-width: 2; }
 .city-node[data-state="acted"] .city-core { opacity: .65; }
+.city-node[data-state="delegated"] .city-core { stroke: var(--blue); stroke-width: 2; stroke-dasharray: 3 2; }
 .city-label { fill: #eee9dc; font-size: 13px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #121b20; stroke-width: 4px; stroke-linejoin: round; }
 .city-troops { fill: #b4b9b1; font: 9px var(--mono); text-anchor: middle; paint-order: stroke; stroke: #121b20; stroke-width: 3px; }
 .acted-mark { fill: none; stroke: #cbd1c7; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 
 .context-panel { min-width: 0; min-height: 0; overflow: hidden; }
 .context-content { height: 100%; overflow: auto; padding: 17px 17px 16px; scrollbar-width: thin; scrollbar-color: #45565a transparent; }
+.month-guide { display: grid; gap: 8px; margin: 0 0 14px; padding: 12px; border: 1px solid rgba(207, 172, 110, .22); border-radius: 12px; background: linear-gradient(130deg, rgba(207, 172, 110, .075), rgba(10, 18, 23, .25)); }
+.month-guide-heading { display: flex; flex-direction: column; gap: 2px; }
+.month-guide-heading .eyebrow { margin: 0; color: #cdb27a; }
+.month-guide-heading strong { color: #eee8d9; font-size: 12px; }
+.month-guide > p { margin: 0; color: #a8b1a8; font-size: 9px; line-height: 1.5; }
+.month-guide-count { display: flex; align-items: center; justify-content: space-between; padding-top: 7px; border-top: 1px solid var(--line); color: #9aa69f; font-size: 9px; }
+.month-guide-count strong { color: #e1c486; font: 700 11px var(--mono); }
+.month-recommendation, .month-next-action button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid rgba(207, 172, 110, .35); border-radius: 9px; background: rgba(207, 172, 110, .1); color: #eadfc7; text-align: left; cursor: pointer; }
+.month-recommendation:hover, .month-next-action button:hover { border-color: rgba(225, 191, 127, .68); background: rgba(207, 172, 110, .15); }
+.month-recommendation > span:first-child, .month-next-action button { display: flex; flex-direction: column; align-items: flex-start; }
+.month-recommendation strong { color: #f1e8d5; font-size: 9px; }
+.month-recommendation small { margin-top: 3px; color: #cfb981; font: 8px var(--mono); }
+.month-recommendation > span:last-child { margin-left: auto; color: var(--gold-bright); }
+.month-next-action { display: grid; gap: 4px; }
+.month-next-action .eyebrow { margin: 0; color: #8e9c98; }
+.month-next-action button { flex-direction: row; align-items: center; color: #e8dfca; }
+.month-next-action button > span { color: #a2b5b7; font-size: 8px; }
+.current-next-city { color: #e0c27b; font-size: 10px; }
+.month-guide > .month-no-actions { color: #879592; }
 .panel-kicker { display: flex; align-items: center; gap: 7px; color: #91a1a0; font: 500 9px var(--mono); letter-spacing: .11em; text-transform: uppercase; }
 .kicker-icon { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid rgba(208, 176, 115, .3); border-radius: 7px; color: var(--gold); font: 700 11px "Noto Sans KR", sans-serif; }
 .state-pill { margin-left: auto; border: 1px solid var(--line); border-radius: 999px; padding: 4px 8px; color: #aab5ae; font: 9px var(--mono); letter-spacing: 0; }
