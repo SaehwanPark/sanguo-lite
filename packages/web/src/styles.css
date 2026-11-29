@@ -37,7 +37,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
   min-height: 680px;
   padding: 14px 18px 14px;
   display: grid;
-  grid-template-rows: 66px minmax(0, 1fr) 142px;
+  grid-template-rows: 66px minmax(0, 1fr) 160px;
   gap: 12px;
 }
 
@@ -266,6 +266,11 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .month-outcome strong { overflow: hidden; color: #e3cf9d; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .month-outcome span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notice-line { min-width: 0; overflow: hidden; margin: 0; color: #9ca9a1; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.save-status-line { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 22px; margin-top: 3px; padding: 0 2px; color: #aeb9ae; font-size: 9px; line-height: 1.35; }
+.save-status-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.save-status-line button { flex: 0 0 auto; padding: 2px 6px; border: 1px solid rgba(207, 172, 110, .32); border-radius: 6px; background: rgba(207, 172, 110, .08); color: #e3d4ae; font-size: 8px; cursor: pointer; }
+.save-status-failed, .save-status-conflict, .save-status-recovery, .save-status-unavailable { color: #edc28a; }
+.save-status-failed button, .save-status-conflict button { border-color: rgba(231, 173, 116, .48); color: #f0d2a6; }
 .event-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 12px; margin: 8px 0 0; padding: 0; list-style: none; }
 .event-row { display: grid; grid-template-columns: 22px 66px minmax(0, 1fr) 39px; align-items: center; gap: 6px; min-width: 0; min-height: 31px; border-top: 1px solid rgba(200, 184, 145, .08); }
 .event-index { color: #6f807f; font: 9px var(--mono); }
@@ -399,6 +404,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .audit-digest code { color: #b5a272; font: 8px var(--mono); }
 
 .dialog-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px; background: rgba(7, 11, 15, .74); backdrop-filter: blur(6px); }
+.save-dialog-backdrop { z-index: 14; }
 .event-dialog { width: min(480px, 92vw); padding: 27px 30px 21px; border: 1px solid rgba(209, 177, 113, .35); border-radius: 20px; background: radial-gradient(circle at 50% 0%, rgba(193, 154, 88, .13), transparent 36%), #18252d; box-shadow: 0 24px 70px rgba(0, 0, 0, .45); }
 .replace-dialog { width: min(520px, 92vw); }
 .campaign-outcome-backdrop { z-index: 12; }
@@ -409,7 +415,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .campaign-outcome-details > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: #879592; font-size: 10px; }
 .campaign-outcome-details strong { color: #e3ddcd; font: 600 10px var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
 .campaign-new-game { min-height: 38px; padding: 0 24px; }
-.replace-actions { display: flex; justify-content: center; gap: 10px; margin-top: 20px; }
+.replace-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 20px; }
 .replace-actions button { min-height: 38px; padding: 0 18px; }
 .dialog-ornament { margin-bottom: 20px; color: #a79360; text-align: center; font: 10px var(--mono); letter-spacing: .2em; }
 .event-dialog > .eyebrow { text-align: center; color: #c9ac6e; }
@@ -430,7 +436,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 @keyframes turn { to { transform: rotate(360deg); } }
 
 @media (min-width: 1600px) {
-  .app-shell { grid-template-rows: 76px minmax(0, 1fr) 158px; gap: 15px; padding: 18px 24px; }
+  .app-shell { grid-template-rows: 76px minmax(0, 1fr) 176px; gap: 15px; padding: 18px 24px; }
   .topbar { padding: 0 22px; }
   .main-grid { grid-template-columns: minmax(0, 1fr) minmax(350px, 420px); gap: 15px; }
   .panel-toolbar { height: 72px; padding: 0 25px; }

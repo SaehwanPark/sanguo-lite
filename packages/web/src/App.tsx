@@ -18,16 +18,48 @@ import scenarioJson from "../../data/scenarios/guandu-200.json" with { type: "js
 import scenarioSource from "../../data/scenarios/guandu-200.json?raw";
 import {
   applyBrowserCommand,
-  clearSavedGameSession,
   createBrowserSession,
-  hasSavedGameSession,
-  readSavedReplay,
-  readSavedGameSession,
+  loadSavedGameSession,
+  loadSavedReplayDocument,
+  persistBrowserSession,
+  persistReplayDocument,
   restoreBrowserSession,
-  saveGameSession,
-  saveReplayDocument,
 } from "./session.js";
-import type { BrowserGameSession } from "./session.js";
+import type { BrowserGameSession, SavedGameRecord } from "./session.js";
+
+interface SavedCheckpoint {
+  readonly year: number;
+  readonly month: number;
+  readonly commandCount: number;
+  readonly savedAt: string;
+}
+
+type SaveStatus =
+  | { readonly kind: "new" }
+  | { readonly kind: "saved"; readonly checkpoint: SavedCheckpoint }
+  | { readonly kind: "failed"; readonly reason: string; readonly lastSaved: SavedCheckpoint | null }
+  | { readonly kind: "conflict"; readonly latest: SavedCheckpoint | null }
+  | { readonly kind: "recovery"; readonly raw: string; readonly reason: string }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
+function checkpointFromReplay(replay: ReplayDocument, savedAt: string): SavedCheckpoint {
+  const state = replay.snapshots.at(-1)?.state;
+  return {
+    year: state?.year ?? 0,
+    month: state?.month ?? 0,
+    commandCount: replay.commands.length,
+    savedAt,
+  };
+}
+
+function checkpointFromRecord(record: SavedGameRecord): SavedCheckpoint {
+  return checkpointFromReplay(record.replay, record.savedAt);
+}
+
+function formatSavedAt(savedAt: string): string {
+  const date = new Date(savedAt);
+  return Number.isNaN(date.getTime()) ? "기존 저장" : new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short" }).format(date);
+}
 
 const parsedScenario = parseScenario(scenarioJson);
 if (!parsedScenario.ok) {
@@ -249,7 +281,11 @@ export function App() {
   const [savedReplay, setSavedReplay] = useState<ReplayDocument | null>(null);
   const [confirmNewGame, setConfirmNewGame] = useState(false);
   const [notice, setNotice] = useState("도시를 선택해 다음 명령을 준비하세요.");
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "new" });
+  const [saveFailureDialogOpen, setSaveFailureDialogOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const saveConflictRef = useRef(false);
+  const activeSessionIdRef = useRef<string | null>(null);
   const newGameButton = useRef<HTMLButtonElement>(null);
   const cancelNewGameButton = useRef<HTMLButtonElement>(null);
   const confirmNewGameButton = useRef<HTMLButtonElement>(null);
@@ -259,11 +295,36 @@ export function App() {
   const historyContentRef = useRef<HTMLElement>(null);
   const eventReturnFocusRef = useRef<HTMLElement | null>(null);
 
-  const beginGame = async (factionId = selectedFactionId, nextSeed = seed) => {
+  const beginGame = async (factionId = selectedFactionId, nextSeed = seed, allowReplacement = false) => {
     setIsLoading(true);
     try {
-      const next = await createBrowserSession(scenario, scenarioSource, Math.max(0, Math.floor(nextSeed)) >>> 0, factionId);
+      const persistence = {
+        sessionId: crypto.randomUUID(),
+        revision: 0,
+        allowReplacement,
+      } as const;
+      let next = await createBrowserSession(scenario, scenarioSource, Math.max(0, Math.floor(nextSeed)) >>> 0, factionId, persistence);
+      let nextSaveStatus: SaveStatus = { kind: "new" };
+      if (allowReplacement) {
+        const saveResult = await persistBrowserSession(next);
+        if (saveResult.status === "saved") {
+          next = {
+            ...next,
+            persistence: { ...next.persistence, revision: saveResult.record.revision, allowReplacement: false },
+          };
+          nextSaveStatus = { kind: "saved", checkpoint: checkpointFromRecord(saveResult.record) };
+        } else if (saveResult.status === "conflict") {
+          saveConflictRef.current = true;
+          nextSaveStatus = { kind: "conflict", latest: saveResult.latest === null ? null : checkpointFromRecord(saveResult.latest) };
+        } else {
+          nextSaveStatus = { kind: "failed", reason: saveResult.reason, lastSaved: saveResult.lastSaved === null ? null : checkpointFromRecord(saveResult.lastSaved) };
+        }
+      }
+      activeSessionIdRef.current = next.persistence.sessionId;
       setSession(next);
+      saveConflictRef.current = nextSaveStatus.kind === "conflict";
+      setSaveStatus(nextSaveStatus);
+      setSaveFailureDialogOpen(nextSaveStatus.kind === "failed");
       setSelectedFactionId(factionId);
       setSelectedTargetFactionId(scenario.factions.find((faction) => faction.id !== factionId)?.id ?? factionId);
       setSelectedCityId((Object.values(next.state.cities).find((city) => city.factionId === factionId)?.id ?? "city_xuchang") as CityId);
@@ -280,25 +341,37 @@ export function App() {
   };
 
   useEffect(() => {
-    setSavedReplay(readSavedReplay());
     const startOrRestore = async () => {
-      const startDefault = async (message: string) => {
-        const didClear = clearSavedGameSession();
-        await beginGame(factionIds[0]!, 809);
-        setNotice(didClear ? message : `${message} 기존 저장을 지우지 못해 다음 진입 때 다시 확인합니다.`);
-      };
-      if (!hasSavedGameSession()) {
-        await beginGame(factionIds[0]!, 809);
-        return;
-      }
-      const saved = readSavedGameSession();
-      if (saved === null) {
-        await startDefault("저장된 진행을 읽지 못해 기본 시나리오로 새 판을 시작했습니다.");
-        return;
-      }
-      const restored = await restoreBrowserSession(scenario, scenarioSource, saved);
-      if (restored !== null) {
+      try {
+        const [savedReplayDocument, saved] = await Promise.all([loadSavedReplayDocument(), loadSavedGameSession()]);
+        setSavedReplay(savedReplayDocument);
+        if (saved.status === "empty") {
+          await beginGame(factionIds[0]!, 809);
+          return;
+        }
+        if (saved.status === "recovery") {
+          setSaveStatus({ kind: "recovery", raw: saved.raw, reason: saved.reason });
+          setNotice("저장된 진행을 자동으로 바꾸지 않았습니다. 원본을 내려받거나 새 게임을 명시적으로 선택하세요.");
+          setIsLoading(false);
+          return;
+        }
+        if (saved.status === "unavailable") {
+          setSaveStatus({ kind: "unavailable", reason: saved.reason });
+          setNotice(`저장소 상태를 확인하지 못했습니다: ${saved.reason}`);
+          setIsLoading(false);
+          return;
+        }
+        const restored = await restoreBrowserSession(scenario, scenarioSource, saved.replay, saved.persistence);
+        if (restored === null) {
+          setSaveStatus({ kind: "recovery", raw: JSON.stringify(saved.replay, null, 2), reason: "저장된 진행에서 유효한 마지막 상태를 찾지 못했습니다." });
+          setNotice("저장된 진행을 복원하지 못했습니다. 원본을 내려받은 뒤 새 게임을 선택할 수 있습니다.");
+          setIsLoading(false);
+          return;
+        }
+        activeSessionIdRef.current = restored.persistence.sessionId;
         setSession(restored);
+        saveConflictRef.current = false;
+        setSaveStatus({ kind: "saved", checkpoint: checkpointFromReplay(restored.replay, saved.savedAt) });
         setSelectedFactionId(restored.replay.activeFactionId);
         setSeed(restored.replay.seed);
         setSelectedTargetFactionId(scenario.factions.find((faction) => faction.id !== restored.replay.activeFactionId)?.id ?? restored.replay.activeFactionId);
@@ -306,11 +379,15 @@ export function App() {
         setSelectedGeneralId(null);
         setSelectedBattleTargetGeneralId(null);
         setPageMode("game");
-        setNotice(`${restored.state.year}년 ${restored.state.month}월 진행을 복원했습니다. 명령 ${restored.replay.commands.length}개를 재현했습니다.`);
+        setNotice(restored.restoreMode === "checkpoint"
+          ? `${restored.state.year}년 ${restored.state.month}월 마지막 저장 상태에서 이어갑니다. 이전 명령 기록 ${restored.replay.commands.length}개는 보관했습니다.`
+          : `${restored.state.year}년 ${restored.state.month}월 진행을 복원했습니다. 명령 ${restored.replay.commands.length}개를 검증했습니다.`);
         setIsLoading(false);
-        return;
+      } catch (error) {
+        setSaveStatus({ kind: "unavailable", reason: error instanceof Error ? error.message : String(error) });
+        setNotice("저장된 진행을 확인하지 못했습니다. 진행을 자동으로 덮어쓰지 않았습니다.");
+        setIsLoading(false);
       }
-      await startDefault("저장된 진행이 현재 시나리오와 맞지 않아 기본 시나리오로 새 판을 시작했습니다.");
     };
     void startOrRestore();
   }, []);
@@ -371,13 +448,12 @@ export function App() {
   const monthOutcome = replay === undefined ? null : latestMonthOutcome(replay);
 
   const apply = (command: GameCommand) => {
-    if (session === null || pageMode === "audit") return;
+    if (session === null || pageMode === "audit" || saveConflictRef.current) return;
     if (command.type === "endTurn" && document.activeElement instanceof HTMLElement) {
       eventReturnFocusRef.current = document.activeElement;
     }
     const result = applyBrowserCommand(session, command);
     setSession(result.session);
-    const didAutosave = result.session.replay.commands.length === 0 || saveGameSession(result.session.replay);
     if (result.ok) {
       const completedBattle = [...result.events].reverse().find((item) => item.type === "battleResolved");
       const retreatedBattle = result.events.find((item) => item.type === "battleRetreated");
@@ -394,9 +470,34 @@ export function App() {
         : battleResult ?? (result.events.length > 0
           ? result.events.map((item) => summarizeDomainEvent(item, result.session.state, session.state)).join(" · ")
           : `${labelForCommand(command)} 명령을 실행했습니다.`);
-      setNotice(didAutosave ? resultNotice : `${resultNotice} 진행 저장에 실패했습니다. 리플레이를 JSON으로 내보내세요.`);
+      setNotice(resultNotice);
     } else {
-      setNotice(didAutosave ? result.error : `${result.error} 진행 저장에 실패했습니다. 리플레이를 JSON으로 내보내세요.`);
+      setNotice(result.error);
+    }
+    if (result.session.replay.commands.length > 0) {
+      void persistBrowserSession(result.session).then((saveResult) => {
+        if (saveResult.status === "saved") {
+          if (activeSessionIdRef.current !== saveResult.record.sessionId) return;
+          setSaveStatus({ kind: "saved", checkpoint: checkpointFromRecord(saveResult.record) });
+          setSession((current) => current === null ? current : {
+            ...current,
+            persistence: { ...current.persistence, revision: saveResult.record.revision, allowReplacement: false },
+          });
+          return;
+        }
+        if (saveResult.status === "conflict") {
+          if (activeSessionIdRef.current !== result.session.persistence.sessionId) return;
+          saveConflictRef.current = true;
+          setSaveStatus({ kind: "conflict", latest: saveResult.latest === null ? null : checkpointFromRecord(saveResult.latest) });
+          setNotice("다른 탭에서 더 최신 진행을 저장했습니다. 이 탭은 자동 저장을 멈췄습니다.");
+          return;
+        }
+        if (activeSessionIdRef.current !== result.session.persistence.sessionId) return;
+        setSaveStatus({ kind: "failed", reason: saveResult.reason, lastSaved: saveResult.lastSaved === null ? null : checkpointFromRecord(saveResult.lastSaved) });
+        setSaveFailureDialogOpen(true);
+        const checkpoint = saveResult.lastSaved === null ? "저장된 복원 지점을 확인하지 못했습니다" : `${saveResult.lastSaved.replay.snapshots.at(-1)?.state.year}년 ${saveResult.lastSaved.replay.snapshots.at(-1)?.state.month}월 · 명령 ${saveResult.lastSaved.replay.commands.length}개까지 복원할 수 있습니다`;
+        setNotice(`자동 저장 실패 · ${checkpoint}. 현재 명령 열을 JSON으로 내보내세요.`);
+      });
     }
     if (command.type === "march") {
       setSelectedGeneralId(command.generalId);
@@ -417,10 +518,10 @@ export function App() {
     setPageMode("audit");
   };
 
-  const saveCurrentReplay = () => {
+  const saveCurrentReplay = async () => {
     if (session === null) return;
-    const didSave = saveReplayDocument(session.replay);
-    setSavedReplay(didSave ? session.replay : readSavedReplay());
+    const didSave = await persistReplayDocument(session.replay);
+    setSavedReplay(didSave ? session.replay : await loadSavedReplayDocument());
     setNotice(didSave ? "현재 명령 열을 이 기기에 저장했습니다." : "브라우저 저장 공간에 리플레이를 저장하지 못했습니다.");
   };
 
@@ -435,8 +536,19 @@ export function App() {
     URL.revokeObjectURL(url);
   };
 
+  const downloadRecoveryCopy = () => {
+    if (saveStatus.kind !== "recovery") return;
+    const blob = new Blob([saveStatus.raw], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "sanguo-lite-recovery.json";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
   const startNewGame = () => {
-    if (session !== null && session.replay.commands.length > 0) {
+    if (session !== null && (session.replay.commands.length > 0 || saveStatus.kind === "saved" || saveStatus.kind === "failed" || saveStatus.kind === "conflict")) {
       setConfirmNewGame(true);
       return;
     }
@@ -475,14 +587,56 @@ export function App() {
   }, [confirmNewGame]);
 
   const replaceCurrentGame = () => {
-    if (!clearSavedGameSession()) {
-      setNotice("저장된 진행을 교체하지 못해 새 게임을 시작하지 않았습니다. 현재 판은 그대로 유지됩니다.");
-      return;
-    }
     setConfirmNewGame(false);
     window.requestAnimationFrame(() => newGameButton.current?.focus());
-    void beginGame();
+    void beginGame(selectedFactionId, seed, true);
   };
+
+  const openLatestSavedGame = async () => {
+    setIsLoading(true);
+    const latest = await loadSavedGameSession();
+    if (latest.status !== "ready") {
+      setNotice(latest.status === "recovery"
+        ? `최신 저장을 읽을 수 없습니다: ${latest.reason} 현재 탭의 명령은 JSON으로 내보낼 수 있습니다.`
+        : latest.status === "unavailable" ? `최신 저장소를 확인하지 못했습니다: ${latest.reason}` : "다른 탭의 최신 저장을 찾지 못했습니다.");
+      setIsLoading(false);
+      return;
+    }
+    const restored = await restoreBrowserSession(scenario, scenarioSource, latest.replay, latest.persistence);
+    if (restored === null) {
+      setNotice("최신 저장에서 복원할 상태를 찾지 못했습니다. 현재 탭의 명령은 JSON으로 내보낼 수 있습니다.");
+      setIsLoading(false);
+      return;
+    }
+    activeSessionIdRef.current = restored.persistence.sessionId;
+    setSession(restored);
+    saveConflictRef.current = false;
+    setSaveStatus({ kind: "saved", checkpoint: checkpointFromReplay(restored.replay, latest.savedAt) });
+    setSelectedFactionId(restored.replay.activeFactionId);
+    setSeed(restored.replay.seed);
+    setSelectedTargetFactionId(scenario.factions.find((faction) => faction.id !== restored.replay.activeFactionId)?.id ?? restored.replay.activeFactionId);
+    setSelectedCityId((Object.values(restored.state.cities).find((city) => city.factionId === restored.state.playerFactionId)?.id ?? "city_xuchang") as CityId);
+    setSelectedGeneralId(null);
+    setSelectedBattleTargetGeneralId(null);
+    setPageMode("game");
+    setNotice(`${restored.state.year}년 ${restored.state.month}월 최신 진행을 불러왔습니다.`);
+    setIsLoading(false);
+  };
+
+  const saveStatusMessage = (() => {
+    switch (saveStatus.kind) {
+      case "new": return session === null ? "진행 저장 상태 확인 중" : "첫 명령 뒤 자동 저장됩니다.";
+      case "saved": return `복원 가능 · ${saveStatus.checkpoint.year}년 ${saveStatus.checkpoint.month}월 · 명령 ${saveStatus.checkpoint.commandCount}개 · ${formatSavedAt(saveStatus.checkpoint.savedAt)}`;
+      case "failed": return saveStatus.lastSaved === null
+        ? `자동 저장 실패 · ${saveStatus.reason} · 현재 진행을 JSON으로 내보내세요.`
+        : `자동 저장 실패 · 마지막 복원 가능: ${saveStatus.lastSaved.year}년 ${saveStatus.lastSaved.month}월 · 명령 ${saveStatus.lastSaved.commandCount}개 · 현재 진행을 JSON으로 내보내세요.`;
+      case "conflict": return saveStatus.latest === null
+        ? "다른 탭의 저장을 확인했습니다. 이 탭의 자동 저장을 멈췄습니다."
+        : `다른 탭의 최신 진행 · ${saveStatus.latest.year}년 ${saveStatus.latest.month}월 · 명령 ${saveStatus.latest.commandCount}개`;
+      case "recovery": return "저장된 원본을 보존했습니다. 내려받거나 새 게임을 직접 선택하세요.";
+      case "unavailable": return `저장소를 확인할 수 없습니다 · ${saveStatus.reason}`;
+    }
+  })();
 
   const endTurnCommand: GameCommand = { type: "endTurn" };
   const canEndTurn = state?.phase === "strategy" && pageMode === "game";
@@ -490,14 +644,19 @@ export function App() {
   const isEventDialogOpen = pageMode === "game" && state?.phase === "event" && event !== undefined;
   const displayedReplay = reviewReplay ?? session?.replay ?? null;
 
+  const isSaveDialogOpen = saveStatus.kind === "conflict"
+    || saveFailureDialogOpen
+    || (session === null && (saveStatus.kind === "recovery" || saveStatus.kind === "unavailable"));
+
   useLayoutEffect(() => {
     for (const element of [headerContentRef.current, mainContentRef.current, historyContentRef.current]) {
       if (element === null) continue;
-      element.inert = isEventDialogOpen;
-      if (isEventDialogOpen) element.setAttribute("aria-hidden", "true");
+      const isInactive = isEventDialogOpen || isSaveDialogOpen;
+      element.inert = isInactive;
+      if (isInactive) element.setAttribute("aria-hidden", "true");
       else element.removeAttribute("aria-hidden");
     }
-  }, [isEventDialogOpen]);
+  }, [isEventDialogOpen, isSaveDialogOpen]);
 
   useEffect(() => {
     if (isEventDialogOpen) {
@@ -550,8 +709,8 @@ export function App() {
             <span>시드</span>
             <input aria-label="게임 시드" type="number" value={seed} min={0} max={4_294_967_295} onInput={(event) => setSeed(Number(event.currentTarget.value))} />
           </label>
-          <button ref={newGameButton} className="quiet-button" type="button" onClick={startNewGame} disabled={isLoading} aria-haspopup="dialog" aria-controls="new-game-dialog" data-testid="new-game">새 게임</button>
-          <button ref={monthCloseButtonRef} className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading} onClick={() => apply(endTurnCommand)} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? "ready" : "disabled"}>
+          <button ref={newGameButton} className="quiet-button" type="button" onClick={startNewGame} disabled={isLoading || session === null} aria-haspopup="dialog" aria-controls="new-game-dialog" data-testid="new-game">새 게임</button>
+          <button ref={monthCloseButtonRef} className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading || saveStatus.kind === "conflict"} onClick={() => apply(endTurnCommand)} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? "ready" : "disabled"}>
             <span className="turn-main">이번 달 마치기 <span aria-hidden="true">↗</span></span>
             <span className="turn-details" data-testid="turn-guidance">{monthCloseDetails}</span>
           </button>
@@ -648,6 +807,11 @@ export function App() {
           <p className="notice-line" data-testid="action-notice">{notice}</p>
           <button className="quiet-button small" type="button" onClick={() => session && openAudit(session.replay)} disabled={!session} data-testid="open-replay">리플레이 보기</button>
         </div>
+        <div className={`save-status-line save-status-${saveStatus.kind}`} role={saveStatus.kind === "saved" || saveStatus.kind === "new" ? "status" : "alert"} aria-live="polite" data-testid="save-status" data-state={saveStatus.kind}>
+          <span>{saveStatusMessage}</span>
+          {saveStatus.kind === "failed" && session !== null && <button type="button" onClick={downloadCurrentReplay}>현재 진행 JSON 내보내기</button>}
+          {saveStatus.kind === "conflict" && <button type="button" onClick={() => void openLatestSavedGame()}>최신 진행 다시 열기</button>}
+        </div>
         <ol className="event-list">
           {history.length === 0
             ? <li className="empty-log">아직 기록된 사건이 없습니다. 도시에서 첫 명령을 내려보세요.</li>
@@ -670,12 +834,75 @@ export function App() {
         <div className="dialog-backdrop" data-testid="new-game-modal" onKeyDown={(event) => { if (event.key === "Escape") cancelNewGame(); }}>
           <section id="new-game-dialog" className="event-dialog replace-dialog" role="dialog" aria-modal="true" aria-labelledby="new-game-title" aria-describedby="new-game-description">
             <div className="dialog-ornament">存 · {session?.state.year}년 {session?.state.month}월</div>
-            <p className="eyebrow">현재 진행 저장됨</p>
+            <p className="eyebrow">{saveStatus.kind === "saved"
+              ? `복원 가능 · ${saveStatus.checkpoint.year}년 ${saveStatus.checkpoint.month}월 · ${formatSavedAt(saveStatus.checkpoint.savedAt)}`
+              : saveStatus.kind === "failed" && saveStatus.lastSaved !== null
+                ? `마지막 복원 가능 · ${saveStatus.lastSaved.year}년 ${saveStatus.lastSaved.month}월 · 명령 ${saveStatus.lastSaved.commandCount}개`
+                : saveStatus.kind === "conflict"
+                  ? "다른 탭의 진행과 충돌"
+                  : saveStatus.kind === "new" ? "아직 저장된 진행 없음" : "저장 상태 확인 필요"}</p>
             <h2 id="new-game-title">새 게임을 시작할까요?</h2>
-            <p className="event-narrative" id="new-game-description">현재 판의 자동 저장을 새 시나리오로 교체합니다. 취소하면 지금 진행과 명령 기록이 그대로 남습니다.</p>
+            <p className="event-narrative" id="new-game-description">현재 저장을 새 판으로 교체합니다. 취소하면 진행과 명령 기록이 그대로 남습니다. 아직 저장하지 못한 명령이 있으면 먼저 JSON으로 내보내세요.</p>
             <div className="replace-actions">
               <button ref={cancelNewGameButton} type="button" className="quiet-button" onClick={cancelNewGame} data-testid="cancel-new-game">취소</button>
+              {session !== null && session.replay.commands.length > 0 && <button type="button" className="quiet-button" onClick={downloadCurrentReplay}>현재 판 내보내기</button>}
               <button ref={confirmNewGameButton} type="button" className="turn-button" onClick={replaceCurrentGame} data-testid="confirm-new-game">새 게임 시작</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {saveStatus.kind === "conflict" && (
+        <div className="dialog-backdrop save-dialog-backdrop" data-testid="save-conflict-modal">
+          <section className="event-dialog replace-dialog" role="dialog" aria-modal="true" aria-labelledby="save-conflict-title" aria-describedby="save-conflict-description">
+            <p className="eyebrow">자동 저장 일시 중지</p>
+            <h2 id="save-conflict-title">다른 탭에서 최신 진행을 저장했습니다</h2>
+            <p className="event-narrative" id="save-conflict-description">{saveStatus.latest === null
+              ? "현재 저장을 읽을 수 없습니다. 이 탭의 명령 열을 JSON으로 보관하거나 최신 저장을 다시 확인하세요."
+              : `최신 진행은 ${saveStatus.latest.year}년 ${saveStatus.latest.month}월, 명령 ${saveStatus.latest.commandCount}개입니다. 이 탭에서 내린 명령은 최신 저장을 덮어쓰지 않았습니다.`}</p>
+            <div className="replace-actions">
+              <button type="button" className="quiet-button" onClick={downloadCurrentReplay}>이 탭 진행 JSON 내보내기</button>
+              <button type="button" className="turn-button" onClick={() => void openLatestSavedGame()}>최신 진행 다시 열기</button>
+              <button type="button" className="quiet-button" onClick={() => void beginGame(selectedFactionId, seed, true)}>새 게임 슬롯으로 전환</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {saveFailureDialogOpen && saveStatus.kind === "failed" && (
+        <div className="dialog-backdrop save-dialog-backdrop" data-testid="save-failure-modal">
+          <section className="event-dialog replace-dialog" role="dialog" aria-modal="true" aria-labelledby="save-failure-title" aria-describedby="save-failure-description">
+            <p className="eyebrow">자동 저장 실패</p>
+            <h2 id="save-failure-title">{saveStatus.lastSaved === null ? "자동 저장을 완료하지 못했습니다" : "마지막 복원 지점을 보존했습니다"}</h2>
+            <p className="event-narrative" id="save-failure-description">{saveStatus.lastSaved === null
+              ? `저장 오류: ${saveStatus.reason}. 현재 판을 JSON으로 내보내 복구본을 만드세요.`
+              : `${saveStatus.lastSaved.year}년 ${saveStatus.lastSaved.month}월 · 명령 ${saveStatus.lastSaved.commandCount}개까지 복원할 수 있습니다. 현재 판을 JSON으로 내보내 추가 진행을 보관하세요.`}</p>
+            <div className="replace-actions">
+              {session !== null && <button type="button" className="quiet-button" onClick={downloadCurrentReplay}>현재 판 JSON 내보내기</button>}
+              <button type="button" className="turn-button" onClick={() => setSaveFailureDialogOpen(false)}>계속 진행</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {session === null && saveStatus.kind === "recovery" && (
+        <div className="dialog-backdrop save-dialog-backdrop" data-testid="saved-game-recovery-modal">
+          <section className="event-dialog replace-dialog" role="dialog" aria-modal="true" aria-labelledby="saved-recovery-title" aria-describedby="saved-recovery-description">
+            <p className="eyebrow">기존 저장 보존됨</p>
+            <h2 id="saved-recovery-title">저장된 진행을 복원할 수 없습니다</h2>
+            <p className="event-narrative" id="saved-recovery-description">{saveStatus.reason} 원본을 JSON으로 내려받거나, 새 게임을 선택해 현재 저장 슬롯을 교체할 수 있습니다.</p>
+            <div className="replace-actions">
+              <button type="button" className="quiet-button" onClick={downloadRecoveryCopy}>저장 원본 내려받기</button>
+              <button type="button" className="turn-button" onClick={() => void beginGame(selectedFactionId, seed, true)}>새 게임 시작</button>
+            </div>
+          </section>
+        </div>
+      )}
+      {session === null && saveStatus.kind === "unavailable" && (
+        <div className="dialog-backdrop save-dialog-backdrop" data-testid="storage-unavailable-modal">
+          <section className="event-dialog replace-dialog" role="dialog" aria-modal="true" aria-labelledby="storage-unavailable-title" aria-describedby="storage-unavailable-description">
+            <p className="eyebrow">저장소 확인 필요</p>
+            <h2 id="storage-unavailable-title">저장된 진행을 확인하지 못했습니다</h2>
+            <p className="event-narrative" id="storage-unavailable-description">{saveStatus.reason} 현재 진행을 덮어쓰지 않았습니다. 새 게임을 시작하면 저장 상태를 다시 확인합니다.</p>
+            <div className="replace-actions">
+              <button type="button" className="turn-button" onClick={() => void beginGame(selectedFactionId, seed, true)}>새 게임 시작</button>
             </div>
           </section>
         </div>
