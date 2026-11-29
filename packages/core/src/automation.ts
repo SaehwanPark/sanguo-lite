@@ -291,7 +291,8 @@ export function chooseAutomaticBattleCommand(
     return { type: "useBattleTactic", generalId: unit.generalId, tactic: "rally" };
   }
   if (distance <= 1) {
-    return { type: "attackBattleUnit", attackerGeneralId: unit.generalId, targetGeneralId: target.generalId };
+    const attack = { type: "attackBattleUnit", attackerGeneralId: unit.generalId, targetGeneralId: target.generalId } as const;
+    if (has(attack)) return attack;
   }
   if (distance <= 2) {
     const fire = { type: "useBattleTactic", generalId: unit.generalId, tactic: "fire", targetGeneralId: target.generalId } as const;

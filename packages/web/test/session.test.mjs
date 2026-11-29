@@ -47,6 +47,34 @@ test("browser commands and player delegation produce an auditable replay", async
   await auditBrowserReplay(endTurn.session.replay);
 });
 
+test("transporting troops before month end completes the AI battle and keeps its replay auditable", async () => {
+  let session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  session = apply(session, {
+    type: "transportTroops", sourceCityId: "city_chenliu", targetCityId: "city_xuchang", count: 3_000,
+  }).session;
+
+  const endTurn = apply(session, { type: "endTurn" });
+  session = endTurn.session;
+  assert.equal(session.state.year, 200);
+  assert.equal(session.state.month, 2);
+  assert.ok(session.state.phase === "strategy" || session.state.phase === "event");
+
+  for (const entry of session.replay.commands) {
+    if (entry.command.type !== "attackBattleUnit") continue;
+    const stateBeforeCommand = session.replay.snapshots[entry.index].state;
+    assert.equal(stateBeforeCommand.phase, "battle");
+    const legal = listLegalCommands(stateBeforeCommand, stateBeforeCommand.battle.activeFactionId);
+    assert.ok(legal.some((command) => JSON.stringify(command) === JSON.stringify(entry.command)), JSON.stringify(entry.command));
+  }
+
+  if (session.state.phase === "event") {
+    const choice = listLegalCommands(session.state, session.state.playerFactionId)[0];
+    assert.ok(choice?.type === "chooseEvent");
+    session = apply(session, choice).session;
+  }
+  await auditBrowserReplay(session.replay);
+});
+
 test("browser replay storage round-trips a complete replay document", async () => {
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const values = new Map();

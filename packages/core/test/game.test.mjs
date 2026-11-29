@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
-import { planAutomaticActions } from "../../../dist/packages/core/src/automation.js";
+import { planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
 import { listLegalCommands, stepGame } from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
@@ -334,6 +334,54 @@ test("march starts an adjacent hex battle and retreat returns survivors to the s
   assert.equal(retreated.nextState.cities.city_luoyang.troops, 17_500);
   assert.equal(retreated.nextState.cities.city_ye.troops, 20_000);
   assert.deepEqual(retreated.events.map((event) => event.type), ["battleRetreated", "battleResolved"]);
+});
+
+test("automatic battle skips acted and confused units using only legal commands", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const started = stepGame(initial, {
+    type: "march", sourceCityId: "city_luoyang", targetCityId: "city_ye", generalId: "gen_xuhuang", troops: 5_000,
+  }, createRng(42));
+  assert.equal(started.ok, true);
+  const battle = started.nextState.battle;
+  const base = {
+    ...started.nextState,
+    battle: {
+      ...battle,
+      activeFactionId: "fac_cao",
+      units: {
+        ...battle.units,
+        gen_xuhuang: { ...battle.units.gen_xuhuang, position: { q: 2, r: 2 } },
+        gen_yuantan: { ...battle.units.gen_yuantan, position: { q: 3, r: 2 } },
+      },
+    },
+  };
+  const blockedUnits = [
+    { ...base, battle: { ...base.battle, units: { ...base.battle.units, gen_xuhuang: { ...base.battle.units.gen_xuhuang, actedThisRound: true } } } },
+    { ...base, battle: { ...base.battle, units: { ...base.battle.units, gen_xuhuang: { ...base.battle.units.gen_xuhuang, confusedUntilRound: base.battle.round } } } },
+  ];
+
+  for (const state of blockedUnits) {
+    const commands = listLegalCommands(state, "fac_cao");
+    assert.ok(commands.some((command) => command.type === "endBattleTurn"));
+    assert.ok(!commands.some((command) => command.type === "attackBattleUnit"));
+    const plan = planAutomaticBattleActions(state, started.nextRng);
+    assert.equal(plan.ok, true, JSON.stringify(plan.error));
+    assert.deepEqual(plan.commands[0], { type: "endBattleTurn" });
+
+    let replayState = state;
+    let replayRng = started.nextRng;
+    for (const command of plan.commands) {
+      const activeFactionId = replayState.battle.activeFactionId;
+      const legal = listLegalCommands(replayState, activeFactionId);
+      assert.ok(legal.some((candidate) => JSON.stringify(candidate) === JSON.stringify(command)), JSON.stringify(command));
+      const result = stepGame(replayState, command, replayRng);
+      assert.equal(result.ok, true, JSON.stringify(result.error));
+      replayState = result.nextState;
+      replayRng = result.nextRng;
+    }
+    assert.deepEqual(replayState, plan.nextState);
+    assert.deepEqual(replayRng, plan.nextRng);
+  }
 });
 
 test("a routed attacker returns strategy control to the player after defender counterattack", () => {

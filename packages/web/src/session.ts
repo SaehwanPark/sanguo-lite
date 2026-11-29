@@ -86,7 +86,7 @@ export function applyBrowserCommand(session: BrowserGameSession, command: GameCo
       return {
         ok: false,
         session,
-        error: `자동 명령 '${plan.command.type}' 실행을 준비하지 못했습니다: ${plan.error.code}`,
+        error: `자동 진행을 완료하지 못했습니다 ('${plan.command.type}', ${plan.error.code}). 현재 판은 그대로 보존했습니다. 화면에서 가능한 명령을 확인해 진행을 이어가세요.`,
         events: [],
         automaticCommands,
       };
