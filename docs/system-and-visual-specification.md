@@ -197,12 +197,19 @@
 
 에이전트가 이 절의 검증을 수행한다. 실행 결과는 병합과 마일스톤 완료의 근거로 사용하고, 사람이 나중에 직접 확인할 항목에는 재현 자료를 남긴다. 절차는 [AI 검증과 비동기 감사](../.agents/skills/sanguo-slice-workflow/SKILL.md#ai-검증과-비동기-감사)에 따른다.
 
-### 5.1 MCP 도구 인터페이스 (권장 세트)
-- `create_session(scenarioId, seed)`: 새 게임 세션 및 시드 RNG 초기화.
-- `get_game_state(sessionId, filter?)`: 현재 턴, 세력, 도시, 장수, 전투 상태 요약 반환.
+### 5.1 MCP 도구 인터페이스
+`packages/mcp`는 공식 [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)의 Node.js stdio 서버를 사용한다. MCP 호스트가 `npm run mcp`를 실행하고, JSON-RPC 요청은 stdout/stdin으로 주고받는다. 로깅은 stderr로만 보낸다.
+
+- `list_scenarios()`: 스키마 검증을 통과한 시나리오 ID와 규모 반환.
+- `create_session(scenarioId, seed, activeFactionId?)`: 새 게임 세션 및 시드 RNG 초기화. 세션 ID, 초기 상태, 원본 시나리오의 SHA-256 다이제스트를 반환한다.
+- `get_game_state(sessionId)`: 현재 전략 단계, 턴, 세력, 도시와 장수 상태 반환.
 - `list_legal_commands(sessionId, factionId)`: 현재 상태에서 실행 가능한 합법 커맨드 목록 반환.
-- `apply_command(sessionId, command)`: 커맨드 1개 적용 후 변경 요약 및 도메인 이벤트 반환.
-- `advance_turns(sessionId, turns, aiPolicy?)`: 지정된 턴 수만큼 자동 시뮬레이션 실행 후 리플레이/이상 징후 리포트 반환.
+- `apply_command(sessionId, command)`: 커맨드 1개를 `stepGame`에 전달하고 결과·상태·도메인 이벤트를 반환한다. 도메인 거절도 리플레이에 기록한다.
+- `advance_turns(sessionId, turns, aiPolicy?)`: 최대 100개월까지 턴 종료 명령을 재생한다. M2는 `passive` 정책을 제공하고, 세력 AI는 M3에서 추가한다.
+- `export_replay(sessionId)`: 시나리오 ID·다이제스트·시드·플레이 세력·명령과 결과·도메인 이벤트·상태 및 RNG 스냅샷이 포함된 JSON을 반환한다.
+- `audit_replay(replayJson)`: 시나리오 다이제스트를 확인한 뒤 코어 명령으로 재생하고 첫 불일치 명령 또는 스냅샷 위치를 반환한다.
+
+리플레이는 시작 스냅샷(`afterCommandCount: 0`)과 각 명령 후 스냅샷을 저장한다. 거절된 명령도 결과와 변경 없는 스냅샷을 남겨 실패 위치를 재현할 수 있다. 시나리오 파일의 바이트 다이제스트가 현재 데이터와 다르면 재생을 거부하고 데이터 버전 불일치를 보고한다.
 
 ### 5.2 시각 및 정적 정합성 검증
 - **정적 분석:** TypeScript 엄격 타입 검사, 린트, JSON 스키마 무결성 검사, `data-testid` 누락 여부 검사.

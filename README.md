@@ -25,7 +25,7 @@ sanguo-lite/
 ├── packages/
 │   ├── core/       # 순수 TypeScript 도메인 모델, 상태 전이, 시드 RNG, 데이터 검증
 │   ├── data/       # 시나리오·장수·도시·특기·이벤트 JSON
-│   ├── mcp/        # M2에서 추가할 시뮬레이션·리플레이 하네스
+│   ├── mcp/        # MCP stdio 시뮬레이션·리플레이·감사 하네스
 │   └── web/        # M4에서 추가할 브라우저 UI
 └── docs/           # 프로젝트 프로포절 및 시스템/시각 명세서
 ```
@@ -33,7 +33,7 @@ sanguo-lite/
 * **Language:** TypeScript (`strict: true`)
 * **Core Engine:** Pure Functional State Machine + Seeded Deterministic RNG
 * **Frontend:** M4 planned — lightweight reactive UI + vector SVG maps
-* **Testing & Audit:** Domain contract tests and JSON checks are available; MCP replay and visual verification are planned
+* **Testing & Audit:** Domain contract tests, MCP replay audit, and JSON checks are available; visual verification is planned
 
 ---
 
@@ -53,7 +53,12 @@ npm ci
 npm run typecheck
 npm test
 npm run validate:data
+
+# MCP 시뮬레이션 서버 실행 (클라이언트가 stdio로 연결)
+npm run mcp
 ```
+
+MCP 호스트에는 명령 `npm`, 인자 `run mcp`, 작업 디렉터리 저장소 루트를 지정합니다. 프로토콜 응답은 stdout을 사용하므로 서버 로그는 stderr에 기록됩니다.
 
 ---
 

@@ -23,7 +23,7 @@
 
 ## M2. MCP 테스트 하네스와 리플레이
 
-- 진행 중: stdio MCP 서버에서 세션·턴 진행과 replay/snapshot 감사를 제공합니다.
+- 진행 중인 구현과 검증: [Draft PR #4](https://github.com/SaehwanPark/sanguo-lite/pull/4)
 
 - [ ] MCP에서 세션 생성, 상태 및 합법 명령 조회, 명령 적용, 여러 턴 진행을 수행할 수 있다.
 - [ ] 시나리오·시드, 명령 열, 도메인 이벤트와 상태 스냅샷을 기록하고 다시 불러올 수 있다.

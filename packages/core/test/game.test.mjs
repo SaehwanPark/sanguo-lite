@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createRng } from "../../../dist/packages/core/src/rng.js";
-import { stepGame } from "../../../dist/packages/core/src/game.js";
+import { listLegalCommands, stepGame } from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
 
@@ -83,6 +83,24 @@ test("a city at maximum development is rejected", () => {
   const result = stepGame(state, { type: "developCity", cityId: "city_xuchang" }, createRng(7));
 
   assert.deepEqual(result.error, { code: "development-at-maximum", cityId: "city_xuchang" });
+});
+
+test("legal command previews match active ownership, action state, and available gold", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const commands = listLegalCommands(initial, "fac_cao");
+
+  assert.ok(commands.some((command) => command.type === "developCity" && command.cityId === "city_xuchang"));
+  assert.ok(!commands.some((command) => command.type === "developCity" && command.cityId === "city_ye"));
+  assert.ok(commands.some((command) => command.type === "endTurn"));
+
+  const unavailable = {
+    ...initial,
+    factions: { ...initial.factions, fac_cao: { ...initial.factions.fac_cao, gold: 99 } },
+  };
+  const poorCommands = listLegalCommands(unavailable, "fac_cao");
+  assert.ok(!poorCommands.some((command) => command.type === "developCity"));
+  assert.ok(poorCommands.some((command) => command.type === "endTurn"));
+  assert.deepEqual(listLegalCommands(initial, "fac_yuan"), []);
 });
 
 test("ending a strategy turn advances the month and resets action flags", () => {

@@ -6,10 +6,17 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test packages/core/test/*.test.mjs packages/data/test/*.test.mjs",
-    "validate:data": "npm run build && node scripts/validate-data.mjs"
+    "test": "npm run build && node --test packages/core/test/*.test.mjs packages/data/test/*.test.mjs packages/mcp/test/*.test.mjs",
+    "validate:data": "npm run build && node scripts/validate-data.mjs",
+    "mcp": "npm run build && node dist/packages/mcp/src/server.js"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@types/node": "^22.20.7",
     "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "zod": "^4.6.7"
   }
 }

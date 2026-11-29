@@ -1,8 +1,30 @@
-import type { CityId, DomainError, GameCommand, GameState, RngState, StepGameResult } from "./model.js";
+import type { CityId, DomainError, FactionId, GameCommand, GameState, RngState, StepGameResult } from "./model.js";
 
 const DEVELOPMENT_COST = 100;
 const DEVELOPMENT_GAIN = 5;
 const MAX_DEVELOPMENT = 100;
+
+export function listLegalCommands(state: GameState, factionId: FactionId): readonly GameCommand[] {
+  if (state.phase !== "strategy" || state.activeFactionId !== factionId) {
+    return [];
+  }
+
+  const faction = state.factions[factionId];
+  if (faction === undefined) {
+    return [];
+  }
+
+  const commands: GameCommand[] = [];
+  if (faction.gold >= DEVELOPMENT_COST) {
+    for (const city of Object.values(state.cities).sort((left, right) => left.id.localeCompare(right.id))) {
+      if (city.factionId === faction.id && !city.actedThisTurn && city.development < MAX_DEVELOPMENT) {
+        commands.push({ type: "developCity", cityId: city.id });
+      }
+    }
+  }
+  commands.push({ type: "endTurn" });
+  return commands;
+}
 
 export function stepGame(state: GameState, command: GameCommand, rng: RngState): StepGameResult {
   switch (command.type) {
