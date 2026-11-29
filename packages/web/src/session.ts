@@ -2,7 +2,7 @@ import {
   planAutomaticActions,
   planAutomaticBattleTurn,
 } from "../../core/src/automation.js";
-import { stepGame } from "../../core/src/game.js";
+import { listLegalCommands, stepGame } from "../../core/src/game.js";
 import { createRng } from "../../core/src/rng.js";
 import { createInitialState } from "../../core/src/state.js";
 import type {
@@ -166,7 +166,40 @@ export function applyBrowserCommand(session: BrowserGameSession, command: GameCo
     };
   }
 
-  if (command.type === "endBattleTurn") {
+  const isPlayerBattleAction = command.type === "moveBattleUnit"
+    || command.type === "waitBattleUnit"
+    || command.type === "attackBattleUnit"
+    || command.type === "useBattleTactic";
+  let shouldRunOpponentTurn = command.type === "endBattleTurn";
+  if (recorded.outcome.ok && isPlayerBattleAction
+    && session.state.phase === "battle"
+    && session.state.battle?.activeFactionId === session.state.playerFactionId
+    && current.state.phase === "battle"
+    && current.state.battle?.activeFactionId === current.state.playerFactionId) {
+    const remainingActions = listLegalCommands(current.state, current.state.playerFactionId).some((candidate) =>
+      candidate.type === "moveBattleUnit"
+      || candidate.type === "waitBattleUnit"
+      || candidate.type === "attackBattleUnit"
+      || candidate.type === "useBattleTactic");
+    if (!remainingActions) {
+      const automaticEndTurn = appendCommand(current, { type: "endBattleTurn" });
+      current = automaticEndTurn.session;
+      automaticCommands.push({ type: "endBattleTurn" });
+      events = [...events, ...automaticEndTurn.events];
+      if (!automaticEndTurn.outcome.ok) {
+        return {
+          ok: false,
+          session: current,
+          error: `자동 전술 명령 'endBattleTurn'이 거절되었습니다: ${automaticEndTurn.outcome.error.code}`,
+          events,
+          automaticCommands,
+        };
+      }
+      shouldRunOpponentTurn = true;
+    }
+  }
+
+  if (shouldRunOpponentTurn) {
     for (let turn = 0; turn < 2; turn += 1) {
       if (current.state.phase !== "battle" || current.state.battle?.activeFactionId === current.state.playerFactionId) {
         break;

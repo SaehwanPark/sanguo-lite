@@ -415,6 +415,24 @@ test("march starts an adjacent hex battle and retreat returns survivors to the s
   assert.deepEqual(retreated.events.map((event) => event.type), ["battleRetreated", "battleResolved"]);
 });
 
+test("a battle unit can wait once and the command is recorded without changing the random stream", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const started = stepGame(initial, {
+    type: "march", sourceCityId: "city_luoyang", targetCityId: "city_ye", generalId: "gen_xuhuang", troops: 5_000,
+  }, createRng(42));
+  assert.equal(started.ok, true);
+
+  const wait = { type: "waitBattleUnit", generalId: "gen_xuhuang" };
+  assert.ok(listLegalCommands(started.nextState, "fac_cao").some((command) => JSON.stringify(command) === JSON.stringify(wait)));
+  const waited = stepGame(started.nextState, wait, started.nextRng);
+
+  assert.equal(waited.ok, true);
+  assert.equal(waited.nextState.battle.units.gen_xuhuang.actedThisRound, true);
+  assert.equal(waited.nextRng, started.nextRng);
+  assert.deepEqual(waited.events, [{ type: "battleUnitWaited", battleId: started.nextState.battle.id, generalId: "gen_xuhuang" }]);
+  assert.deepEqual(stepGame(waited.nextState, wait, waited.nextRng).error, { code: "battle-unit-already-acted", generalId: "gen_xuhuang" });
+});
+
 test("automatic battle skips acted and confused units using only legal commands", () => {
   const initial = createInitialState(scenario, "fac_cao");
   const started = stepGame(initial, {

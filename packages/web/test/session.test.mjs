@@ -298,12 +298,12 @@ test("browser battle turns apply automatic defense and record projected fire dam
     .filter((command) => command.type === "moveBattleUnit" && command.generalId === attacker.generalId)
     .sort((left, right) => distance(left.destination) - distance(right.destination))[0];
   assert.ok(move?.type === "moveBattleUnit");
-  session = apply(session, move).session;
-
-  const response = apply(session, { type: "endBattleTurn" });
+  const response = apply(session, move);
+  assert.ok(response.automaticCommands.some((command) => command.type === "endBattleTurn"));
   assert.ok(response.automaticCommands.length > 0);
   assert.ok(response.events.some((event) => event.type === "battleAttackResolved" || event.type === "battleTacticResolved"));
   session = response.session;
+  assert.equal(session.state.battle?.activeFactionId, session.state.playerFactionId);
 
   const fire = { type: "useBattleTactic", generalId: "gen_xuhuang", tactic: "fire", targetGeneralId: battle.defenderGeneralId };
   const preFire = session.state;
@@ -325,4 +325,23 @@ test("browser battle turns apply automatic defense and record projected fire dam
   }
 
   await auditBrowserReplay(session.replay);
+});
+
+test("waiting after the final friendly action automatically plays the opponent and returns the initiative", async () => {
+  let session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  const march = listLegalCommands(session.state, session.state.playerFactionId).find((command) =>
+    command.type === "march" && command.sourceCityId === "city_luoyang" && command.targetCityId === "city_ye"
+      && command.generalId === "gen_xuhuang" && command.troops === 5_000);
+  assert.ok(march);
+  session = apply(session, march).session;
+
+  const waited = apply(session, { type: "waitBattleUnit", generalId: "gen_xuhuang" });
+
+  assert.ok(waited.events.some((event) => event.type === "battleUnitWaited"));
+  assert.ok(waited.automaticCommands.some((command) => command.type === "endBattleTurn"));
+  assert.ok(waited.automaticCommands.some((command) => command.type === "moveBattleUnit" || command.type === "attackBattleUnit" || command.type === "useBattleTactic"));
+  assert.equal(waited.session.state.phase, "battle");
+  assert.equal(waited.session.state.battle?.activeFactionId, waited.session.state.playerFactionId);
+  assert.equal(waited.session.state.battle?.round, 2);
+  await auditBrowserReplay(waited.session.replay);
 });
