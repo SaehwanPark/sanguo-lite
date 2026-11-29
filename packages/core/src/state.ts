@@ -15,6 +15,8 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     activeFactionId,
     playerFactionId: activeFactionId,
     phase: "strategy",
+    campaignRules: { ...scenario.campaignRules },
+    campaignOutcome: null,
     battle: null,
     factions: Object.fromEntries(
       scenario.factions.map((faction) => [faction.id, { ...faction, delegatedCityIds: [], diplomacyUsedThisTurn: false }]),

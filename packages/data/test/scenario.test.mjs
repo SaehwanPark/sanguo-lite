@@ -13,6 +13,17 @@ test("Guandu 200 data passes structural and cross-reference validation", () => {
   assert.equal(result.value.cities.length, 8);
   assert.equal(result.value.generals.length, 25);
   assert.equal(result.value.events.length, 1);
+  assert.deepEqual(result.value.campaignRules, { victoryCondition: "controlAllCities", defeatCondition: "noOwnedCities" });
+});
+
+test("campaign conditions are required scenario rules", () => {
+  const invalid = structuredClone(raw);
+  invalid.campaignRules.victoryCondition = "defeatAllGenerals";
+
+  const result = parseScenario(invalid);
+
+  assert.equal(result.ok, false);
+  assert.ok(result.issues.some((issue) => issue.path === "$.campaignRules.victoryCondition"));
 });
 
 test("invalid external references report the path that needs correction", () => {

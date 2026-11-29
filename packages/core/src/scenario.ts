@@ -1,5 +1,6 @@
 import type {
   Brand,
+  CampaignRules,
   CityDefinition,
   DiplomacyRelation,
   EventChoice,
@@ -31,6 +32,7 @@ export function parseScenario(input: unknown): ValidationResult<ScenarioData> {
     title: stringAt(root.title, "$.title", issues),
     startYear: integerAt(root.startYear, "$.startYear", issues, 1, 9999),
     startMonth: integerAt(root.startMonth, "$.startMonth", issues, 1, 12),
+    campaignRules: parseCampaignRules(root.campaignRules, "$.campaignRules", issues),
     factions: arrayAt(root.factions, "$.factions", issues, parseFaction),
     cities: arrayAt(root.cities, "$.cities", issues, parseCity),
     generals: arrayAt(root.generals, "$.generals", issues, parseGeneral),
@@ -54,6 +56,14 @@ export function parseScenario(input: unknown): ValidationResult<ScenarioData> {
   validateReferences(scenario, issues);
 
   return issues.length === 0 ? { ok: true, value: scenario } : { ok: false, issues };
+}
+
+function parseCampaignRules(input: unknown, path: string, issues: SchemaIssue[]): CampaignRules {
+  const value = recordAt(input, path, issues);
+  return {
+    victoryCondition: enumAt(value.victoryCondition, `${path}.victoryCondition`, issues, ["controlAllCities"]),
+    defeatCondition: enumAt(value.defeatCondition, `${path}.defeatCondition`, issues, ["noOwnedCities"]),
+  };
 }
 
 function parseFaction(input: unknown, path: string, issues: SchemaIssue[]): FactionDefinition {

@@ -35,6 +35,9 @@ const MAX_MARCH_TROOPS = 20_000;
 const BATTLE_MAP_SIZE = 5;
 
 export function listLegalCommands(state: GameState, factionId: FactionId): readonly GameCommand[] {
+  if (state.phase === "ended") {
+    return [];
+  }
   if (state.phase === "event") {
     return listEventCommands(state, factionId);
   }
@@ -355,6 +358,9 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
 }
 
 export function stepGame(state: GameState, command: GameCommand, rng: RngState): StepGameResult {
+  if (state.phase === "ended") {
+    return reject({ code: "game-ended" });
+  }
   switch (command.type) {
     case "developCity":
       return developCity(state, command.cityId, rng);
@@ -1688,19 +1694,45 @@ function finishRoutedBattle(
     type: "battleResolved", battleId: battle.id, winnerFactionId, loserFactionId,
     targetCityId: battle.targetCityId, cause: "routed",
   });
+  const campaignState: GameState = {
+    ...state,
+    phase: "strategy",
+    battle: null,
+    activeFactionId: state.playerFactionId,
+    cities,
+    generals,
+    factions,
+  };
+  const campaignEnd = resolveCampaignEnd(campaignState, targetCity.id);
+  if (campaignEnd !== null) {
+    events.push(campaignEnd.event);
+  }
   return {
     ok: true,
-    nextState: {
-      ...state,
-      phase: "strategy",
-      battle: null,
-      activeFactionId: state.playerFactionId,
-      cities,
-      generals,
-      factions,
-    },
+    nextState: campaignEnd?.state ?? campaignState,
     nextRng: rng,
     events,
+  };
+}
+
+function resolveCampaignEnd(state: GameState, cityId: CityId): { readonly state: GameState; readonly event: DomainEvent } | null {
+  const cities = Object.values(state.cities);
+  const playerCityCount = cities.filter((city) => city.factionId === state.playerFactionId).length;
+  const result = state.campaignRules.victoryCondition === "controlAllCities" && cities.length > 0 && playerCityCount === cities.length
+    ? "victory"
+    : state.campaignRules.defeatCondition === "noOwnedCities" && playerCityCount === 0
+      ? "defeat"
+      : null;
+  if (result === null) return null;
+
+  const outcome = { result, cityId, year: state.year, month: state.month } as const;
+  return {
+    state: { ...state, phase: "ended", campaignOutcome: outcome },
+    event: {
+      type: "campaignEnded",
+      ...outcome,
+      playerFactionId: state.playerFactionId,
+    },
   };
 }
 

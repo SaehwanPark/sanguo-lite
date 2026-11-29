@@ -39,12 +39,45 @@ function findSeedForBattleRoll(maxRoll) {
   throw new Error("No seed found for requested battle roll.");
 }
 
+function captureLastCity(playerFactionId, seed) {
+  const initial = createInitialState(scenario, playerFactionId);
+  const cities = Object.fromEntries(Object.values(initial.cities).map((city) => [city.id, {
+    ...city,
+    factionId: city.id === "city_ye" ? "fac_yuan" : "fac_cao",
+    troops: city.id === "city_ye" ? 100 : city.troops,
+    morale: city.id === "city_ye" ? 1 : city.morale,
+  }]));
+  const attackerState = { ...initial, activeFactionId: "fac_cao", cities };
+  const started = stepGame(attackerState, {
+    type: "march", sourceCityId: "city_luoyang", targetCityId: "city_ye", generalId: "gen_xuhuang", troops: 5_000,
+  }, createRng(seed));
+  assert.equal(started.ok, true, JSON.stringify(started.error));
+
+  const battle = started.nextState.battle;
+  const adjacentBattle = {
+    ...started.nextState,
+    battle: {
+      ...battle,
+      units: {
+        ...battle.units,
+        gen_xuhuang: { ...battle.units.gen_xuhuang, position: { q: 1, r: 2 }, actedThisRound: false },
+        gen_yuantan: { ...battle.units.gen_yuantan, position: { q: 2, r: 2 }, actedThisRound: false },
+      },
+    },
+  };
+  return stepGame(adjacentBattle, {
+    type: "attackBattleUnit", attackerGeneralId: "gen_xuhuang", targetGeneralId: "gen_yuantan",
+  }, started.nextRng);
+}
+
 test("the representative scenario creates a valid initial game state", () => {
   const state = createInitialState(scenario, "fac_cao");
 
   assert.equal(state.year, 200);
   assert.equal(state.month, 1);
   assert.equal(state.phase, "strategy");
+  assert.equal(state.campaignOutcome, null);
+  assert.deepEqual(state.campaignRules, { victoryCondition: "controlAllCities", defeatCondition: "noOwnedCities" });
   assert.equal(Object.keys(state.factions).length, 2);
   assert.equal(Object.keys(state.cities).length, 8);
   assert.equal(Object.keys(state.generals).length, 25);
@@ -520,6 +553,37 @@ test("confuse delays a defender and a routed garrison transfers the city", () =>
   assert.equal(captured.nextState.generals.gen_yuantan.factionId, null);
   assert.ok(captured.events.some((event) => event.type === "cityCaptured"));
   assert.ok(captured.events.some((event) => event.type === "battleResolved"));
+});
+
+test("capturing the final city ends the campaign with a replayable victory", () => {
+  const result = captureLastCity("fac_cao", 71);
+  const repeated = captureLastCity("fac_cao", 71);
+
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  assert.equal(result.nextState.phase, "ended");
+  assert.deepEqual(result.nextState.campaignOutcome, { result: "victory", cityId: "city_ye", year: 200, month: 1 });
+  assert.equal(Object.values(result.nextState.cities).filter((city) => city.factionId === "fac_cao").length, 8);
+  assert.deepEqual(result.events.at(-1), {
+    type: "campaignEnded", result: "victory", cityId: "city_ye", year: 200, month: 1, playerFactionId: "fac_cao",
+  });
+  assert.deepEqual(result.nextState, repeated.nextState);
+  assert.deepEqual(result.events, repeated.events);
+  assert.deepEqual(result.nextRng, repeated.nextRng);
+  assert.deepEqual(listLegalCommands(result.nextState, "fac_cao"), []);
+  assert.deepEqual(stepGame(result.nextState, { type: "endTurn" }, result.nextRng), { ok: false, error: { code: "game-ended" } });
+});
+
+test("losing the final owned city ends the campaign with a replayable defeat", () => {
+  const result = captureLastCity("fac_yuan", 71);
+
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  assert.equal(result.nextState.phase, "ended");
+  assert.deepEqual(result.nextState.campaignOutcome, { result: "defeat", cityId: "city_ye", year: 200, month: 1 });
+  assert.equal(Object.values(result.nextState.cities).filter((city) => city.factionId === "fac_yuan").length, 0);
+  assert.deepEqual(result.events.at(-1), {
+    type: "campaignEnded", result: "defeat", cityId: "city_ye", year: 200, month: 1, playerFactionId: "fac_yuan",
+  });
+  assert.deepEqual(listLegalCommands(result.nextState, "fac_yuan"), []);
 });
 
 test("fire tactics use seeded rolls and terrain damage while retaining replay determinism", () => {

@@ -3,6 +3,7 @@
   "title": "관도대전 (200년)",
   "startYear": 200,
   "startMonth": 1,
+  "campaignRules": { "victoryCondition": "controlAllCities", "defeatCondition": "noOwnedCities" },
   "factions": [
     { "id": "fac_cao", "name": "조조군", "rulerGeneralId": "gen_caocao", "color": "#315C8C", "gold": 2400, "food": 8200 },
     { "id": "fac_yuan", "name": "원소군", "rulerGeneralId": "gen_yuanshao", "color": "#8A3E48", "gold": 2250, "food": 7800 }

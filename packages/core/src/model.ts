@@ -13,6 +13,19 @@ export type BattleId = Brand<string, "BattleId">;
 export type RelationStatus = "allied" | "hostile" | "neutral";
 export type GamePhase = "strategy" | "battle" | "event" | "ended";
 export type DelegationPolicy = "economy" | "military" | "balanced";
+export type CampaignResult = "victory" | "defeat";
+
+export interface CampaignRules {
+  readonly victoryCondition: "controlAllCities";
+  readonly defeatCondition: "noOwnedCities";
+}
+
+export interface CampaignOutcome {
+  readonly result: CampaignResult;
+  readonly cityId: CityId;
+  readonly year: number;
+  readonly month: number;
+}
 
 export interface GeneralStats {
   readonly might: number;
@@ -149,6 +162,7 @@ export interface ScenarioData {
   readonly title: string;
   readonly startYear: number;
   readonly startMonth: number;
+  readonly campaignRules: CampaignRules;
   readonly factions: readonly FactionDefinition[];
   readonly cities: readonly CityDefinition[];
   readonly generals: readonly GeneralDefinition[];
@@ -164,6 +178,8 @@ export interface GameState {
   readonly activeFactionId: FactionId;
   readonly playerFactionId: FactionId;
   readonly phase: GamePhase;
+  readonly campaignRules: CampaignRules;
+  readonly campaignOutcome: CampaignOutcome | null;
   readonly battle: BattleState | null;
   readonly factions: Readonly<Record<string, Faction>>;
   readonly cities: Readonly<Record<string, City>>;
@@ -217,6 +233,7 @@ export type FactionActionCommand =
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number };
 
 export type DomainError =
+  | { readonly code: "game-ended" }
   | { readonly code: "city-not-found"; readonly cityId: CityId }
   | { readonly code: "faction-not-found"; readonly factionId: FactionId }
   | { readonly code: "invalid-phase"; readonly phase: GamePhase }
@@ -257,6 +274,14 @@ export type DomainError =
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
 export type DomainEvent =
+  | {
+      readonly type: "campaignEnded";
+      readonly result: CampaignResult;
+      readonly playerFactionId: FactionId;
+      readonly cityId: CityId;
+      readonly year: number;
+      readonly month: number;
+    }
   | {
       readonly type: "cityDevelopmentImproved";
       readonly cityId: CityId;
