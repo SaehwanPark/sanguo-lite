@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { applyBrowserCommand, createBrowserSession } from "../../../dist/packages/web/src/session.js";
-import { latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeResolvedBattle } from "../../../dist/packages/web/src/history.js";
+import { latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "../../../dist/packages/web/src/history.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 
 const scenarioSource = readFileSync(new URL("../../data/scenarios/guandu-200.json", import.meta.url), "utf8");
@@ -57,4 +57,21 @@ test("retreat history names the defending city, return city, and exact retreat l
   assert.ok(retreated);
   assert.match(summarizeDomainEvent(retreated, after, before), /복양 퇴각 · 진류 귀환 · 900명 생존 · 100명 손실/);
   assert.match(summarizeResolvedBattle(result.session.replay, retreated.battleId, "fac_cao"), /복양에서 퇴각 · 900명 귀환 · 100명 손실/);
+});
+
+test("event previews and history show the same clamped player effect", async () => {
+  let session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  session = apply(session, { type: "developCity", cityId: "city_xuchang" }).session;
+  session = apply(session, { type: "endTurn" }).session;
+  const event = session.state.events.find((candidate) => candidate.id === session.state.pendingEventId);
+
+  assert.ok(event);
+  assert.equal(summarizeEventChoice(session.state, event.choices[0]), "조조군 · 金 −200 (5,090 → 4,890)");
+  assert.equal(summarizeEventChoice(session.state, event.choices[1]), "장료 · 충성 +4 (96 → 100 · 상한)");
+
+  const before = session.state;
+  const result = apply(session, { type: "chooseEvent", choiceId: event.choices[1].id });
+  const resolved = result.events.find((entry) => entry.type === "eventChoiceResolved");
+  assert.ok(resolved);
+  assert.equal(summarizeDomainEvent(resolved, result.session.state, before), "선택 장료를 치하한다 · 장료 · 충성 +4 (96 → 100 · 상한)");
 });

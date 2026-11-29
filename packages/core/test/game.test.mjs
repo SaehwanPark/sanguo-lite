@@ -330,6 +330,17 @@ test("monthly settlement updates resources and supply before triggering a one-ti
   assert.equal(march.events.some((event) => event.type === "eventTriggered"), false);
 });
 
+test("a faction-specific event does not ask another player faction to decide", () => {
+  const initial = createInitialState(scenario, "fac_yuan");
+  const settled = stepGame(initial, { type: "endTurn" }, createRng(81));
+
+  assert.equal(settled.ok, true);
+  assert.equal(settled.nextState.month, 2);
+  assert.equal(settled.nextState.phase, "strategy");
+  assert.equal(settled.nextState.pendingEventId, null);
+  assert.equal(settled.events.some((event) => event.type === "eventTriggered"), false);
+});
+
 test("AI strategy commands are recorded as selected actions and preserve player control", () => {
   const initial = createInitialState(scenario, "fac_cao");
   const aiAction = { type: "aiAction", factionId: "fac_yuan", command: { type: "developCity", cityId: "city_ye" } };

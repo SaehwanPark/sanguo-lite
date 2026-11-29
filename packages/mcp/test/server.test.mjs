@@ -282,17 +282,14 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       sessionId: integrated.value.sessionId,
       command: { type: "endTurn" },
     });
-    assert.equal(monthEnd.value.state.phase, "event");
-    await callTool(client, "apply_command", {
-      sessionId: integrated.value.sessionId,
-      command: { type: "chooseEvent", choiceId: "choice_reward_general" },
-    });
+    assert.equal(monthEnd.value.state.phase, "strategy");
+    assert.equal(monthEnd.value.events.some((event) => event.type === "eventTriggered"), false);
     const integratedReplay = await callTool(client, "export_replay", { sessionId: integrated.value.sessionId, compression: "gzip-base64" });
     const integratedReplayDocument = JSON.parse(gunzipSync(Buffer.from(integratedReplay.value.gzipBase64, "base64")).toString("utf8"));
     const integratedAudit = await callTool(client, "audit_replay", { replayGzipBase64: integratedReplay.value.gzipBase64 });
     assert.equal(integratedAudit.value.matches, true);
     assert.ok(integratedReplayDocument.domainEvents.some(({ event }) => event.type === "battleResolved"));
-    assert.ok(integratedReplayDocument.domainEvents.some(({ event }) => event.type === "eventTriggered"));
+    assert.equal(integratedReplayDocument.domainEvents.some(({ event }) => event.type === "eventTriggered"), false);
     assert.ok(integratedReplayDocument.commands.some(({ command }) => command.type === "delegatedAction"));
     assert.ok(integratedReplayDocument.commands.some(({ command }) => command.type === "aiAction"));
 

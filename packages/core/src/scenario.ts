@@ -153,6 +153,7 @@ function parseEvent(input: unknown, path: string, issues: SchemaIssue[]): GameEv
       minYear: nullableIntegerAt(trigger.minYear, `${path}.trigger.minYear`, issues, 1, 9999),
       maxYear: nullableIntegerAt(trigger.maxYear, `${path}.trigger.maxYear`, issues, 1, 9999),
       month: nullableIntegerAt(trigger.month, `${path}.trigger.month`, issues, 1, 12),
+      requiredPlayerFactionId: nullableIdAt<"FactionId">(trigger.requiredPlayerFactionId, `${path}.trigger.requiredPlayerFactionId`, issues),
       requiredCityOwner: requiredCityOwner === null ? null : {
         cityId: idAt<"CityId">(requiredCityOwner.cityId, `${path}.trigger.requiredCityOwner.cityId`, issues),
         factionId: idAt<"FactionId">(requiredCityOwner.factionId, `${path}.trigger.requiredCityOwner.factionId`, issues),
@@ -292,6 +293,9 @@ function validateReferences(scenario: ScenarioData, issues: SchemaIssue[]): void
     }
 
     const ownerRequirement = event.trigger.requiredCityOwner;
+    if (event.trigger.requiredPlayerFactionId !== null && !factions.has(event.trigger.requiredPlayerFactionId)) {
+      issues.push({ path: `$.events[${eventIndex}].trigger.requiredPlayerFactionId`, message: `Unknown faction '${event.trigger.requiredPlayerFactionId}'.` });
+    }
     if (ownerRequirement !== null) {
       if (!cities.has(ownerRequirement.cityId)) {
         issues.push({ path: `$.events[${eventIndex}].trigger.requiredCityOwner.cityId`, message: `Unknown city '${ownerRequirement.cityId}'.` });
