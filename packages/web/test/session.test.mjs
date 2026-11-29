@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
@@ -36,6 +37,18 @@ function apply(session, command) {
   const result = applyBrowserCommand(session, command);
   assert.equal(result.ok, true, result.error ?? "Browser command should be accepted.");
   return result;
+}
+
+function scenarioWithOnePlayerCity() {
+  return {
+    ...scenario,
+    cities: scenario.cities.map((city) => ({
+      ...city,
+      factionId: city.id === "city_ye" ? "fac_yuan" : "fac_cao",
+      troops: city.id === "city_ye" ? 100 : city.troops,
+      morale: city.id === "city_ye" ? 1 : city.morale,
+    })),
+  };
 }
 
 test("browser commands and player delegation produce an auditable replay", async () => {
@@ -78,6 +91,55 @@ test("transporting troops before month end completes the AI battle and keeps its
     session = apply(session, choice).session;
   }
   await auditBrowserReplay(session.replay);
+});
+
+test("browser month end stops on the AI capture that defeats the player and records an auditable ending", async () => {
+  const endingScenario = scenarioWithOnePlayerCity();
+  const endingScenarioSource = JSON.stringify(endingScenario);
+  const digest = createHash("sha256").update(endingScenarioSource).digest("hex");
+  const endingManager = new GameSessionManager(new Map([[endingScenario.id, { scenario: endingScenario, digest }]]));
+  const session = await createBrowserSession(endingScenario, endingScenarioSource, 71, "fac_yuan");
+
+  const result = applyBrowserCommand(session, { type: "endTurn" });
+
+  assert.equal(result.ok, true, result.error ?? "Ending during AI actions should complete the month close.");
+  assert.equal(result.session.state.phase, "ended");
+  assert.equal(result.session.state.campaignOutcome.result, "defeat");
+  assert.ok(result.events.some((event) => event.type === "campaignEnded"));
+  assert.ok(result.automaticCommands.length > 0);
+  assert.ok(!result.session.replay.commands.some((entry) => entry.command.type === "endTurn"));
+  const browserAudit = endingManager.auditReplay(JSON.stringify(result.session.replay));
+  assert.equal(browserAudit.ok, true);
+  assert.equal(browserAudit.value.matches, true);
+
+  const afterEnd = applyBrowserCommand(result.session, { type: "endTurn" });
+  assert.equal(afterEnd.ok, false);
+  assert.equal(afterEnd.session.replay.commands.length, result.session.replay.commands.length);
+});
+
+test("MCP turn automation returns the terminal state without another month command", () => {
+  const endingScenario = scenarioWithOnePlayerCity();
+  const digest = createHash("sha256").update(JSON.stringify(endingScenario)).digest("hex");
+  const endingManager = new GameSessionManager(new Map([[endingScenario.id, { scenario: endingScenario, digest }]]));
+  const created = endingManager.createSession(endingScenario.id, 71, "fac_yuan");
+  assert.equal(created.ok, true);
+
+  const advanced = endingManager.advanceTurns(created.value.sessionId, 1, "auto");
+
+  assert.equal(advanced.ok, true, advanced.error ?? "AI capture should complete the requested turn with a terminal result.");
+  assert.equal(advanced.value.turnsAdvanced, 0);
+  assert.equal(advanced.value.state.phase, "ended");
+  assert.equal(advanced.value.state.campaignOutcome.result, "defeat");
+  assert.ok(!advanced.value.replay.commands.some((entry) => entry.command.type === "endTurn"));
+  const audit = endingManager.auditReplay(JSON.stringify(advanced.value.replay));
+  assert.equal(audit.ok, true);
+  assert.equal(audit.value.matches, true);
+  assert.deepEqual(endingManager.listLegalCommands(created.value.sessionId, "fac_yuan").value, []);
+
+  const commandCount = advanced.value.replay.commands.length;
+  const rejected = endingManager.applyCommand(created.value.sessionId, { type: "endTurn" });
+  assert.equal(rejected.ok, false);
+  assert.equal(endingManager.exportReplay(created.value.sessionId).value.replay.commands.length, commandCount);
 });
 
 test("alliance can be cancelled from diplomacy and the replay restores hostile sorties", async () => {

@@ -91,6 +91,15 @@ export async function restoreBrowserSession(
 }
 
 export function applyBrowserCommand(session: BrowserGameSession, command: GameCommand): BrowserApplyResult {
+  if (session.state.phase === "ended") {
+    return {
+      ok: false,
+      session,
+      error: "캠페인이 종료되어 더 이상 명령을 실행할 수 없습니다.",
+      events: [],
+      automaticCommands: [],
+    };
+  }
   if (command.type === "aiAction" || command.type === "delegatedAction") {
     return {
       ok: false,
@@ -129,6 +138,17 @@ export function applyBrowserCommand(session: BrowserGameSession, command: GameCo
           automaticCommands,
         };
       }
+    }
+    if (current.state.phase === "ended") {
+      const lastCommandIndex = current.replay.commands.at(-1)?.index ?? current.replay.commands.length - 1;
+      return {
+        ok: true,
+        session: current,
+        commandIndex: lastCommandIndex,
+        outcome: { ok: true },
+        events,
+        automaticCommands,
+      };
     }
   }
 
