@@ -1000,6 +1000,17 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
                 <strong>출진</strong><small>{marchTarget === undefined ? "목표 없음" : `수비 ${formatNumber(marchTarget.troops)}명`}</small>
               </button>
             </div>
+            {city !== undefined && marchTarget !== undefined && marchCount > 0 && (
+              <div className="march-force-preview" data-testid="march-force-preview" aria-label="출진 병력 비교">
+                <div><small>출진</small><strong>{formatNumber(marchCount)}명</strong></div>
+                <span aria-hidden="true">vs</span>
+                <div><small>{marchTarget.name} 수비</small><strong>{formatNumber(marchTarget.troops)}명</strong></div>
+                <div className="march-force-reserve"><small>{city.name} 잔류</small><strong>{formatNumber(city.troops - marchCount)}명</strong></div>
+                <p>{marchTarget.troops > marchCount * 2
+                  ? `수비 병력이 출진 병력의 ${formatNumber(Math.ceil(marchTarget.troops / marchCount))}배입니다.`
+                  : "출진 후 출발 도시에 남는 병력과 함께 확인하세요."}</p>
+              </div>
+            )}
             {!marchLegal && <p className="muted-note command-reason" data-testid="march-unavailable-reason">{marchUnavailableReason}</p>}
           </div>
         )}
