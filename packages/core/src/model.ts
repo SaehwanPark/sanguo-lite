@@ -191,6 +191,7 @@ export type GameCommand =
   | { readonly type: "searchGeneral"; readonly cityId: CityId }
   | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
+  | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number }
   | { readonly type: "moveBattleUnit"; readonly generalId: GeneralId; readonly destination: HexCoordinate }
   | { readonly type: "attackBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
@@ -212,6 +213,7 @@ export type FactionActionCommand =
   | { readonly type: "searchGeneral"; readonly cityId: CityId }
   | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
+  | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number };
 
 export type DomainError =
@@ -353,6 +355,12 @@ export type DomainEvent =
       readonly expiresAtMonth: number | null;
       readonly roll: number;
       readonly successChance: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "allianceCancelled";
+      readonly factionId: FactionId;
+      readonly targetFactionId: FactionId;
       readonly goldSpent: number;
     }
   | {

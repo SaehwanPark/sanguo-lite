@@ -61,6 +61,7 @@ function labelForCommand(command: GameCommand): string {
     case "searchGeneral": return "장수 탐색";
     case "recruitGeneral": return "장수 등용";
     case "negotiate": return command.objective === "truce" ? "휴전 교섭" : "동맹 교섭";
+    case "breakAlliance": return "동맹 해제";
     case "march": return "출진";
     case "moveBattleUnit": return "부대 이동";
     case "attackBattleUnit": return "근접 공격";
@@ -86,6 +87,7 @@ function labelForEvent(type: string): string {
     generalRecruited: "장수 등용",
     diplomacySucceeded: "외교 성립",
     diplomacyFailed: "외교 결렬",
+    allianceCancelled: "동맹 해제",
     battleStarted: "전투 시작",
     battleUnitMoved: "부대 이동",
     battleAttackResolved: "공격 결과",
@@ -540,8 +542,10 @@ function CityInspector({ state, cityId, generalId, legal, recruitCount, onRecrui
   const diplomacyUsed = state.factions[state.playerFactionId]?.diplomacyUsedThisTurn ?? true;
   const truceCommand: GameCommand | null = target === undefined ? null : { type: "negotiate", targetFactionId: target.id, objective: "truce" };
   const allianceCommand: GameCommand | null = target === undefined ? null : { type: "negotiate", targetFactionId: target.id, objective: "alliance" };
+  const breakAllianceCommand: GameCommand | null = target === undefined ? null : { type: "breakAlliance", targetFactionId: target.id };
   const truceLegal = truceCommand !== null && commandIsAvailable(legal, truceCommand);
   const allianceLegal = allianceCommand !== null && commandIsAvailable(legal, allianceCommand);
+  const breakAllianceLegal = breakAllianceCommand !== null && commandIsAvailable(legal, breakAllianceCommand);
   const relationLabel = targetRelation === "hostile" ? "적대" : targetRelation === "allied" ? "동맹" : "중립";
   const successChance = (objective: "truce" | "alliance") => target === undefined
     ? 0
@@ -645,9 +649,18 @@ function CityInspector({ state, cityId, generalId, legal, recruitCount, onRecrui
           <span className={`state-pill ${targetRelation}`}>{relationLabel}</span>
         </div>
         <div className="envoy-brief"><span className="envoy-avatar">{envoy?.name.slice(0, 1) ?? "使"}</span><span><small>교섭 담당 · {envoy?.name ?? "없음"}</small><strong>매력 {envoy?.stats.charisma ?? "—"} <i>→</i> {targetRuler?.name ?? "상대 군주"} {targetRuler?.stats.charisma ?? "—"}</strong></span></div>
+        <p className="muted-note" data-testid="diplomacy-guidance">{targetRelation === "allied"
+          ? `동맹 중에는 출진할 수 없습니다. 금 200과 외교 행동 1회로 동맹을 해제하면 적대 관계로 돌아갑니다.${diplomacyUsed ? " 다음 달부터 해제할 수 있습니다." : ""}`
+          : targetRelation === "hostile"
+            ? "적대 관계입니다. 인접한 상대 도시로 출진할 수 있습니다."
+            : "중립 관계에는 출진할 수 없습니다. 동맹 중에도 출진할 수 없으며, 동맹 해제는 금 200과 외교 행동 1회가 필요합니다."}</p>
         <div className="diplomacy-actions">
-          <button className="secondary-button" type="button" disabled={!truceLegal || diplomacyUsed} onClick={() => truceCommand && apply(truceCommand)} data-testid="propose-truce" data-state={truceLegal && !diplomacyUsed ? "ready" : "disabled"}><strong>휴전 제안</strong><small>예상 {successChance("truce")}% · 6개월</small></button>
-          <button className="secondary-button" type="button" disabled={!allianceLegal || diplomacyUsed} onClick={() => allianceCommand && apply(allianceCommand)} data-testid="propose-alliance" data-state={allianceLegal && !diplomacyUsed ? "ready" : "disabled"}><strong>동맹 제안</strong><small>예상 {successChance("alliance")}%</small></button>
+          {targetRelation === "allied"
+            ? <button className="secondary-button" type="button" disabled={!breakAllianceLegal || diplomacyUsed} onClick={() => breakAllianceCommand && apply(breakAllianceCommand)} data-testid="break-alliance" data-state={breakAllianceLegal && !diplomacyUsed ? "ready" : "disabled"}><strong>동맹 해제</strong><small>적대 관계 복귀 · 金 200 · 외교 행동 1회</small></button>
+            : <>
+              <button className="secondary-button" type="button" disabled={!truceLegal || diplomacyUsed} onClick={() => truceCommand && apply(truceCommand)} data-testid="propose-truce" data-state={truceLegal && !diplomacyUsed ? "ready" : "disabled"}><strong>휴전 제안</strong><small>예상 {successChance("truce")}% · 6개월</small></button>
+              <button className="secondary-button" type="button" disabled={!allianceLegal || diplomacyUsed} onClick={() => allianceCommand && apply(allianceCommand)} data-testid="propose-alliance" data-state={allianceLegal && !diplomacyUsed ? "ready" : "disabled"}><strong>동맹 제안</strong><small>예상 {successChance("alliance")}%</small></button>
+            </>}
         </div>
         {diplomacyUsed && <p className="muted-note">이번 달 외교 행동을 사용했습니다.</p>}
       </div>
@@ -805,6 +818,11 @@ function eventSummary(event: { readonly type: string; readonly [key: string]: un
   const generalName = (generalId: unknown) => typeof generalId === "string"
     ? state?.generals[generalId]?.name ?? scenario.generals.find((general) => general.id === generalId)?.name ?? "장수"
     : "장수";
+  if (event.type === "allianceCancelled") {
+    const factionName = typeof event.factionId === "string" ? state?.factions[event.factionId]?.name ?? "우리 세력" : "우리 세력";
+    const targetFactionName = typeof event.targetFactionId === "string" ? state?.factions[event.targetFactionId]?.name ?? "상대 세력" : "상대 세력";
+    return `${factionName} · ${targetFactionName} 적대 관계로 복귀 · 金 ${formatNumber(Number(event.goldSpent ?? 0))}`;
+  }
   if (event.type === "turnAdvanced") return `${event.year}년 ${event.month}월로 진행`;
   if (event.type === "cityCaptured") return `${cityName ?? "도시"} 점령 · 병력 ${formatNumber(Number(event.survivingTroops ?? 0))}`;
   if (event.type === "generalDiscovered" || event.type === "generalRecruited") return state?.generals[String(event.generalId)]?.name ?? "장수 변화";

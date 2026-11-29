@@ -75,6 +75,28 @@ test("transporting troops before month end completes the AI battle and keeps its
   await auditBrowserReplay(session.replay);
 });
 
+test("alliance can be cancelled from diplomacy and the replay restores hostile sorties", async () => {
+  let session = await createBrowserSession(scenario, scenarioSource, 0, "fac_cao");
+  session = apply(session, { type: "negotiate", targetFactionId: "fac_yuan", objective: "alliance" }).session;
+  assert.equal(session.state.diplomacy[0].status, "allied");
+  assert.ok(!listLegalCommands(session.state, session.state.playerFactionId).some((command) => command.type === "breakAlliance"));
+  assert.ok(!listLegalCommands(session.state, session.state.playerFactionId).some((command) => command.type === "march"));
+
+  session = apply(session, { type: "endTurn" }).session;
+  if (session.state.phase === "event") {
+    const choice = listLegalCommands(session.state, session.state.playerFactionId)[0];
+    assert.ok(choice?.type === "chooseEvent");
+    session = apply(session, choice).session;
+  }
+  const breakCommand = listLegalCommands(session.state, session.state.playerFactionId).find((command) => command.type === "breakAlliance");
+  assert.ok(breakCommand);
+  session = apply(session, breakCommand).session;
+  assert.equal(session.state.diplomacy[0].status, "hostile");
+  assert.ok(listLegalCommands(session.state, session.state.playerFactionId).some((command) =>
+    command.type === "march" && command.sourceCityId === "city_chenliu" && command.targetCityId === "city_puyang"));
+  await auditBrowserReplay(session.replay);
+});
+
 test("browser replay storage round-trips a complete replay document", async () => {
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const values = new Map();
