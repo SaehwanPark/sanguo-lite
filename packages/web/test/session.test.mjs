@@ -210,7 +210,10 @@ test("active browser game restores exact strategy, battle, and event snapshots",
     battle = apply(battle, march).session;
     assert.equal(battle.state.phase, "battle");
 
-    let event = await createBrowserSession(scenario, scenarioSource, 0, "fac_cao");
+    const eventScenario = structuredClone(scenario);
+    eventScenario.events[0].choices = [{ id: "acknowledge", label: "보고 확인", hint: "계속", effects: [] }];
+    const eventScenarioSource = JSON.stringify(eventScenario);
+    let event = await createBrowserSession(eventScenario, eventScenarioSource, 0, "fac_cao");
     event = apply(event, { type: "endTurn" }).session;
     assert.equal(event.state.phase, "event");
 

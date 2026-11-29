@@ -270,9 +270,6 @@ function validateReferences(scenario: ScenarioData, issues: SchemaIssue[]): void
     if (event.trigger.minYear !== null && event.trigger.maxYear !== null && event.trigger.minYear > event.trigger.maxYear) {
       issues.push({ path: `$.events[${eventIndex}].trigger`, message: "minYear cannot be later than maxYear." });
     }
-    if (event.choices.length === 0) {
-      issues.push({ path: `$.events[${eventIndex}].choices`, message: "An event needs at least one choice." });
-    }
     const choiceIds = new Set<string>();
     for (const [choiceIndex, choice] of event.choices.entries()) {
       if (choice.id.length === 0) {

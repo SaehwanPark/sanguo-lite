@@ -17,6 +17,16 @@ export interface MonthOutcomeSummary {
   readonly outcome: string;
 }
 
+function absoluteMonthDate(absoluteMonth: number): ReplayEventDate {
+  const zeroBasedMonth = Math.max(0, absoluteMonth - 1);
+  return { year: Math.floor(zeroBasedMonth / 12), month: zeroBasedMonth % 12 + 1 };
+}
+
+export function formatAbsoluteMonth(absoluteMonth: number): string {
+  const { year, month } = absoluteMonthDate(absoluteMonth);
+  return `${year}년 ${month}월`;
+}
+
 interface EventChoiceChange {
   readonly key: string;
   readonly targetName: string;
@@ -92,6 +102,7 @@ export function summarizeEventChoice(state: GameState, choice: EventChoice, stat
 }
 
 export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent): ReplayEventDate | undefined {
+  if (entry.event.type === "truceExpired") return absoluteMonthDate(entry.event.month);
   if (entry.event.type === "turnAdvanced") {
     return { year: entry.event.year, month: entry.event.month };
   }
@@ -160,10 +171,32 @@ export function summarizeDomainEvent(
   if (event.type === "troopsTransported") {
     return `${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)} · ${formatNumber(event.count)}명`;
   }
+  if (event.type === "diplomacyFailed") {
+    const objective = event.objective === "truce" ? "휴전" : "동맹";
+    return `${factionName(event.factionId)} · ${factionName(event.targetFactionId)}의 ${objective} 제안 거절 · 金 ${signed(-event.goldSpent)}`;
+  }
+  if (event.type === "diplomacySucceeded") {
+    const targetName = factionName(event.targetFactionId);
+    const objective = event.objective === "truce" ? "휴전" : "동맹";
+    const effect = event.objective === "truce" && event.expiresAtMonth !== null
+      ? ` · ${formatAbsoluteMonth(event.expiresAtMonth)}부터 출진 가능`
+      : "";
+    return `${factionName(event.factionId)} · ${targetName}과 ${objective} 성립${effect} · 金 ${signed(-event.goldSpent)}`;
+  }
+  if (event.type === "allianceCancelled") {
+    return `${factionName(event.factionId)} · ${factionName(event.targetFactionId)}과 동맹 해제 · 적대 관계 복귀 · 金 ${signed(-event.goldSpent)}`;
+  }
+  if (event.type === "truceExpired") {
+    return `${factionName(event.factionA)} · ${factionName(event.factionB)} 휴전 만료 · 적대 관계 복귀`;
+  }
   if (event.type === "battleUnitMoved") return `${generalName(event.generalId)} · ${event.from.q},${event.from.r} → ${event.to.q},${event.to.r}`;
   if (event.type === "battleUnitWaited") return `${generalName(event.generalId)} · 이번 라운드 행동을 넘김`;
   if (event.type === "generalDiscovered" || event.type === "generalRecruited") return generalName(event.generalId);
-  if (event.type === "eventTriggered") return event.title;
+  if (event.type === "eventTriggered") {
+    const gameEvent = stateBefore?.events.find((candidate) => candidate.id === event.eventId)
+      ?? stateAfter?.events.find((candidate) => candidate.id === event.eventId);
+    return gameEvent === undefined ? event.title : `${event.title} · ${gameEvent.narrative}`;
+  }
   if (event.type === "eventChoiceResolved") {
     const eventBefore = stateBefore?.events.find((candidate) => candidate.id === event.eventId);
     const choice = eventBefore?.choices.find((candidate) => candidate.id === event.choiceId);

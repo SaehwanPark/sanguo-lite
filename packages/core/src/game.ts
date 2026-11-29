@@ -620,21 +620,32 @@ function chooseEvent(state: GameState, choiceId: string, rng: RngState): StepGam
 }
 
 function triggerNextEvent(state: GameState): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
-  const event = [...state.events]
-    .sort((left, right) => left.id.localeCompare(right.id))
-    .find((candidate) => matchesEvent(state, candidate));
-  if (event === undefined) {
-    return { state, events: [] };
+  let nextState = state;
+  const events: DomainEvent[] = [];
+  while (true) {
+    const event = [...nextState.events]
+      .sort((left, right) => left.id.localeCompare(right.id))
+      .find((candidate) => matchesEvent(nextState, candidate));
+    if (event === undefined) return { state: nextState, events };
+
+    events.push({ type: "eventTriggered", eventId: event.id, title: event.title });
+    const triggeredEventIds = [...nextState.triggeredEventIds, event.id];
+    if (event.choices.length > 0) {
+      return {
+        state: { ...nextState, phase: "event", pendingEventId: event.id, triggeredEventIds },
+        events,
+      };
+    }
+
+    nextState = {
+      ...nextState,
+      pendingEventId: null,
+      triggeredEventIds,
+      resolvedEventIds: event.trigger.onceOnly
+        ? [...nextState.resolvedEventIds, event.id]
+        : nextState.resolvedEventIds,
+    };
   }
-  return {
-    state: {
-      ...state,
-      phase: "event",
-      pendingEventId: event.id,
-      triggeredEventIds: [...state.triggeredEventIds, event.id],
-    },
-    events: [{ type: "eventTriggered", eventId: event.id, title: event.title }],
-  };
 }
 
 function matchesEvent(state: GameState, event: GameState["events"][number]): boolean {
