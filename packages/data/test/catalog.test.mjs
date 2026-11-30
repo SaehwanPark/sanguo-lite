@@ -19,7 +19,7 @@ test("the world map has 40 distinct playable positions and the same rules in the
   assert.equal(mcp.ok, true);
   assert.equal(mcp.value.scenarioDigest, browser.replay.scenarioDigest);
   assert.deepEqual(mcp.value.state, browser.state);
-  for (const command of [{ type: "developCity", cityId: "city_xuchang" }, { type: "endTurn" }]) {
+  for (const command of [{ type: "setCityDelegation", cityId: "city_xuchang", policy: null }, { type: "developCity", cityId: "city_xuchang" }, { type: "endTurn" }]) {
     const local = applyBrowserCommand(browser, command);
     const tool = manager.applyCommand(mcp.value.sessionId, command);
     assert.equal(local.ok, true, local.error);
@@ -74,6 +74,7 @@ test("realm factions can take two fronts in a month and complete a replayable el
 test("general moves use the departure action and group delegation rejects atomically", async () => {
   const { scenario, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
   let browser = await createBrowserSession(scenario, source, 71, "fac_cao");
+  browser = applyBrowserCommand(browser, { type: "setCitiesDelegation", cityIds: ["city_guandu", "city_xuchang"], policy: null }).session;
   const before = browser.state;
   const moved = applyBrowserCommand(browser, {
     type: "moveGeneral", sourceCityId: "city_xuchang", targetCityId: "city_guandu", generalId: "gen_guojia",
@@ -94,7 +95,7 @@ test("general moves use the departure action and group delegation rejects atomic
   });
   assert.equal(success.ok, true, success.error);
   assert.equal(success.events.length, 2);
-  assert.deepEqual(success.session.state.factions.fac_cao.delegatedCityIds, ["city_guandu", "city_xuchang"]);
+  assert.deepEqual(success.session.state.factions.fac_cao.delegatedCityIds, Object.values(before.cities).filter((city) => city.factionId === "fac_cao").map(({ id }) => id).sort());
 });
 
 test("a 20-city campaign mixes direct orders and delegated settlement", async () => {
@@ -123,12 +124,15 @@ test("a 20-city campaign mixes direct orders and delegated settlement", async ()
   const manager = new GameSessionManager(new Map([[scenario.id, { scenario, digest: createHash("sha256").update(JSON.stringify(scenario)).digest("hex") }]]));
   const { sessionId } = manager.createSession(scenario.id, 90, "fac_cao").value;
   const delegated = [...playerCities].slice(1, 9);
+  const manual = [...playerCities].filter((cityId) => !delegated.includes(cityId));
+  assert.equal(manager.applyCommand(sessionId, { type: "setCitiesDelegation", cityIds: manual, policy: null }).value.outcome.ok, true);
   const batch = manager.applyCommand(sessionId, { type: "setCitiesDelegation", cityIds: delegated, policy: "economy" });
   assert.equal(batch.value.events.length, 8);
   const direct = manager.applyCommand(sessionId, { type: "developCity", cityId: "city_xuchang" });
   assert.equal(direct.value.outcome.ok, true);
   const closed = manager.advanceTurns(sessionId, 1, "passive");
-  assert.equal(closed.value.replay.commands.filter(({ command }) => command.type === "delegatedAction").length, 8);
+  const approval = closed.value.replay.domainEvents.find(({ event }) => event.type === "strategyPolicyApproved").event;
+  assert.equal(approval.actionCount, 8);
   assert.equal(Object.values(closed.value.state.cities).filter((city) => city.factionId === "fac_cao").length, 20);
   assert.ok(manager.auditReplay(manager.exportReplay(sessionId).value.json).value.matches);
 });

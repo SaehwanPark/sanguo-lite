@@ -8,6 +8,7 @@ import {
   estimateDiplomacySuccessChance,
   listLegalCommands,
   listRecruitableTroopCounts,
+  planStrategyPolicy,
   previewNegotiation,
   stepGame,
 } from "../../../dist/packages/core/src/game.js";
@@ -827,4 +828,25 @@ test("truce previews use the same availability, cost and duration as the command
     assert.equal(outcome.error.code, code);
     assert.deepEqual(previewNegotiation(condition, target, "truce"), { available: false, error: outcome.error });
   }
+});
+
+test("a strategy directive projects exact legal city effects against a shared budget", () => {
+  const state = createInitialState({ ...scenario, campaignRules: { ...scenario.campaignRules, strategyBriefing: "directives" } }, "fac_cao");
+  const owned = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId);
+  assert.ok(owned.every((city) => city.delegationPolicy === "balanced"));
+  const rng = createRng(123);
+  const manual = stepGame(state, { type: "setCityDelegation", cityId: owned[0].id, policy: null }, rng).nextState;
+  const factionId = state.playerFactionId;
+  const limited = { ...manual, factions: { ...manual.factions, [factionId]: { ...manual.factions[factionId], gold: 200 } } };
+  const plan = planStrategyPolicy(limited, factionId, "stabilize");
+  assert.equal(plan.commands.length, 2);
+  assert.ok(plan.commands.every(({ cityId }) => cityId !== owned[0].id));
+  const command = { type: "approveStrategyPolicy", policy: "stabilize" };
+  const executed = stepGame(limited, command, rng);
+  assert.equal(executed.ok, true);
+  assert.equal(executed.nextState.factions[factionId].gold, 0);
+  assert.deepEqual(executed.nextRng, rng);
+  assert.deepEqual(executed.nextState.cities, plan.nextState.cities);
+  assert.deepEqual(executed.events.slice(1), plan.events);
+  assert.deepEqual(stepGame(executed.nextState, command, rng), { ok: false, error: { code: "strategy-policy-unavailable" } });
 });

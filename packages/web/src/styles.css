@@ -634,3 +634,11 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .direct-actions-count { text-align: right; }
 
 .hex-tile.battle-stronghold:not(.target-available) polygon { stroke: #f0bc81; stroke-width: 3; }
+
+.strategy-briefing { display: grid; gap: 7px; margin: 13px 13px 5px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; font-size: var(--text-small); }
+.strategy-briefing p { margin: 0; }
+.strategy-policies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.strategy-policies button { display: grid; justify-content: center; gap: 2px; padding: 5px 2px; }
+.strategy-policies button[aria-pressed="true"] { border-color: var(--gold-bright); color: var(--gold-bright); }
+.strategy-briefing details summary { cursor: pointer; }
+.strategy-briefing details ul { margin-block: 4px; padding-inline-start: 22px; }

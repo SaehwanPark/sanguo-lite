@@ -1,4 +1,4 @@
-import { estimateBattleAttackCasualties, listDelegatedActions, listLegalCommands, stepGame } from "./game.js";
+import { defaultStrategyPolicy, estimateBattleAttackCasualties, listDelegatedActions, listLegalCommands, stepGame } from "./game.js";
 import type {
   DomainError,
   CityId,
@@ -8,6 +8,8 @@ import type {
   GameState,
   RngState,
 } from "./model.js";
+
+export { defaultStrategyPolicy, planStrategyPolicy, strategyAdvisor } from "./game.js";
 
 export type AiPolicy = "auto" | "passive";
 export type DefensePolicy = "automatic" | "player";
@@ -63,6 +65,10 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
   }
   if (state.phase !== "strategy") return null;
 
+  if (progress.factionIndex === 0 && progress.remainingCities === null && state.campaignRules.strategyBriefing !== undefined) {
+    const policy = defaultStrategyPolicy(state, state.playerFactionId);
+    if (policy !== null) return { command: { type: "approveStrategyPolicy", policy }, progress };
+  }
   const delegated = listDelegatedActions(state)[0];
   if (progress.factionIndex === 0 && progress.remainingCities === null && delegated !== undefined) {
     return { command: delegated, progress };

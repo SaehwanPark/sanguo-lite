@@ -6,6 +6,7 @@ import type { GameCommand } from "../../core/src/model.js";
 import { GameSessionManager, loadScenarioCatalog } from "./session-manager.js";
 
 const gameCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("approveStrategyPolicy"), policy: z.enum(["stabilize", "arm", "muster"]) }),
   z.object({ type: z.literal("setBattleControl"), control: z.enum(["manual", "automatic"]), defenders: z.array(z.string().min(1)).min(1).max(3).optional() }),
   z.object({ type: z.literal("shootBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),

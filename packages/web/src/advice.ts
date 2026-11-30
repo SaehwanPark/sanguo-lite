@@ -1,6 +1,6 @@
-import type { City, GameCommand, GameState, GeneralId } from "../../core/src/model.js";
+import type { City, GameCommand, GameState, GeneralId, StrategyPolicy } from "../../core/src/model.js";
 import {
-  estimateBattleAttackCasualties, estimateBattleTacticSuccessChance, estimateCityImprovementIncomeChange,
+  estimateBattleAttackCasualties, estimateBattleTacticSuccessChance, estimateCityImprovementIncomeChange, strategyAdvisor,
 } from "../../core/src/game.js";
 
 export interface Advice {
@@ -9,12 +9,12 @@ export interface Advice {
   readonly command?: GameCommand;
 }
 
+export const strategyPolicyLabels: Record<StrategyPolicy, string> = {
+  stabilize: "내정 안정", arm: "군비 확충", muster: "전선 집결",
+};
+
 export function campaignAdvisor(state: GameState) {
-  const ruler = state.factions[state.playerFactionId]?.rulerGeneralId;
-  return Object.values(state.generals)
-    .filter((general) => general.factionId === state.playerFactionId && general.id !== ruler)
-    .sort((left, right) => right.stats.intellect - left.stats.intellect || left.id.localeCompare(right.id))[0]
-    ?? (ruler === undefined ? undefined : state.generals[ruler]);
+  return strategyAdvisor(state, state.playerFactionId);
 }
 
 function estimateRange(minimum: number, maximum: number, intellect: number, unit: string): string {
