@@ -1,0 +1,14 @@
+{
+  "width": 900,
+  "height": 590,
+  "cities": [
+    { "id": "city_xuchang", "name": "허창", "region": "중원", "x": 280, "y": 385 },
+    { "id": "city_chenliu", "name": "진류", "region": "중원", "x": 410, "y": 288 },
+    { "id": "city_luoyang", "name": "낙양", "region": "중원", "x": 150, "y": 210 },
+    { "id": "city_runan", "name": "여남", "region": "중원", "x": 342, "y": 505 },
+    { "id": "city_ye", "name": "업", "region": "하북", "x": 535, "y": 204 },
+    { "id": "city_nanpi", "name": "남피", "region": "하북", "x": 686, "y": 112 },
+    { "id": "city_puyang", "name": "복양", "region": "하북", "x": 600, "y": 330 },
+    { "id": "city_guandu", "name": "관도", "region": "중원", "x": 710, "y": 438 }
+  ]
+}

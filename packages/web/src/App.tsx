@@ -14,19 +14,23 @@ import {
 import type { ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
 import { findVulnerableFronts } from "./frontline.js";
-import { parseScenario } from "../../core/src/scenario.js";
-import scenarioJson from "../../data/scenarios/guandu-200.json" with { type: "json" };
-import scenarioSource from "../../data/scenarios/guandu-200.json?raw";
+import type { CampaignAsset } from "../../data/src/catalog.js";
+import { campaignCatalog, campaignName, defaultCampaign, recommendedFaction } from "./campaigns.js";
+import { CampaignTitle } from "./CampaignTitle.js";
 import {
   advanceBrowserCommand,
+  canSaveManually,
   createBrowserSession,
+  listManualSaves,
   loadSavedGameSession,
   loadSavedReplayDocument,
   persistBrowserSession,
   persistReplayDocument,
+  readManualSave,
+  saveManualCampaign,
   restoreBrowserSession,
 } from "./session.js";
-import type { BrowserCommandBoundary, BrowserGameSession, BrowserSessionPersistence, SavedGameRecord } from "./session.js";
+import type { BrowserCommandBoundary, BrowserGameSession, BrowserSessionPersistence, ManualSaveSlotId, ManualSaveSummary, SavedGameRecord } from "./session.js";
 
 interface SavedCheckpoint {
   readonly year: number;
@@ -62,23 +66,6 @@ function formatSavedAt(savedAt: string): string {
   return Number.isNaN(date.getTime()) ? "기존 저장" : new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
-const parsedScenario = parseScenario(scenarioJson);
-if (!parsedScenario.ok) {
-  throw new Error("The bundled scenario failed validation.");
-}
-const scenario = parsedScenario.value;
-const factionIds = scenario.factions.map((faction) => faction.id);
-const cityPositions: Readonly<Record<string, { readonly x: number; readonly y: number }>> = {
-  city_xuchang: { x: 280, y: 385 },
-  city_chenliu: { x: 410, y: 288 },
-  city_luoyang: { x: 150, y: 210 },
-  city_runan: { x: 342, y: 505 },
-  city_ye: { x: 535, y: 204 },
-  city_nanpi: { x: 686, y: 112 },
-  city_puyang: { x: 600, y: 330 },
-  city_guandu: { x: 710, y: 438 },
-};
-const traitNames = new Map(scenario.traits.map((trait) => [trait.id, trait.name]));
 const terrainNames: Record<string, string> = { plain: "평지", forest: "숲", hill: "언덕", river: "강", fort: "성채" };
 type ViewMode = "map" | "people" | "diplomacy";
 type PageMode = "game" | "audit";
@@ -296,12 +283,16 @@ function MonthCloseResumeNotice({ onResume, manualDefenseEnabled, onToggleManual
 
 export function App() {
   const [session, setSession] = useState<BrowserGameSession | null>(null);
-  const [selectedFactionId, setSelectedFactionId] = useState<FactionId>(factionIds[0]!);
+  const [choosing, setChoosing] = useState(defaultCampaign);
+  const [showTitle, setShowTitle] = useState(true);
+  const [titleNotice, setTitleNotice] = useState("");
+  const [manualSaves, setManualSaves] = useState<readonly ManualSaveSummary[]>([]);
+  const [selectedFactionId, setSelectedFactionId] = useState<FactionId>(recommendedFaction(defaultCampaign));
   const [seed, setSeed] = useState(809);
   const [selectedCityId, setSelectedCityId] = useState<CityId>("city_xuchang" as CityId);
   const [selectedGeneralId, setSelectedGeneralId] = useState<GeneralId | null>(null);
   const [selectedBattleTargetGeneralId, setSelectedBattleTargetGeneralId] = useState<GeneralId | null>(null);
-  const [selectedTargetFactionId, setSelectedTargetFactionId] = useState<FactionId>(factionIds[1]!);
+  const [selectedTargetFactionId, setSelectedTargetFactionId] = useState<FactionId>(defaultCampaign.scenario.factions[1]!.id);
   const [recruitCount, setRecruitCount] = useState(1_000);
   const [viewMode, setViewMode] = useState<ViewMode>("map");
   const [pageMode, setPageMode] = useState<PageMode>("game");
@@ -333,7 +324,25 @@ export function App() {
   const historyContentRef = useRef<HTMLElement>(null);
   const eventReturnFocusRef = useRef<HTMLElement | null>(null);
 
-  const beginGame = async (factionId = selectedFactionId, nextSeed = seed, allowReplacement = false) => {
+  const activate = (restored: BrowserGameSession, campaign: CampaignAsset, play: boolean) => {
+    activeSessionIdRef.current = restored.persistence.sessionId;
+    resumeOnLoad.current = play;
+    setSession(restored);
+    setManualPlayerDefense(restored.monthProgress?.defensePolicy === "player");
+    saveConflictRef.current = false;
+    const factionId = restored.state.playerFactionId;
+    setSelectedTargetFactionId(restored.scenario.factions.find((faction) => faction.id !== factionId)?.id ?? factionId);
+    setSelectedCityId(campaign.capitals[factionId] ?? Object.values(restored.state.cities)
+      .find((city) => city.factionId === factionId)?.id ?? ("city_xuchang" as CityId));
+    setSelectedGeneralId(null);
+    setSelectedBattleTargetGeneralId(null);
+    setViewMode("map");
+    setReviewReplay(null);
+    setPageMode("game");
+    setShowTitle(!play);
+  };
+
+  const beginGame = async (campaign = choosing, factionId = selectedFactionId, nextSeed = seed) => {
     if (isApplyingRef.current) return;
     retrySaveRef.current = null;
     recoverySessionRef.current = null;
@@ -344,14 +353,11 @@ export function App() {
         ...(replacementOf === undefined ? {} : { replacementOf }),
         sessionId: crypto.randomUUID(),
         revision: 0,
-        allowReplacement,
+        allowReplacement: true,
       } as const;
-      const candidate = await createBrowserSession(scenario, scenarioSource, Math.max(0, Math.floor(nextSeed)) >>> 0, factionId, persistence);
+      const validSeed = Number.isFinite(nextSeed) ? Math.max(0, Math.min(0xffff_ffff, Math.floor(nextSeed))) : 809;
+      const candidate = await createBrowserSession(campaign.scenario, campaign.source, validSeed, factionId, persistence);
       const finish = async (): Promise<BrowserGameSession | null> => {
-        if (!allowReplacement) {
-          setSaveStatus({ kind: "new" });
-          return candidate;
-        }
         const save = await persistBrowserSession(candidate);
         if (save.status === "saved") {
           setSaveStatus({ kind: "saved", checkpoint: checkpointFromRecord(save.record) });
@@ -381,18 +387,8 @@ export function App() {
           }
           retrySaveRef.current = null;
           recoverySessionRef.current = null;
-          activeSessionIdRef.current = next.persistence.sessionId;
-          setSession(next);
-          saveConflictRef.current = false;
-          setSelectedFactionId(factionId);
-          setSelectedTargetFactionId(scenario.factions.find((faction) => faction.id !== factionId)?.id ?? factionId);
-          setSelectedCityId((Object.values(next.state.cities).find((city) => city.factionId === factionId)?.id ?? "city_xuchang") as CityId);
-          setManualPlayerDefense(false);
-          setSelectedGeneralId(null);
-          setSelectedBattleTargetGeneralId(null);
-          setReviewReplay(null);
-          setPageMode("game");
-          setNotice("관도대전이 시작되었습니다. 명령은 현재 상태와 리플레이에 함께 기록됩니다.");
+          activate(next, campaign, true);
+          setNotice(`‘${campaignName(campaign)}’ 캠페인을 시작했습니다. ${campaign.briefings.find((item) => item.factionId === factionId)?.goal ?? "도시를 선택해 첫 명령을 준비하세요."}`);
         } finally {
           isApplyingRef.current = false;
         }
@@ -411,7 +407,7 @@ export function App() {
         const [savedReplayDocument, saved] = await Promise.all([loadSavedReplayDocument(), loadSavedGameSession()]);
         setSavedReplay(savedReplayDocument);
         if (saved.status === "empty") {
-          await beginGame(factionIds[0]!, 809);
+          setIsLoading(false);
           return;
         }
         if (saved.status === "recovery") {
@@ -427,30 +423,19 @@ export function App() {
           setIsLoading(false);
           return;
         }
-        const restored = await restoreBrowserSession(scenario, scenarioSource, saved.replay, saved.persistence);
-        if (restored === null) {
+        const campaign = campaignCatalog.get(saved.replay.scenarioId);
+        const restored = campaign === undefined ? null
+          : await restoreBrowserSession(campaign.scenario, campaign.source, saved.replay, saved.persistence);
+        if (restored === null || campaign === undefined) {
           recoveryReplacement.current = saved.persistence;
           setSaveStatus({ kind: "recovery", raw: JSON.stringify(saved.replay, null, 2), reason: "저장된 진행에서 유효한 마지막 상태를 찾지 못했습니다." });
           setNotice("저장된 진행을 복원하지 못했습니다. 원본을 내려받은 뒤 새 게임을 선택할 수 있습니다.");
           setIsLoading(false);
           return;
         }
-        activeSessionIdRef.current = restored.persistence.sessionId;
-        resumeOnLoad.current = true;
-        setSession(restored);
-        setManualPlayerDefense(restored.monthProgress?.defensePolicy === "player");
-        saveConflictRef.current = false;
+        activate(restored, campaign, false);
         setSaveStatus({ kind: "saved", checkpoint: checkpointFromReplay(restored.replay, saved.savedAt) });
-        setSelectedFactionId(restored.replay.activeFactionId);
-        setSeed(restored.replay.seed);
-        setSelectedTargetFactionId(scenario.factions.find((faction) => faction.id !== restored.replay.activeFactionId)?.id ?? restored.replay.activeFactionId);
-        setSelectedCityId((Object.values(restored.state.cities).find((city) => city.factionId === restored.state.playerFactionId)?.id ?? "city_xuchang") as CityId);
-        setSelectedGeneralId(null);
-        setSelectedBattleTargetGeneralId(null);
-        setPageMode("game");
-        setNotice(restored.restoreMode === "checkpoint"
-          ? `${restored.state.year}년 ${restored.state.month}월 마지막 저장 상태에서 이어갑니다. 이전 명령 기록 ${restored.replay.commands.length}개는 보관했습니다.`
-          : `${restored.state.year}년 ${restored.state.month}월 진행을 복원했습니다. 명령 ${restored.replay.commands.length}개를 검증했습니다.`);
+        setNotice(`${restored.state.year}년 ${restored.state.month}월 진행을 복원했습니다.`);
         setIsLoading(false);
       } catch (error) {
         setSaveStatus({ kind: "unavailable", reason: error instanceof Error ? error.message : String(error) });
@@ -461,6 +446,20 @@ export function App() {
     void startOrRestore();
   }, []);
 
+  const refreshManualSaves = async () => {
+    try {
+      setManualSaves(await listManualSaves());
+    } catch (error) {
+      setTitleNotice(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  useEffect(() => {
+    if (showTitle && !isLoading) void refreshManualSaves();
+  }, [showTitle, isLoading]);
+
+  const liveCampaign = campaignCatalog.get(session?.state.scenarioId ?? "") ?? choosing;
+  const scenario = liveCampaign.scenario;
   const liveState = session?.state ?? null;
   const replay = session?.replay;
   const monthClosePending = liveState?.phase === "strategy" && session?.monthProgress != null;
@@ -649,7 +648,7 @@ export function App() {
   }, [session]);
 
   const openAudit = (replay: ReplayDocument) => {
-    if (replay.scenarioId !== scenario.id) {
+    if (!campaignCatalog.has(replay.scenarioId)) {
       setNotice("현재 설치된 시나리오와 다른 리플레이입니다.");
       return;
     }
@@ -693,23 +692,23 @@ export function App() {
     URL.revokeObjectURL(url);
   };
 
+  const showCampaignTitle = () => {
+    if (isApplyingRef.current) return;
+    setTitleNotice("");
+    setShowTitle(true);
+  };
+
   const startNewGame = () => {
     if (isApplyingRef.current) return;
-    if (session !== null && (session.replay.commands.length > 0 || saveStatus.kind === "saved" || saveStatus.kind === "failed" || saveStatus.kind === "conflict")) {
-      newGameDialogReturnFocusRef.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
-        ? document.activeElement
-        : newGameButton.current;
+    if (session !== null) {
+      newGameDialogReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setConfirmNewGame(true);
-      return;
+    } else {
+      void beginGame();
     }
-    void beginGame();
   };
 
   const cancelNewGame = () => {
-    if (session !== null) {
-      setSelectedFactionId(session.replay.activeFactionId);
-      setSeed(session.replay.seed);
-    }
     setConfirmNewGame(false);
     const returnTarget = newGameDialogReturnFocusRef.current;
     newGameDialogReturnFocusRef.current = null;
@@ -755,7 +754,7 @@ export function App() {
   const replaceCurrentGame = () => {
     setConfirmNewGame(false);
     newGameDialogReturnFocusRef.current = null;
-    void beginGame(selectedFactionId, seed, true).then(() => {
+    void beginGame().then(() => {
       window.requestAnimationFrame(() => monthCloseButtonRef.current?.focus());
     });
   };
@@ -771,30 +770,70 @@ export function App() {
       setIsLoading(false);
       return;
     }
-    const restored = await restoreBrowserSession(scenario, scenarioSource, latest.replay, latest.persistence);
-    if (restored === null) {
+    const campaign = campaignCatalog.get(latest.replay.scenarioId);
+    const restored = campaign === undefined ? null
+      : await restoreBrowserSession(campaign.scenario, campaign.source, latest.replay, latest.persistence);
+    if (restored === null || campaign === undefined) {
       setNotice("최신 저장에서 복원할 상태를 찾지 못했습니다. 현재 탭의 명령은 JSON으로 내보낼 수 있습니다.");
       setIsLoading(false);
       return;
     }
-    activeSessionIdRef.current = restored.persistence.sessionId;
     retrySaveRef.current = null;
     recoverySessionRef.current = null;
-    resumeOnLoad.current = true;
-    setSession(restored);
-    setManualPlayerDefense(restored.monthProgress?.defensePolicy === "player");
+    activate(restored, campaign, true);
     setSaveFailureDialogOpen(false);
-    saveConflictRef.current = false;
     setSaveStatus({ kind: "saved", checkpoint: checkpointFromReplay(restored.replay, latest.savedAt) });
-    setSelectedFactionId(restored.replay.activeFactionId);
-    setSeed(restored.replay.seed);
-    setSelectedTargetFactionId(scenario.factions.find((faction) => faction.id !== restored.replay.activeFactionId)?.id ?? restored.replay.activeFactionId);
-    setSelectedCityId((Object.values(restored.state.cities).find((city) => city.factionId === restored.state.playerFactionId)?.id ?? "city_xuchang") as CityId);
-    setSelectedGeneralId(null);
-    setSelectedBattleTargetGeneralId(null);
-    setPageMode("game");
     setNotice(`${restored.state.year}년 ${restored.state.month}월 최신 진행을 불러왔습니다.`);
     setIsLoading(false);
+  };
+
+  const writeManualSlot = async (slot: ManualSaveSlotId, name: string, revision: number) => {
+    if (session === null || isApplyingRef.current) return;
+    setIsLoading(true);
+    try {
+      const saved = await saveManualCampaign(slot, name, revision, session);
+      setTitleNotice(saved === null ? "다른 탭에서 저장을 변경했습니다. 그 저장을 먼저 확인하세요." : `${saved.name}에 저장했습니다.`);
+    } catch (error) {
+      setTitleNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const openManualSlot = async (slot: ManualSaveSlotId, revision: number) => {
+    if (isApplyingRef.current) return;
+    setIsLoading(true);
+    try {
+      const stored = await readManualSave(slot);
+      if (stored === null || stored.summary.revision !== revision) {
+        setTitleNotice("저장 내용이 변경되었습니다. 다시 확인하세요.");
+        return;
+      }
+      const campaign = campaignCatalog.get(stored.replay.scenarioId);
+      if (campaign === undefined) throw new Error("저장에 필요한 시나리오를 찾을 수 없습니다.");
+      const persistence: BrowserSessionPersistence = {
+        sessionId: crypto.randomUUID(), revision: 0, allowReplacement: true, formatVersion: 2,
+        monthProgress: stored.monthProgress, ...(session === null ? {} : { replacementOf: session.persistence }),
+      };
+      const restored = await restoreBrowserSession(campaign.scenario, campaign.source, stored.replay, persistence);
+      if (restored === null) throw new Error("수동 저장을 재생할 수 없습니다.");
+      const save = await persistBrowserSession(restored);
+      if (save.status === "conflict") {
+        await openLatestSavedGame();
+        setNotice("다른 탭의 최신 자동 저장을 열었습니다. 수동 저장을 열려면 타이틀에서 다시 확인하세요.");
+        return;
+      }
+      if (save.status === "failed") throw new Error(save.reason);
+      activate({
+        ...restored, persistence: { sessionId: persistence.sessionId, revision: save.record.revision, allowReplacement: false },
+      }, campaign, true);
+      setSaveStatus({ kind: "saved", checkpoint: checkpointFromRecord(save.record) });
+      setNotice(`${stored.summary.name}에서 이어갑니다.`);
+    } catch (error) {
+      setTitleNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const saveStatusMessage = (() => {
@@ -854,13 +893,25 @@ export function App() {
     eventReturnFocusRef.current = null;
   }, [isEventDialogOpen]);
 
+  if (showTitle && !confirmNewGame && !isSaveDialogOpen) {
+    return <CampaignTitle campaign={choosing} factionId={selectedFactionId} seed={seed}
+      busy={isLoading || isApplying} notice={titleNotice}
+      continueLabel={session === null ? null : `${campaignName(liveCampaign)} · ${session.state.factions[session.state.playerFactionId]?.name} · ${session.state.year}년 ${session.state.month}월`}
+      slots={manualSaves} canSave={session !== null && saveStatus.kind === "saved" && canSaveManually(session)}
+      onCampaign={(campaign) => { setChoosing(campaign); setSelectedFactionId(recommendedFaction(campaign)); }}
+      onFaction={setSelectedFactionId} onSeed={setSeed} onStart={startNewGame}
+      onContinue={() => { if (session !== null) activate(session, liveCampaign, true); }}
+      onSave={(slot, name, revision) => void writeManualSlot(slot, name, revision)}
+      onLoad={(slot, revision) => void openManualSlot(slot, revision)} />;
+  }
+
   return (
     <div className="app-shell" data-testid="game-shell" data-state={state?.phase ?? "loading"} aria-busy={isApplying}>
       <header ref={headerContentRef} className="topbar">
         <div className="brand-block">
           <div className="brand-seal" aria-hidden="true">SL</div>
           <div>
-            <p className="eyebrow">관도 · 200년</p>
+            <p className="eyebrow">{campaignName(liveCampaign)}</p>
             <h1>삼국지 <span>라이트</span></h1>
             <small className="campaign-objective" data-testid="campaign-objective">승리: 전 도시 통일 {factionCityCount}/{scenario.cities.length} · 패배: 영토 상실</small>
           </div>
@@ -874,17 +925,8 @@ export function App() {
           <div className="territory-count">영토 <strong>{factionCityCount}</strong></div>
         </div>
         <div className="top-controls">
-          <label className="select-wrap" aria-label="플레이 세력">
-            <span className="sr-only">플레이 세력 선택</span>
-            <select value={selectedFactionId} onChange={(event) => setSelectedFactionId(event.currentTarget.value as FactionId)} data-testid="player-faction">
-              {scenario.factions.map((faction) => <option value={faction.id}>{faction.name}</option>)}
-            </select>
-          </label>
-          <label className="seed-field">
-            <span>시드</span>
-            <input aria-label="게임 시드" type="number" value={seed} min={0} max={4_294_967_295} onInput={(event) => setSeed(Number(event.currentTarget.value))} />
-          </label>
-          <button ref={newGameButton} className="quiet-button" type="button" onClick={startNewGame} disabled={isLoading || session === null} aria-haspopup="dialog" aria-controls="new-game-dialog" data-testid="new-game">새 게임</button>
+          <span className="state-pill">{playerFaction?.name}</span>
+          <button ref={newGameButton} className="quiet-button" type="button" onClick={showCampaignTitle} disabled={isLoading || isApplying} data-testid="open-title">타이틀·저장</button>
           <button ref={monthCloseButtonRef} className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading || isApplying || saveStatus.kind === "conflict"} onClick={() => apply(endTurnCommand, { manualPlayerDefense })} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? monthClosePending ? "resume" : "ready" : "disabled"}>
             <span className="turn-main">{monthClosePending ? "월 마감 이어가기" : "이번 달 마치기"} <span aria-hidden="true">↗</span></span>
             <span className="turn-details" data-testid="turn-guidance">{monthCloseDetails}</span>
@@ -897,7 +939,7 @@ export function App() {
           <div className="panel-toolbar">
             <div>
               <p className="eyebrow">{pageMode === "audit" ? "전황 검토" : state?.phase === "battle" ? "전술 전장" : "전장 현황"} · {scenario.title}</p>
-              <h2>{pageMode === "audit" ? "리플레이 감사" : state?.phase === "battle" ? "관도 전술 상황" : viewMode === "map" ? "중원 전략 지도" : viewMode === "people" ? "장수 명부" : "세력 외교"}</h2>
+              <h2>{pageMode === "audit" ? "리플레이 감사" : state?.phase === "battle" ? "전술 상황" : viewMode === "map" ? (liveCampaign.world ? "전역 전략 지도" : "중원 전략 지도") : viewMode === "people" ? "장수 명부" : "세력 외교"}</h2>
               {pageMode === "game" && state?.phase === "battle" && <p className="view-return-note" data-testid="battle-return-view">전투 종료 후 {viewMode === "map" ? "지도" : viewMode === "people" ? "장수" : "외교"} 화면으로 돌아갑니다.</p>}
             </div>
             <div className="view-switch" role="tablist" aria-label="중앙 화면">
@@ -917,7 +959,7 @@ export function App() {
               : state.phase === "battle"
                 ? <BattleMap state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
                 : viewMode === "map"
-                ? <StrategicMap state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
+                ? <StrategicMap campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
                   : viewMode === "people"
                     ? <PeopleView state={state} playerFactionId={state.playerFactionId} selectedGeneralId={selectedGeneralId} onSelectCity={setSelectedCityId} onSelectGeneral={setSelectedGeneralId} />
                     : <DiplomacyView state={state} playerFactionId={state.playerFactionId} selectedFactionId={selectedTargetFactionId} onSelectFaction={setSelectedTargetFactionId} />}
@@ -1024,7 +1066,7 @@ export function App() {
       </footer>
 
       {state?.phase === "event" && event !== undefined && pageMode === "game" && (
-        <EventDialog state={state} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} />
+        <EventDialog state={state} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} onOpenTitle={showCampaignTitle} />
       )}
       {isCampaignOutcomeOpen && state !== null && (
         <CampaignOutcomeDialog
@@ -1032,7 +1074,7 @@ export function App() {
           newGameButtonRef={campaignNewGameButton}
           isInactive={confirmNewGame || isSaveDialogOpen}
           replaySaved={savedReplay !== null && session !== null && savedReplay.seed === session.replay.seed && savedReplay.scenarioDigest === session.replay.scenarioDigest && savedReplay.commands.length === session.replay.commands.length}
-          onNewGame={startNewGame}
+          onNewGame={showCampaignTitle}
           onReviewReplay={() => session !== null && openAudit(session.replay)}
           onSaveReplay={saveCurrentReplay}
           onDownloadReplay={downloadCurrentReplay}
@@ -1051,12 +1093,7 @@ export function App() {
                   : saveStatus.kind === "new" ? "아직 저장된 진행 없음" : "저장 상태 확인 필요"}</p>
             <h2 id="new-game-title">새 게임을 시작할까요?</h2>
             <p className="event-narrative" id="new-game-description">현재 저장을 새 판으로 교체합니다. 취소하면 진행과 명령 기록이 그대로 남습니다. 아직 저장하지 못한 명령이 있으면 먼저 JSON으로 내보내세요.</p>
-            <div className="new-game-settings">
-              <label className="compact-select"><span>새 판 세력</span><select aria-label="새 게임 플레이 세력" value={selectedFactionId} onChange={(event) => setSelectedFactionId(event.currentTarget.value as FactionId)} data-testid="new-game-faction">
-                {scenario.factions.map((faction) => <option value={faction.id}>{faction.name}</option>)}
-              </select></label>
-              <label className="seed-field"><span>시드</span><input aria-label="새 게임 시드" type="number" value={seed} min={0} max={4_294_967_295} onInput={(event) => setSeed(Number(event.currentTarget.value))} data-testid="new-game-seed" /></label>
-            </div>
+            <p className="muted-note">{campaignName(choosing)} · {choosing.scenario.factions.find(({ id }) => id === selectedFactionId)?.name} · {choosing.scenario.startYear}년 {choosing.scenario.startMonth}월</p>
             <div className="replace-actions">
               <button ref={cancelNewGameButton} type="button" className="quiet-button" onClick={cancelNewGame} data-testid="cancel-new-game">취소</button>
               {session !== null && session.replay.commands.length > 0 && <button type="button" className="quiet-button" onClick={downloadCurrentReplay}>현재 판 내보내기</button>}
@@ -1106,7 +1143,7 @@ export function App() {
             <p className="event-narrative" id="saved-recovery-description">{saveStatus.reason} 원본을 JSON으로 내려받거나, 새 게임을 선택해 현재 저장 슬롯을 교체할 수 있습니다.</p>
             <div className="replace-actions">
               <button type="button" className="quiet-button" onClick={downloadRecoveryCopy}>저장 원본 내려받기</button>
-              <button type="button" className="turn-button" onClick={() => void beginGame(selectedFactionId, seed, true)}>새 게임 시작</button>
+              <button type="button" className="turn-button" onClick={() => void beginGame()}>새 게임 시작</button>
             </div>
           </section>
         </div>
@@ -1118,7 +1155,7 @@ export function App() {
             <h2 id="storage-unavailable-title">저장된 진행을 확인하지 못했습니다</h2>
             <p className="event-narrative" id="storage-unavailable-description">{saveStatus.reason} 현재 진행을 덮어쓰지 않았습니다. 새 게임을 시작하면 저장 상태를 다시 확인합니다.</p>
             <div className="replace-actions">
-              <button type="button" className="turn-button" onClick={() => void beginGame(selectedFactionId, seed, true)}>새 게임 시작</button>
+              <button type="button" className="turn-button" onClick={() => void beginGame()}>새 게임 시작</button>
             </div>
           </section>
         </div>
@@ -1131,53 +1168,111 @@ function LoadingState() {
   return <div className="loading-state"><span className="loading-orb" /><p>시나리오 상태를 불러오는 중</p></div>;
 }
 
-function StrategicMap({ state, selectedCityId, onSelect }: { state: GameState; selectedCityId: CityId | undefined; onSelect: (cityId: CityId) => void }) {
+function StrategicMap({ campaign, state, selectedCityId, onSelect }: {
+  campaign: CampaignAsset;
+  state: GameState;
+  selectedCityId: CityId | undefined;
+  onSelect: (cityId: CityId) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [zoom, setZoom] = useState(1);
   const cities = Object.values(state.cities);
-  const connections = cities.flatMap((city) => city.adjacentCityIds.flatMap((neighborId) => {
-    const neighbor = state.cities[neighborId];
-    if (neighbor === undefined || city.id.localeCompare(neighborId) >= 0) return [];
-    return [{ source: city, target: neighbor }];
-  }));
+  const { width, height, cities: layout } = campaign.map;
+  const positions = new Map(layout.map((city) => [city.id, city]));
+  const legacyConnections = cities.flatMap((city) => city.adjacentCityIds
+    .filter((neighborId) => city.id < neighborId)
+    .map((neighborId) => ({ a: city.id, b: neighborId, terrain: "plain" })));
+  const roads = campaign.world ? campaign.roads : legacyConnections;
   const legal = listLegalCommands(state, state.playerFactionId);
+  const filter = query.trim().toLocaleLowerCase("ko");
+  const matches = cities.filter((city) => [
+    city.name, positions.get(city.id)?.region, state.factions[city.factionId]?.name,
+  ].some((label) => label?.toLocaleLowerCase("ko").includes(filter)))
+    .sort((left, right) => left.name.localeCompare(right.name, "ko"));
+  const nodeRadius = campaign.world ? 13 : 26;
+  const focus = positions.get(selectedCityId ?? "");
+  const viewWidth = width / zoom;
+  const viewHeight = height / zoom;
+  const viewLeft = Math.max(0, Math.min(width - viewWidth, (focus?.x ?? width / 2) - viewWidth / 2));
+  const viewTop = Math.max(0, Math.min(height - viewHeight, (focus?.y ?? height / 2) - viewHeight / 2));
   return (
-    <div className="strategic-map-wrap" data-testid="strategic-map" data-state={state.phase}>
-      <div className="map-caption"><span>허창에서 관도까지</span><span>도시 {cities.length} · 연결로 {connections.length}</span></div>
-      <svg className="strategic-map" viewBox="0 0 900 590" role="img" aria-label="관도대전 전략 지도">
+    <div className={`strategic-map-wrap${campaign.world ? " world-map-wrap" : ""}`} data-testid="strategic-map" data-state={state.phase}>
+      {campaign.world
+        ? <div className="world-map-tools">
+          <input type="search" aria-label="도시 검색" placeholder="도시·권역·세력 검색" value={query}
+            data-testid="city-search" onInput={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && matches.length > 0) { event.preventDefault(); onSelect(matches[0]!.id); }
+            }} />
+          <select aria-label="도시 목록" data-testid="city-search-results" value={selectedCityId !== undefined && matches.some(({ id }) => id === selectedCityId) ? selectedCityId : ""}
+            onChange={(event) => { if (event.currentTarget.value !== "") onSelect(event.currentTarget.value as CityId); }}>
+            <option value="" disabled>{matches.length === 0 ? "검색 결과 없음" : `도시 선택 · ${matches.length}곳`}</option>
+            {matches.map((city) => <option key={city.id} value={city.id}>{city.name} · {state.factions[city.factionId]?.name}</option>)}
+          </select>
+          <div className="map-zoom" aria-label="지도 확대">
+            <button type="button" className="quiet-button small" disabled={zoom === 1} onClick={() => setZoom(1)}>전역</button>
+            <button type="button" className="quiet-button small" disabled={zoom === 1.75} onClick={() => setZoom(1.75)}>선택 도시 확대</button>
+          </div>
+          <span>{cities.length}도시 · {roads.length}연결로</span>
+        </div>
+        : <div className="map-caption"><span>허창에서 관도까지</span><span>도시 {cities.length} · 연결로 {roads.length}</span></div>}
+      <svg className="strategic-map" viewBox={`${viewLeft} ${viewTop} ${viewWidth} ${viewHeight}`} role="img" aria-label={`${campaignName(campaign)} 전략 지도`}>
         <defs>
           <pattern id="map-dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#8f927e" opacity="0.16" /></pattern>
           <linearGradient id="map-wash" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#c2ab80" stop-opacity="0.10" /><stop offset="1" stop-color="#283d42" stop-opacity="0.08" /></linearGradient>
         </defs>
-        <rect x="0" y="0" width="900" height="590" fill="#233137" />
-        <rect x="0" y="0" width="900" height="590" fill="url(#map-wash)" />
-        <rect x="0" y="0" width="900" height="590" fill="url(#map-dots)" />
-        <path d="M20 420 C180 315 210 525 370 428 S610 485 880 310" className="river-stroke" />
-        <path d="M36 98 C195 160 245 34 395 96 S660 190 850 76" className="map-contour" />
-        <text x="49" y="65" className="map-region">하남</text>
-        <text x="740" y="540" className="map-region">기주 · 예주</text>
-        {connections.map(({ source, target }) => {
-          const from = cityPositions[source.id] ?? { x: 100, y: 100 };
-          const to = cityPositions[target.id] ?? { x: 100, y: 100 };
-          return <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className="route-line" />;
+        <rect width={width} height={height} fill="#233137" />
+        <rect width={width} height={height} fill="url(#map-wash)" />
+        <rect width={width} height={height} fill="url(#map-dots)" />
+        {campaign.world
+          ? <>
+              <path d="M113 297 C208 185 329 245 401 307 S475 391 537 333 S630 251 696 267 S827 311 931 256 S1102 231 1180 249" className="river-stroke" />
+              <path d="M112 618 C204 673 297 609 385 621 S484 651 547 623 S657 587 718 611 S843 692 925 631 S1090 585 1179 614" className="river-stroke" />
+              <path d="M57 430 C218 367 271 460 422 440 S493 452 544 511" className="map-contour" />
+              <text x="760" y="123" className="map-region">하북</text>
+              <text x="127" y="166" className="map-region">서북</text>
+              <text x="167" y="683" className="map-region">파촉</text>
+              <text x="423" y="723" className="map-region">형주</text>
+              <text x="947" y="797" className="map-region">강동</text>
+            </>
+          : <>
+              <path d="M20 420 C180 315 210 525 370 428 S610 485 880 310" className="river-stroke" />
+              <path d="M36 98 C195 160 245 34 395 96 S660 190 850 76" className="map-contour" />
+              <text x="49" y="65" className="map-region">하남</text>
+              <text x="740" y="540" className="map-region">기주 · 예주</text>
+            </>}
+        {roads.map(({ a, b, terrain }) => {
+          const from = positions.get(a);
+          const to = positions.get(b);
+          if (from === undefined || to === undefined) return null;
+          return <line key={`${a}-${b}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} className={`route-line road-${terrain}`} />;
         })}
         {cities.map((city) => {
-          const position = cityPositions[city.id] ?? { x: 100, y: 100 };
+          const position = positions.get(city.id);
+          if (position === undefined) return null;
           const faction = state.factions[city.factionId];
           const selected = city.id === selectedCityId;
           const actionAvailable = legal.some((command) => cityActionCityId(command) === city.id);
           const status = city.actedThisTurn ? "acted" : city.delegationPolicy !== null ? "delegated" : actionAvailable ? "actionable" : "idle";
           const statusLabel = status === "acted" ? "이번 달 행동 완료" : status === "delegated" ? "위임, 월 마감 때 행동" : status === "actionable" ? "이번 달 행동 가능" : "지금 직접 행동할 수 없음";
-          return <g key={city.id} className={`city-node ${selected ? "is-selected" : ""}`} transform={`translate(${position.x} ${position.y})`} role="button" tabIndex={0} aria-label={`${city.name}, ${faction?.name ?? "중립"}, ${selected ? "선택됨, " : ""}${statusLabel}, 병력 ${formatNumber(city.troops)}`} data-testid={`city-node-${city.id}`} data-state={status} onClick={() => onSelect(city.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(city.id); }}>
-              {selected && <circle r="46" className="selected-ring" />}
-              <circle r="33" className="city-halo" fill={faction?.color ?? "#68746e"} />
-              <circle r="26" className="city-core" fill={faction?.color ?? "#68746e"} />
-              <circle r="22" className="city-inner" />
-              {city.actedThisTurn && <path d="M-7 -1 L-2 5 L9 -8" className="acted-mark" />}
-              <text y="48" className="city-label">{city.name}</text>
-              <text y="65" className="city-troops">{formatNumber(city.troops)}</text>
+          const capital = campaign.capitals[city.factionId] === city.id;
+          const radius = capital ? nodeRadius + 4 : nodeRadius;
+          return <g key={city.id} className={`city-node ${selected ? "is-selected" : ""}`} transform={`translate(${position.x} ${position.y})`} role="button" tabIndex={0} aria-pressed={selected}
+            aria-label={`${city.name}, ${faction?.name ?? "중립"}, ${capital ? "본거지, " : ""}${selected ? "선택됨, " : ""}${statusLabel}, 병력 ${formatNumber(city.troops)}`}
+            data-testid={`city-node-${city.id}`} data-state={status} onClick={() => onSelect(city.id)}
+            onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(city.id); } }}>
+              {selected && <circle r={radius + 14} className="selected-ring" />}
+              <circle r={radius + 7} className="city-halo" fill={faction?.color ?? "#68746e"} />
+              <circle r={radius} className="city-core" fill={faction?.color ?? "#68746e"} />
+              <circle r={radius - 4} className="city-inner" />
+              {capital && <text className="capital-mark" text-anchor="middle" y="4">城</text>}
+              {city.actedThisTurn && !capital && <path d="M-7 -1 L-2 5 L9 -8" className="acted-mark" />}
+              <text y={radius + (campaign.world ? 17 : 22)} className="city-label">{city.name}</text>
+              {(!campaign.world || selected) && <text y={radius + (campaign.world ? 32 : 39)} className="city-troops">{formatNumber(city.troops)}</text>}
             </g>;
         })}
       </svg>
-      <div className="map-note"><span className="note-glyph">✦</span>도시를 선택하면 내정·장수·출진 명령이 열립니다.</div>
+      {!campaign.world && <div className="map-note"><span className="note-glyph">✦</span>도시를 선택하면 내정·장수·출진 명령이 열립니다.</div>}
     </div>
   );
 }
@@ -1198,7 +1293,7 @@ function PeopleView({ state, playerFactionId, selectedGeneralId, onSelectCity, o
               <span className="stat-mini"><b>{general.stats.might}</b><small>무</small></span>
               <span className="stat-mini"><b>{general.stats.intellect}</b><small>지</small></span>
               <span className="stat-mini"><b>{general.stats.charisma}</b><small>매</small></span>
-              <span className="trait-tag">{general.traitId === null ? "특기 없음" : traitNames.get(general.traitId) ?? "특기"}</span>
+              <span className="trait-tag">{general.traitId === null ? "특기 없음" : state.traits.find((trait) => trait.id === general.traitId)?.name ?? "특기"}</span>
             </button>;
         })}
       </div>
@@ -1872,7 +1967,7 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
   );
 }
 
-function EventDialog({ state, title, narrative, choices, legal, apply }: { state: GameState; title: string; narrative: string; choices: GameState["events"][number]["choices"]; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
+function EventDialog({ state, title, narrative, choices, legal, apply, onOpenTitle }: { state: GameState; title: string; narrative: string; choices: GameState["events"][number]["choices"]; legal: readonly GameCommand[]; apply: (command: GameCommand) => void; onOpenTitle: () => void }) {
   const dialogRef = useRef<HTMLElement>(null);
   const firstChoiceRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -1895,7 +1990,7 @@ function EventDialog({ state, title, narrative, choices, legal, apply }: { state
     }
   };
 
-  return <div className="dialog-backdrop" data-testid="event-modal" data-state="pending"><section ref={dialogRef} className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title" aria-describedby="event-description" tabIndex={-1} onKeyDown={trapChoiceFocus}><div className="dialog-ornament">令 · {state.year}년 {state.month}월</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative" id="event-description">{narrative}</p><div className="event-choices">{choices.map((choice, index) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button ref={index === 0 ? firstChoiceRef : null} type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{summarizeEventChoice(state, choice)}</small></span><span className="choice-arrow">→</span></button>; })}</div><p className="dialog-footnote">선택한 효과는 리플레이와 전황 기록에 남습니다.</p></section></div>;
+  return <div className="dialog-backdrop" data-testid="event-modal" data-state="pending"><section ref={dialogRef} className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title" aria-describedby="event-description" tabIndex={-1} onKeyDown={trapChoiceFocus}><div className="dialog-ornament">令 · {state.year}년 {state.month}월</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative" id="event-description">{narrative}</p><div className="event-choices">{choices.map((choice, index) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button ref={index === 0 ? firstChoiceRef : null} type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{summarizeEventChoice(state, choice)}</small></span><span className="choice-arrow">→</span></button>; })}</div><div className="replace-actions"><button className="quiet-button" type="button" onClick={onOpenTitle} data-testid="event-open-title">타이틀·저장</button></div></section></div>;
 }
 
 function CampaignOutcomeDialog({ state, newGameButtonRef, isInactive, replaySaved, onNewGame, onReviewReplay, onSaveReplay, onDownloadReplay }: {
@@ -1941,6 +2036,7 @@ function CampaignOutcomeDialog({ state, newGameButtonRef, isInactive, replaySave
   const outcome = state.campaignOutcome;
   if (outcome === null) return null;
 
+  const scenario = (campaignCatalog.get(state.scenarioId) ?? defaultCampaign).scenario;
   const cityName = state.cities[outcome.cityId]?.name ?? scenario.cities.find((city) => city.id === outcome.cityId)?.name ?? "알 수 없는 도시";
   const territoryCount = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).length;
   const elapsedMonths = Math.max(1, (outcome.year - scenario.startYear) * 12 + outcome.month - scenario.startMonth + 1);
@@ -1981,7 +2077,7 @@ function EventChoices({ state, legal, apply }: { state: GameState; legal: readon
 function ReplayView({ replay, step, onStep, state }: { replay: ReplayDocument; step: number; onStep: (step: number) => void; state: GameState }) {
   const rows = replay.commands;
   return <div className="replay-view" data-testid="replay-viewer" data-state="reviewing">
-      <div className="replay-cover"><span className="replay-glyph">回</span><div><p className="eyebrow">시드 {replay.seed} · {scenario.title}</p><h3>{state.year}년 {state.month}월 · {state.phase === "battle" ? "전투" : state.phase === "event" ? "사건" : state.phase === "ended" ? "캠페인 종료" : "전략"}</h3><p>현재 단계의 명령과 상태 스냅샷을 확인합니다.</p></div></div>
+      <div className="replay-cover"><span className="replay-glyph">回</span><div><p className="eyebrow">시드 {replay.seed} · {campaignCatalog.get(replay.scenarioId)?.scenario.title ?? replay.scenarioId}</p><h3>{state.year}년 {state.month}월 · {state.phase === "battle" ? "전투" : state.phase === "event" ? "사건" : state.phase === "ended" ? "캠페인 종료" : "전략"}</h3><p>현재 단계의 명령과 상태 스냅샷을 확인합니다.</p></div></div>
       <div className="replay-timeline">{rows.length === 0 ? <p className="empty-inline">저장된 명령이 없습니다.</p> : rows.map((entry, index) => {
         const events = replay.domainEvents.filter((item) => item.commandIndex === entry.index);
         return <button type="button" className="timeline-row" key={entry.index} onClick={() => onStep(index + 1)} data-testid={`replay-command-${entry.index}`} data-state={step === index + 1 ? "selected" : index + 1 < step ? "past" : "future"}>

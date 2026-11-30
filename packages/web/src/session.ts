@@ -796,3 +796,114 @@ async function digestScenario(scenarioSource: string): Promise<string> {
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 }
+
+export const manualSaveSlotIds = [1, 2, 3] as const;
+export type ManualSaveSlotId = typeof manualSaveSlotIds[number];
+
+export interface ManualSaveSummary {
+  readonly slot: ManualSaveSlotId;
+  readonly revision: number;
+  readonly name: string;
+  readonly scenarioId: ReplayDocument["scenarioId"];
+  readonly factionId: FactionId;
+  readonly year: number;
+  readonly month: number;
+  readonly savedAt: string;
+}
+
+interface ManualSaveRecord {
+  readonly schemaVersion: 2;
+  readonly rulesetVersion: typeof RULESET_VERSION;
+  readonly rngVersion: typeof RNG_VERSION;
+  readonly summary: ManualSaveSummary;
+  readonly replay: ReplayDocument;
+  readonly monthProgress: MonthProgress | null;
+}
+
+export function canSaveManually(session: BrowserGameSession): boolean {
+  const { state, monthProgress } = session;
+  if (state.phase === "strategy") return monthProgress === null;
+  if (state.phase === "event") return true;
+  return state.phase === "battle" && state.battle?.activeFactionId === state.playerFactionId
+    && nextPlayerBattleCommand(state) === null
+    && (monthProgress === null || monthProgress.defensePolicy === "player");
+}
+
+export async function listManualSaves(): Promise<readonly ManualSaveSummary[]> {
+  const records = await Promise.all(manualSaveSlotIds.map(readManualRecord));
+  return records.flatMap((record) => record === null ? [] : [record.summary]);
+}
+
+export async function readManualSave(
+  slot: ManualSaveSlotId,
+): Promise<{ replay: ReplayDocument; monthProgress: MonthProgress | null; summary: ManualSaveSummary } | null> {
+  return readManualRecord(slot);
+}
+
+export async function saveManualCampaign(
+  slot: ManualSaveSlotId,
+  name: string,
+  expectedRevision: number,
+  session: BrowserGameSession,
+): Promise<ManualSaveSummary | null> {
+  if (!canSaveManually(session)) throw new Error("입력 차례에서 수동 저장을 할 수 있습니다.");
+  const checkpoint = session.replay.snapshots.at(-1)!;
+  const snapshots = checkpoint.afterCommandCount === 0 ? [checkpoint] : [session.replay.snapshots[0]!, checkpoint];
+  const summary: ManualSaveSummary = {
+    slot, name: name.trim().slice(0, 35) || `저장 ${slot}`, revision: expectedRevision + 1,
+    scenarioId: session.state.scenarioId, factionId: session.state.playerFactionId,
+    year: session.state.year, month: session.state.month, savedAt: new Date().toISOString(),
+  };
+  const record: ManualSaveRecord = {
+    schemaVersion: 2, rulesetVersion: RULESET_VERSION, rngVersion: RNG_VERSION,
+    summary, replay: { ...session.replay, snapshots }, monthProgress: session.monthProgress,
+  };
+  const database = await openSaveDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction("sessions", "readwrite");
+    const store = transaction.objectStore("sessions");
+    const key = manualSaveKey(slot);
+    const read = store.get(key);
+    let result: ManualSaveSummary | null = null;
+    read.onsuccess = () => {
+      try {
+        const revision = read.result === undefined ? 0 : manualRecord(read.result, slot).summary.revision;
+        if (revision !== expectedRevision) return;
+        store.put(record, key);
+        result = summary;
+      } catch (error) {
+        transaction.abort();
+        reject(error);
+      }
+    };
+    transaction.oncomplete = () => {
+      database.close();
+      resolve(result);
+    };
+    transaction.onabort = () => {
+      database.close();
+      reject(transaction.error ?? new Error("수동 저장을 완료하지 못했습니다."));
+    };
+  });
+}
+
+function manualSaveKey(slot: ManualSaveSlotId): string {
+  return `slot-${slot}`;
+}
+
+async function readManualRecord(slot: ManualSaveSlotId): Promise<ManualSaveRecord | null> {
+  const stored = await readIndexedStore<unknown>("sessions", manualSaveKey(slot));
+  return stored === undefined ? null : manualRecord(stored, slot);
+}
+
+function manualRecord(stored: unknown, slot: ManualSaveSlotId): ManualSaveRecord {
+  if (typeof stored !== "object" || stored === null) throw new Error(`저장 ${slot}의 형식을 읽을 수 없습니다.`);
+  const record = stored as Partial<ManualSaveRecord>;
+  if (record.schemaVersion !== 2 || record.rulesetVersion !== RULESET_VERSION || record.rngVersion !== RNG_VERSION
+    || record.summary?.slot !== slot || !Number.isSafeInteger(record.summary.revision) || record.summary.revision < 1
+    || typeof record.summary.name !== "string" || !isReplayDocument(record.replay, true)
+    || !record.replay.snapshots.every(isSnapshot) || (record.monthProgress !== null && !isMonthProgress(record.monthProgress))) {
+    throw new Error(`저장 ${slot}의 형식을 읽을 수 없습니다.`);
+  }
+  return stored as ManualSaveRecord;
+}
