@@ -507,3 +507,69 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
   .top-controls { grid-column: 1 / -1; justify-content: flex-end; }
   .main-grid { grid-template-columns: minmax(0, 1fr) 320px; }
 }
+
+.campaign-title {
+  min-height: 100vh;
+  padding: clamp(24px, 5vw, 78px) clamp(18px, 7vw, 112px);
+  background: radial-gradient(ellipse at 15% 8%, #283430 0, #141f24 44%, #10171c 100%);
+}
+.title-header { display: flex; gap: 24px; align-items: flex-end; justify-content: space-between; margin: 0 auto 30px; max-width: 1170px; }
+.title-header h1 { margin: 8px 0 0; font-weight: 750; font-size: clamp(42px, 6.3vw, 88px); line-height: 1; letter-spacing: -.06em; color: #f2e7d1; }
+.title-header h1 span { color: var(--gold-bright); }
+.title-header .eyebrow { font-size: 13px; }
+.title-continue { display: grid; text-align: left; min-width: 220px; padding: 14px 18px; gap: 4px; }
+.title-continue strong { font-size: 15px; }
+.title-continue small { font-size: 12px; }
+.title-grid { display: grid; grid-template-columns: minmax(260px, 4fr) minmax(360px, 5fr); gap: 16px; max-width: 1170px; margin: 0 auto; }
+.title-panel { min-width: 0; padding: clamp(16px, 3vw, 30px); }
+.title-panel h2 { font-size: 18px; color: #efdfc4; margin: 0 0 14px; }
+.title-campaigns, .title-rulers { display: grid; gap: 8px; }
+.title-campaign, .title-rulers button {
+  font: inherit;
+  cursor: pointer;
+  color: #e4e2d7;
+  background: #111c24;
+  border: 1px solid #425257;
+  border-radius: 10px;
+  padding: 11px 14px;
+  text-align: left;
+}
+.title-campaign { display: grid; gap: 5px; }
+.title-campaign strong { font-size: 21px; }
+.title-campaign small, .title-campaign span, .title-rulers small { color: #a9b7b7; }
+.title-campaign[aria-pressed=true], .title-rulers [aria-pressed=true] { border-color: #caa66b; background: #2b2c25; }
+.title-rulers { grid-template-columns: repeat(auto-fit, minmax(123px, 1fr)); }
+.title-rulers button { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-weight: 650; }
+.title-rulers i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px #a8a097; }
+.title-rulers small { margin-left: auto; }
+.title-briefing { display: grid; grid-template-columns: auto 1fr; gap: 7px 12px; font-size: 13px; line-height: 1.48; margin: 16px 0; }
+.title-briefing dt { color: var(--gold-bright); font-weight: 640; }
+.title-briefing dd { margin: 0; color: #cdd8d6; }
+.title-start { margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; align-items: stretch; }
+.title-start > button, .title-slot-confirm > button { padding: 8px 13px; }
+.title-saves { grid-column: 1 / -1; }
+.title-slot-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.title-slot { display: grid; gap: 7px; border: 1px solid #344649; border-radius: 8px; padding: 10px 12px; }
+.title-slot small { color: #a9b7b7; }
+.title-slot-actions, .title-slot-confirm { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.title-slot-confirm, .title-notice { margin-top: 12px; color: #efdfc4; }
+.title-slot-confirm p { margin: 0 4px; }
+.title-slot-confirm input, .world-map-tools input, .world-map-tools select { background: #131d24; color: #e2dfd1; border: 1px solid #4b5857; border-radius: 6px; padding: 5px 8px; font: inherit; }
+.title-notice { margin-bottom: 0; }
+.world-map-wrap { flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 8px; padding: 6px 16px 10px; }
+.world-map-wrap .strategic-map { flex: 1; min-height: 0; max-height: none; overflow: hidden; }
+.world-map-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #a3b6b3; font-size: 11px; }
+.world-map-tools span { margin-left: auto; }
+.map-zoom { display: flex; gap: 4px; }
+.world-map-wrap .city-label { font-size: 19px; }
+.world-map-wrap .city-troops { font-size: 12px; }
+.world-map-wrap .map-region { font-size: 22px; letter-spacing: .12em; }
+.world-map-wrap .road-crossing { stroke: #8fb8b4; stroke-width: 2.5; stroke-opacity: .7; }
+.world-map-wrap .road-mountain { stroke: #e0bc81; stroke-dasharray: 2 5; stroke-opacity: .6; }
+.world-map-wrap .road-fortress { stroke: #e0bc81; stroke-width: 2.4; stroke-opacity: .6; }
+.capital-mark { fill: #f7ecd7; font-size: 12px; }
+@media (max-width: 750px) {
+  .title-grid { grid-template-columns: 1fr; }
+  .title-header { align-items: flex-start; flex-direction: column; }
+  .title-slot-grid { grid-template-columns: 1fr; }
+}

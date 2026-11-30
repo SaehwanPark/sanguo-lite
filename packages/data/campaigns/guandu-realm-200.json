@@ -74,7 +74,7 @@
     {"id": "gen_caocao", "cityId": "city_xuchang", "factionId": "fac_cao", "loyalty": 100},
     {"id": "gen_xiahoudun", "cityId": "city_chenliu", "factionId": "fac_cao", "loyalty": 90},
     {"id": "gen_yujin", "cityId": "city_puyang", "factionId": "fac_cao", "loyalty": 90},
-    {"id": "gen_caoren", "cityId": "city_guandu", "factionId": "fac_cao", "loyalty": 90},
+    {"id": "gen_caoren", "cityId": "city_guandu", "factionId": "fac_cao", "loyalty": 86},
     {"id": "gen_chengyu", "cityId": "city_runan", "factionId": "fac_cao", "loyalty": 90},
     {"id": "gen_zhangxiu", "cityId": "city_wan", "factionId": "fac_cao", "loyalty": 90},
     {"id": "gen_mateng", "cityId": "city_changan", "factionId": "fac_ma", "loyalty": 100},
@@ -140,7 +140,18 @@
     {"factionA": "fac_liu_biao", "factionB": "fac_sun_ce", "status": "hostile", "expiresAtMonth": null},
     {"factionA": "fac_cao", "factionB": "fac_liu_biao", "status": "hostile", "expiresAtMonth": null}
   ],
-  "events": [],
+  "events": [
+    {
+      "id": "evt_guandu_defense_preparations",
+      "title": "관도 방어 준비",
+      "trigger": { "minYear": 200, "maxYear": 200, "month": 2, "requiredPlayerFactionId": "fac_cao", "requiredCityOwner": { "cityId": "city_guandu", "factionId": "fac_cao" }, "requiredGeneralInCity": null, "onceOnly": true },
+      "narrative": "업의 원소군이 황하 맞은편에 병력을 모으고 있습니다. 조인이 관도의 수비대에 하사품을 보내 달라고 청했습니다.",
+      "choices": [
+        { "id": "reward_garrison", "label": "수비대에 하사품을 보낸다", "hint": "금 250을 지불해 조인의 충성도를 12 올립니다.", "effects": [{ "type": "adjustFactionGold", "factionId": "fac_cao", "delta": -250 }, { "type": "adjustGeneralLoyalty", "generalId": "gen_caoren", "delta": 12 }] },
+        { "id": "keep_reserve", "label": "하사품 없이 수비를 점검한다", "hint": "비용 없이 수비대의 보고를 받습니다.", "effects": [] }
+      ]
+    }
+  ],
   "briefings": [
     {"factionId": "fac_cao", "recommended": true, "goal": "관도와 허창을 잇는 중원 방어선을 유지하세요.", "threat": "원소군은 업에서 관도로, 유비군은 소패에서 진류로 접근할 수 있습니다.", "suggestion": "허창의 상업을 확충하고 관도 수비를 확인하세요."},
     {"factionId": "fac_yuan", "recommended": false, "goal": "업의 병력을 집중해 관도를 압박하세요.", "threat": "남쪽 전선이 길어지면 북평이 요동에 노출됩니다.", "suggestion": "업과 평원의 인접로를 비교해 첫 진출로를 정하세요."},

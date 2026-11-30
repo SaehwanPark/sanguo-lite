@@ -96,6 +96,21 @@ function buildWorld(
       throw new Error(`${files.placement}: $.factions[${index}].capitalCityId must belong to the faction.`);
     }
     capitals[faction.id] = home.id;
+    const ownCities = new Map(scenario.cities.filter((city) => city.factionId === faction.id).map((city) => [city.id, city]));
+    const supplied = new Set<CityId>();
+    const pending = [home.id];
+    while (pending.length > 0) {
+      const cityId = pending.pop()!;
+      const city = ownCities.get(cityId);
+      if (city === undefined || supplied.has(cityId)) continue;
+      supplied.add(cityId);
+      pending.push(...city.adjacentCityIds);
+    }
+    for (const city of ownCities.values()) {
+      if (city.isSupplied !== supplied.has(city.id)) {
+        throw new Error(`${files.placement}: $.cities (${city.id}).isSupplied disagrees with the route from ${home.id}.`);
+      }
+    }
   }
   const briefings = start.briefings.map((item, index) => {
     const faction = scenario.factions.find(({ id }) => id === item.factionId);
