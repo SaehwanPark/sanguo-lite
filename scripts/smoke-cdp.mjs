@@ -15,7 +15,8 @@ async function waitFor(read, label) {
 let lastDiscovery;
 const page = await waitFor(async () => {
   try {
-    const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) => response.json());
+    const targets = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1200) })
+      .then((response) => response.json());
     lastDiscovery = targets.map(({ type, url }) => ({ type, url }));
     return targets.find(({ type, url }) => type === "page" && /tauri|127\.0\.0\.1|localhost/.test(url));
   } catch (error) {

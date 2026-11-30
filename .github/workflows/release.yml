@@ -91,16 +91,21 @@ jobs:
           if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
           $app = Get-ChildItem $installation -Filter sanguo-lite.exe -Recurse | Select-Object -First 1
           if ($null -eq $app) { throw "Installed executable was not found" }
-          $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP 'sanguo-webview'
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --disable-background-networking --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=tauri.localhost'
-          $game = Start-Process $app.FullName -PassThru
+          # Elevated WebView2 hosts read machine policy instead of environment overrides.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $policy -Force | Out-Null
+          New-ItemProperty -Path $policy -Name $app.Name -PropertyType String -Value '--remote-debugging-port=9222 --disable-background-networking --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=tauri.localhost' -Force | Out-Null
           try {
+            $game = Start-Process $app.FullName -PassThru
             node scripts/smoke-cdp.mjs 9222
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
-            $game.Refresh()
-            if ($game.HasExited) { Write-Host "Game process exited with $($game.ExitCode)" }
-            Stop-Process -Id $game.Id -ErrorAction SilentlyContinue
+            if ($null -ne $game) {
+              $game.Refresh()
+              if ($game.HasExited) { Write-Host "Game process exited with $($game.ExitCode)" }
+              Stop-Process -Id $game.Id -ErrorAction SilentlyContinue
+            }
+            Remove-ItemProperty -Path $policy -Name $app.Name
           }
       - name: Check the macOS installer image
         if: runner.os == 'macOS'
