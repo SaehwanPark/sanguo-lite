@@ -345,9 +345,6 @@ export function App() {
   const newGameDialogReturnFocusRef = useRef<HTMLElement | null>(null);
   const cancelNewGameButton = useRef<HTMLButtonElement>(null);
   const monthCloseButtonRef = useRef<HTMLButtonElement>(null);
-  const headerContentRef = useRef<HTMLElement>(null);
-  const mainContentRef = useRef<HTMLElement>(null);
-  const historyContentRef = useRef<HTMLElement>(null);
   const eventReturnFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -1009,15 +1006,8 @@ export function App() {
     || (session === null && (saveStatus.kind === "recovery" || saveStatus.kind === "unavailable"));
   const isCampaignOutcomeOpen = pageMode === "game" && state?.phase === "ended";
 
-  useLayoutEffect(() => {
-    for (const element of [headerContentRef.current, mainContentRef.current, historyContentRef.current]) {
-      if (element === null) continue;
-      const isInactive = isEventDialogOpen || isSaveDialogOpen || confirmNewGame || isCampaignOutcomeOpen;
-      element.inert = isInactive;
-      if (isInactive) element.setAttribute("aria-hidden", "true");
-      else element.removeAttribute("aria-hidden");
-    }
-  }, [isEventDialogOpen, isSaveDialogOpen, confirmNewGame, isCampaignOutcomeOpen]);
+  const backgroundInactive = isEventDialogOpen || isSaveDialogOpen || confirmNewGame || isCampaignOutcomeOpen;
+  const backgroundAccessibility = { inert: backgroundInactive, "aria-hidden": backgroundInactive ? "true" as const : undefined };
 
   useEffect(() => {
     if (isEventDialogOpen) {
@@ -1057,7 +1047,7 @@ export function App() {
 
   return (
     <div className="app-shell" data-testid="game-shell" data-state={state?.phase ?? "loading"} aria-busy={isApplying}>
-      <header ref={headerContentRef} className="topbar">
+      <header {...backgroundAccessibility} className="topbar">
         <div className="brand-block">
           <div className="brand-seal" aria-hidden="true">SL</div>
           <div>
@@ -1086,7 +1076,7 @@ export function App() {
         </div>
       </header>
 
-      <main ref={mainContentRef} className="main-grid">
+      <main {...backgroundAccessibility} className="main-grid">
         <section className="map-panel panel" aria-label="전략 화면">
           <div className="panel-toolbar">
             <div>
@@ -1107,7 +1097,7 @@ export function App() {
                   </>}
             </div>
           </div>
-          {turnBeat !== null && <div className="opponent-progress" data-testid="opponent-progress" data-state={paused ? "paused" : "playing"}>
+          {turnBeat === null ? <div hidden /> : <div className="opponent-progress" data-testid="opponent-progress" data-state={paused ? "paused" : "playing"}>
             <span role="status"><i aria-hidden="true" style={{ backgroundColor: state?.factions[turnBeat.factionId ?? ""]?.color ?? "#ad9a72" }} />
               {paused ? "일시 정지 · " : ""}{turnBeat.label}
               {turnBeat.group === "strategy" && turnBeat.cityIds.length === 2 && <small>
@@ -1194,7 +1184,7 @@ export function App() {
         </aside>
       </main>
 
-      <footer ref={historyContentRef} className="history-panel panel" aria-label="명령 결과 기록" data-testid="event-log">
+      <footer {...backgroundAccessibility} className="history-panel panel" aria-label="명령 결과 기록" data-testid="event-log">
         <div className={`history-heading ${vulnerableFronts.length > 0 ? "has-frontline-risk" : ""}`}>
           <div>
             <p className="eyebrow">기록 · 시드 {session?.replay.seed ?? seed}</p>

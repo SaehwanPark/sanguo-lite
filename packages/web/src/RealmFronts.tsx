@@ -28,7 +28,7 @@ export function RealmFronts({ state, replay, selected, onCity, onApply, busy }: 
       || Number(right.front) - Number(left.front) || left.city.name.localeCompare(right.city.name, "ko"));
   const shown = own.filter(({ city, front }) => filter === "all" || (filter === "front" && front)
     || (filter === "isolated" && !city.isSupplied) || (filter === "delegated" && city.delegationPolicy !== null));
-  const targets = own.filter(({ city }) => checked.includes(city.id) && city.delegationPolicy !== policy).map(({ city }) => city.id);
+  const targets = shown.filter(({ city }) => checked.includes(city.id) && city.delegationPolicy !== policy).map(({ city }) => city.id);
   const canEdit = state.phase === "strategy" && !busy;
   const notable = replay?.domainEvents.filter(({ event }) => event.type === "citySupplyChanged"
     || event.type === "cityCaptured" || event.type === "capitalRelocated" || event.type === "factionEliminated")
