@@ -1,8 +1,11 @@
 import {
-  planAutomaticActions,
-  planAutomaticBattleTurn,
+  beginMonthClose,
+  nextMonthCommand,
+  nextOpponentBattleCommand,
+  nextPlayerBattleCommand,
+  type MonthProgress,
 } from "../../core/src/automation.js";
-import { listLegalCommands, stepGame } from "../../core/src/game.js";
+import { stepGame } from "../../core/src/game.js";
 import { createRng } from "../../core/src/rng.js";
 import { createInitialState } from "../../core/src/state.js";
 import type {
@@ -13,19 +16,27 @@ import type {
   RngState,
   ScenarioData,
 } from "../../core/src/model.js";
-import type { ReplayDocument, ReplayEvent, ReplayOutcome } from "../../core/src/replay.js";
+import type { ReplayCommand, ReplayDocument, ReplayEvent, ReplayOutcome, ReplaySnapshot } from "../../core/src/replay.js";
 
 const SAVED_REPLAY_KEY = "sanguo-lite:last-replay";
 const SAVED_GAME_KEY = "sanguo-lite:current-game";
 const SAVE_DATABASE_NAME = "sanguo-lite-saves";
-const SAVE_DATABASE_VERSION = 1;
+const SAVE_DATABASE_VERSION = 2;
+const RULESET_VERSION = 1;
+const RNG_VERSION = 1;
 const CURRENT_GAME_KEY = "current";
+const LEGACY_GAME_BACKUP_KEY = "pre-m6";
 const SAVED_REPLAY_IDB_KEY = "last";
+
+type SaveSlotIdentity = { readonly sessionId: string; readonly revision: number } | { readonly raw: string };
 
 export interface BrowserSessionPersistence {
   readonly sessionId: string;
   readonly revision: number;
   readonly allowReplacement: boolean;
+  readonly replacementOf?: SaveSlotIdentity;
+  readonly monthProgress?: MonthProgress | null;
+  readonly formatVersion?: 2;
 }
 
 export interface BrowserGameSession {
@@ -34,15 +45,40 @@ export interface BrowserGameSession {
   readonly rng: RngState;
   readonly replay: ReplayDocument;
   readonly persistence: BrowserSessionPersistence;
+  readonly monthProgress: MonthProgress | null;
+  readonly commitId: string;
   readonly restoreMode: "new" | "replayed" | "checkpoint";
 }
 
 export interface SavedGameRecord {
+  readonly sessionId: string;
+  readonly revision: number;
+  readonly savedAt: string;
+  readonly checkpoint: ReplaySnapshot;
+  readonly commandCount: number;
+}
+
+interface LegacyGameRecord {
   readonly schemaVersion: 1;
   readonly sessionId: string;
   readonly revision: number;
   readonly savedAt: string;
   readonly replay: ReplayDocument;
+}
+
+interface StoredGameRecord extends SavedGameRecord {
+  readonly schemaVersion: 2;
+  readonly rulesetVersion: typeof RULESET_VERSION;
+  readonly rngVersion: typeof RNG_VERSION;
+  readonly commitId: string;
+  readonly initial: ReplaySnapshot;
+  readonly replay: Omit<ReplayDocument, "commands" | "domainEvents" | "snapshots">;
+  readonly monthProgress: MonthProgress | null;
+}
+
+interface StoredCommand {
+  readonly entry: ReplayCommand;
+  readonly events: readonly ReplayEvent[];
 }
 
 export type SavedGameLoadResult =
@@ -54,20 +90,13 @@ export type SavedGameLoadResult =
       readonly savedAt: string;
       readonly source: "indexeddb" | "legacy";
     }
-  | { readonly status: "recovery"; readonly raw: string; readonly reason: string }
+  | { readonly status: "recovery"; readonly raw: string; readonly reason: string; readonly replacementOf?: SaveSlotIdentity }
   | { readonly status: "unavailable"; readonly reason: string };
 
 export type PersistGameResult =
   | { readonly status: "saved"; readonly record: SavedGameRecord }
   | { readonly status: "conflict"; readonly latest: SavedGameRecord | null }
   | { readonly status: "failed"; readonly reason: string; readonly lastSaved: SavedGameRecord | null };
-
-interface StoredGameRecord extends SavedGameRecord {
-  readonly schemaVersion: 1;
-}
-
-const lastKnownRevisions = new Map<string, number>();
-const gameSaveQueues = new Map<string, Promise<unknown>>();
 
 export type BrowserApplyResult =
   | {
@@ -110,7 +139,7 @@ export async function createBrowserSession(
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
   };
-  return { scenario, state, rng, replay, persistence, restoreMode: "new" };
+  return { scenario, state, rng, replay, persistence, monthProgress: persistence.monthProgress ?? null, commitId: crypto.randomUUID(), restoreMode: "new" };
 }
 
 export async function restoreBrowserSession(
@@ -124,30 +153,144 @@ export async function restoreBrowserSession(
   },
 ): Promise<BrowserGameSession | null> {
   try {
-    if (!isReplayDocument(replay) || replay.scenarioId !== scenario.id) {
-      return null;
-    }
-    const scenarioMatches = replay.scenarioDigest === await digestScenario(scenarioSource);
-    if (!scenarioMatches) {
-      const checkpoint = replay.snapshots.at(-1);
-      if (checkpoint === undefined || !isGameState(checkpoint.state) || !isRngState(checkpoint.rng)) {
-        return null;
-      }
-      const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence);
-      return { ...base, state: checkpoint.state, rng: checkpoint.rng, replay, restoreMode: "checkpoint" };
-    }
+    const compact = persistence.formatVersion === 2;
+    if (!isReplayDocument(replay, compact) || replay.scenarioId !== scenario.id) return null;
+    const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence);
+    const scenarioMatches = replay.scenarioDigest === base.replay.scenarioDigest;
+    const initial = scenarioMatches ? base.replay.snapshots[0]! : replay.snapshots[0];
+    if (!isSnapshot(initial) || initial.afterCommandCount !== 0 || initial.state.scenarioId !== replay.scenarioId
+      || initial.state.playerFactionId !== replay.activeFactionId) return null;
 
-    let restored = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence);
-    for (const entry of replay.commands) {
-      if (entry.index !== restored.replay.commands.length) {
-        return null;
+    let { state, rng } = initial;
+    const snapshots = [initial];
+    const domainEvents: ReplayEvent[] = [];
+    for (const [index, entry] of replay.commands.entries()) {
+      if (entry.index !== index) return null;
+      const result = stepGame(state, entry.command, rng);
+      const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
+      if (!sameJson(outcome, entry.outcome)) return null;
+      if (result.ok) {
+        state = result.nextState;
+        rng = result.nextRng;
+        domainEvents.push(...result.events.map((event) => ({ commandIndex: index, event })));
       }
-      restored = appendCommand(restored, entry.command).session;
+      snapshots.push({ afterCommandCount: index + 1, state, rng });
     }
-    return JSON.stringify(restored.replay) === JSON.stringify(replay) ? { ...restored, restoreMode: "replayed" } : null;
+    if (!sameJson(domainEvents, replay.domainEvents) || !replay.snapshots.every((snapshot) =>
+      snapshot !== null && sameJson(snapshot, snapshots[snapshot.afterCommandCount]))) return null;
+    const denseReplay = { ...replay, snapshots };
+    const monthProgress = compact
+      ? persistence.monthProgress ?? null
+      : persistence.monthProgress ?? (state.phase === "strategy" || state.phase === "battle"
+        ? recoverLegacyMonthProgress(denseReplay) : null);
+    if (monthProgress !== null && (!isMonthProgress(monthProgress) || !validProgressForState(monthProgress, state))) return null;
+    return {
+      ...base, state, rng, replay: denseReplay, monthProgress,
+      restoreMode: scenarioMatches ? "replayed" : "checkpoint",
+    };
   } catch {
     return null;
   }
+}
+
+function recoverLegacyMonthProgress(replay: ReplayDocument): MonthProgress | null {
+  const lastSettlement = [...replay.commands].reverse().find((entry) => entry.outcome.ok && entry.command.type === "endTurn")?.index ?? -1;
+  const start = [...replay.domainEvents].reverse().find((entry) => entry.commandIndex > lastSettlement
+    && entry.event.type === "battleStarted" && entry.event.defenderFactionId === replay.activeFactionId);
+  if (start?.event.type !== "battleStarted") return null;
+  const attacker = start.event.attackerFactionId;
+  const march = replay.commands[start.commandIndex]?.command;
+  if (march?.type !== "aiAction" || march.command.type !== "march") return null;
+  const source = march.command.sourceCityId;
+  const firstAction = replay.commands.find(({ index, command }) => index > lastSettlement
+    && command.type === "aiAction" && command.factionId === attacker);
+  if (firstAction === undefined) return null;
+  const before = replay.snapshots[firstAction.index]!.state;
+  const factionIndex = Object.keys(before.factions).sort().filter((id) => id !== before.playerFactionId).indexOf(attacker);
+  const remainingCities = Object.values(before.cities)
+    .filter((city) => city.factionId === attacker && city.id > source)
+    .map((city) => city.id).sort();
+  return { ...beginMonthClose("auto", "player"), factionIndex, remainingCities, marched: true };
+}
+
+function validProgressForState(progress: MonthProgress, state: GameState): boolean {
+  return (state.phase === "strategy" || state.phase === "battle")
+    && progress.factionIndex <= Object.keys(state.factions).length - 1
+    && (progress.remainingCities === null || progress.remainingCities.every((id) => state.cities[id] !== undefined));
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+export interface BrowserCommandBoundary {
+  readonly session: BrowserGameSession;
+  readonly command: GameCommand;
+  readonly automatic: boolean;
+  readonly outcome: ReplayOutcome;
+  readonly events: readonly DomainEvent[];
+}
+
+/** The consumer commits each yielded result before advancing the iterator or publishing it. */
+export function* advanceBrowserCommand(
+  session: BrowserGameSession,
+  command: GameCommand | null,
+  options: { readonly manualPlayerDefense?: boolean } = {},
+): Generator<BrowserCommandBoundary, string | null> {
+  if (session.state.phase === "ended") return "캠페인이 종료되어 더 이상 명령을 실행할 수 없습니다.";
+  if (command?.type === "aiAction" || command?.type === "delegatedAction") return "자동 행동은 턴 종료 정책이 생성합니다.";
+
+  let current = session;
+  const monthClosing = current.state.phase === "strategy"
+    && (command?.type === "endTurn" || (command === null && session.monthProgress !== null));
+  if (monthClosing) {
+    const defensePolicy = options.manualPlayerDefense === undefined
+      ? current.monthProgress?.defensePolicy ?? "automatic"
+      : options.manualPlayerDefense ? "player" : "automatic";
+    current = {
+      ...current,
+      monthProgress: { ...(current.monthProgress ?? beginMonthClose("auto", defensePolicy)), defensePolicy },
+    };
+  } else if (command !== null) {
+    if (current.monthProgress !== null && current.state.phase === "strategy") {
+      return "월 마감을 이어간 뒤 다른 전략 명령을 실행할 수 있습니다.";
+    }
+    const result = applyBoundary(current, command, false, current.monthProgress);
+    yield result;
+    if (!result.outcome.ok) return `명령이 거절되었습니다: ${result.outcome.error.code}`;
+    current = result.session;
+  }
+
+  const continueMonth = monthClosing || (command === null && session.monthProgress !== null
+    && (session.monthProgress.defensePolicy === "automatic"
+      || (session.state.phase === "battle" && session.state.battle?.defenderFactionId !== session.state.playerFactionId)));
+  while (true) {
+    const progress = current.monthProgress;
+    const month = continueMonth && progress !== null ? nextMonthCommand(current.state, progress) : null;
+    const next = month?.command ?? (continueMonth ? null
+      : nextPlayerBattleCommand(current.state) ?? nextOpponentBattleCommand(current.state));
+    if (next === null) return null;
+    const result = applyBoundary(current, next, next.type !== "endTurn", month === null ? progress : month.progress);
+    if (!result.outcome.ok) return `자동 명령 '${next.type}'이 거절되었습니다: ${result.outcome.error.code}`;
+    yield result;
+    current = result.session;
+  }
+}
+
+function applyBoundary(
+  session: BrowserGameSession,
+  command: GameCommand,
+  automatic: boolean,
+  progress: MonthProgress | null,
+): BrowserCommandBoundary {
+  const recorded = appendCommand(session, command);
+  const nextProgress = recorded.session.state.phase === "ended" ? null : progress;
+  return {
+    ...recorded,
+    command,
+    automatic,
+    session: { ...recorded.session, monthProgress: nextProgress, commitId: crypto.randomUUID() },
+  };
 }
 
 export function applyBrowserCommand(
@@ -155,168 +298,22 @@ export function applyBrowserCommand(
   command: GameCommand,
   options: { readonly manualPlayerDefense?: boolean } = {},
 ): BrowserApplyResult {
-  if (session.state.phase === "ended") {
-    return {
-      ok: false,
-      session,
-      error: "캠페인이 종료되어 더 이상 명령을 실행할 수 없습니다.",
-      events: [],
-      automaticCommands: [],
-    };
-  }
-  if (command.type === "aiAction" || command.type === "delegatedAction") {
-    return {
-      ok: false,
-      session,
-      error: "자동 행동은 턴 종료 정책이 생성합니다.",
-      events: [],
-      automaticCommands: [],
-    };
-  }
-
+  const actions = advanceBrowserCommand(session, command, options);
+  const automaticCommands: GameCommand[] = [];
+  const events: DomainEvent[] = [];
   let current = session;
-  let automaticCommands: GameCommand[] = [];
-  let events: DomainEvent[] = [];
-  if (command.type === "endTurn") {
-    const plan = planAutomaticActions(current.state, current.rng, "auto", options.manualPlayerDefense ? "player" : "automatic");
-    if (!plan.ok) {
-      return {
-        ok: false,
-        session,
-        error: `자동 진행을 완료하지 못했습니다 ('${plan.command.type}', ${plan.error.code}). 현재 판은 그대로 보존했습니다. 화면에서 가능한 명령을 확인해 진행을 이어가세요.`,
-        events: [],
-        automaticCommands,
-      };
+  let commandIndex = session.replay.commands.length;
+  for (let step = actions.next(); ; step = actions.next()) {
+    if (step.done) {
+      return step.value === null
+        ? { ok: true, session: current, commandIndex, outcome: { ok: true }, events, automaticCommands }
+        : { ok: false, session: current, error: step.value, events, automaticCommands };
     }
-    for (const automaticCommand of plan.commands) {
-      const recorded = appendCommand(current, automaticCommand);
-      current = recorded.session;
-      automaticCommands.push(automaticCommand);
-      events = [...events, ...recorded.events];
-      if (!recorded.outcome.ok) {
-        return {
-          ok: false,
-          session: current,
-          error: `자동 명령 '${automaticCommand.type}'이 거절되었습니다: ${recorded.outcome.error.code}`,
-          events,
-          automaticCommands,
-        };
-      }
-    }
-    if (current.state.phase === "ended") {
-      const lastCommandIndex = current.replay.commands.at(-1)?.index ?? current.replay.commands.length - 1;
-      return {
-        ok: true,
-        session: current,
-        commandIndex: lastCommandIndex,
-        outcome: { ok: true },
-        events,
-        automaticCommands,
-      };
-    }
-    if (options.manualPlayerDefense
-      && current.state.phase === "battle"
-      && current.state.battle?.defenderFactionId === current.state.playerFactionId
-      && current.state.battle.activeFactionId === current.state.playerFactionId) {
-      return {
-        ok: true,
-        session: current,
-        commandIndex: Math.max(0, current.replay.commands.length - 1),
-        outcome: { ok: true },
-        events,
-        automaticCommands,
-      };
-    }
+    current = step.value.session;
+    events.push(...step.value.events);
+    if (step.value.automatic) automaticCommands.push(step.value.command);
+    if (!step.value.automatic || command.type === "endTurn") commandIndex = current.replay.commands.length - 1;
   }
-
-  const commandIndex = current.replay.commands.length;
-  const recorded = appendCommand(current, command);
-  current = recorded.session;
-  events = [...events, ...recorded.events];
-  if (!recorded.outcome.ok) {
-    return {
-      ok: false,
-      session: current,
-      error: `명령이 거절되었습니다: ${recorded.outcome.error.code}`,
-      events,
-      automaticCommands,
-    };
-  }
-
-  const isPlayerBattleAction = command.type === "moveBattleUnit"
-    || command.type === "waitBattleUnit"
-    || command.type === "attackBattleUnit"
-    || command.type === "useBattleTactic";
-  let shouldRunOpponentTurn = command.type === "endBattleTurn";
-  if (recorded.outcome.ok && isPlayerBattleAction
-    && session.state.phase === "battle"
-    && session.state.battle?.activeFactionId === session.state.playerFactionId
-    && current.state.phase === "battle"
-    && current.state.battle?.activeFactionId === current.state.playerFactionId) {
-    const remainingActions = listLegalCommands(current.state, current.state.playerFactionId).some((candidate) =>
-      candidate.type === "moveBattleUnit"
-      || candidate.type === "waitBattleUnit"
-      || candidate.type === "attackBattleUnit"
-      || candidate.type === "useBattleTactic");
-    if (!remainingActions) {
-      const automaticEndTurn = appendCommand(current, { type: "endBattleTurn" });
-      current = automaticEndTurn.session;
-      automaticCommands.push({ type: "endBattleTurn" });
-      events = [...events, ...automaticEndTurn.events];
-      if (!automaticEndTurn.outcome.ok) {
-        return {
-          ok: false,
-          session: current,
-          error: `자동 전술 명령 'endBattleTurn'이 거절되었습니다: ${automaticEndTurn.outcome.error.code}`,
-          events,
-          automaticCommands,
-        };
-      }
-      shouldRunOpponentTurn = true;
-    }
-  }
-
-  if (shouldRunOpponentTurn) {
-    for (let turn = 0; turn < 2; turn += 1) {
-      if (current.state.phase !== "battle" || current.state.battle?.activeFactionId === current.state.playerFactionId) {
-        break;
-      }
-      const battlePlan = planAutomaticBattleTurn(current.state, current.rng);
-      if (!battlePlan.ok) {
-        return {
-          ok: false,
-          session: current,
-          error: `자동 전술 명령 '${battlePlan.command.type}'이 거절되었습니다: ${battlePlan.error.code}`,
-          events,
-          automaticCommands,
-        };
-      }
-      for (const automaticCommand of battlePlan.commands) {
-        const automaticResult = appendCommand(current, automaticCommand);
-        current = automaticResult.session;
-        automaticCommands.push(automaticCommand);
-        events = [...events, ...automaticResult.events];
-        if (!automaticResult.outcome.ok) {
-          return {
-            ok: false,
-            session: current,
-            error: `자동 전술 명령 '${automaticCommand.type}'이 거절되었습니다: ${automaticResult.outcome.error.code}`,
-            events,
-            automaticCommands,
-          };
-        }
-      }
-    }
-  }
-
-  return {
-    ok: true,
-    session: current,
-    commandIndex,
-    outcome: recorded.outcome,
-    events,
-    automaticCommands,
-  };
 }
 
 function appendCommand(
@@ -349,22 +346,35 @@ function appendCommand(
 
 export async function loadSavedGameSession(): Promise<SavedGameLoadResult> {
   try {
-    const stored = await readIndexedStore<unknown>("sessions", CURRENT_GAME_KEY);
-    if (stored !== undefined) {
-      if (!isStoredGameRecord(stored)) {
+    const { head, commands } = await readCampaign();
+    if (isStoredGameRecord(head) && commands.every(isStoredCommand)) {
+      const replay = {
+        ...head.replay,
+        commands: commands.map((item) => item.entry),
+        domainEvents: commands.flatMap((item) => item.events),
+        snapshots: head.commandCount === 0 ? [head.initial] : [head.initial, head.checkpoint],
+      };
+      if (commands.length === head.commandCount && isReplayDocument(replay, true)) {
         return {
-          status: "recovery",
-          raw: serializeForRecovery(stored),
-          reason: "저장 형식을 읽을 수 없습니다. 원본을 보관한 뒤 새 게임을 선택할 수 있습니다.",
+          status: "ready", replay, savedAt: head.savedAt, source: "indexeddb",
+          persistence: {
+            sessionId: head.sessionId, revision: head.revision, allowReplacement: false,
+            monthProgress: head.monthProgress, formatVersion: 2,
+          },
         };
       }
-      lastKnownRevisions.set(stored.sessionId, stored.revision);
+    }
+    if (isLegacyGameRecord(head)) {
       return {
-        status: "ready",
-        replay: stored.replay,
-        persistence: { sessionId: stored.sessionId, revision: stored.revision, allowReplacement: false },
-        savedAt: stored.savedAt,
-        source: "indexeddb",
+        status: "ready", replay: head.replay, savedAt: head.savedAt, source: "indexeddb",
+        persistence: { sessionId: head.sessionId, revision: head.revision, allowReplacement: false },
+      };
+    }
+    if (head !== undefined) {
+      return {
+        status: "recovery", raw: serializeForRecovery({ head, commands }),
+        reason: "저장 버전이나 명령 기록을 확인할 수 없습니다.",
+        replacementOf: { raw: serializeForRecovery(head) },
       };
     }
   } catch (error) {
@@ -372,104 +382,139 @@ export async function loadSavedGameSession(): Promise<SavedGameLoadResult> {
     if (legacy !== null) return legacy;
     return { status: "unavailable", reason: describeError(error) };
   }
-
-  const legacy = readLegacySavedGame();
-  return legacy ?? { status: "empty" };
+  return readLegacySavedGame() ?? { status: "empty" };
 }
 
-export function persistBrowserSession(session: BrowserGameSession): Promise<PersistGameResult> {
-  const sessionId = session.persistence.sessionId;
-  const previousSave = gameSaveQueues.get(sessionId) ?? Promise.resolve();
-  const queuedSave = previousSave
-    .catch(() => undefined)
-    .then(() => persistBrowserSessionNow(session))
-    .catch(async (error): Promise<PersistGameResult> => ({
-      status: "failed",
-      reason: describeError(error),
-      lastSaved: await readCurrentRecordSafely(),
-    }));
-  gameSaveQueues.set(sessionId, queuedSave);
-  return queuedSave.finally(() => {
-    if (gameSaveQueues.get(sessionId) === queuedSave) gameSaveQueues.delete(sessionId);
+function campaignLogRange(sessionId: string): IDBKeyRange {
+  return IDBKeyRange.bound([sessionId, 0], [sessionId, Number.MAX_SAFE_INTEGER]);
+}
+
+async function readCampaign(): Promise<{ readonly head: unknown; readonly commands: StoredCommand[] }> {
+  const database = await openSaveDatabase();
+  return new Promise((resolve, reject) => {
+    let head: unknown;
+    let commands: StoredCommand[] = [];
+    const transaction = database.transaction(["sessions", "commands"], "readonly");
+    const read = transaction.objectStore("sessions").get(CURRENT_GAME_KEY);
+    read.onsuccess = () => {
+      head = read.result;
+      const sessionId = typeof head === "object" && head !== null && "sessionId" in head ? head.sessionId : null;
+      if (typeof sessionId !== "string") return;
+      const readLog = transaction.objectStore("commands").getAll(campaignLogRange(sessionId));
+      readLog.onsuccess = () => { commands = readLog.result; };
+    };
+    transaction.oncomplete = () => {
+      database.close();
+      resolve({ head, commands });
+    };
+    transaction.onabort = () => {
+      database.close();
+      reject(transaction.error ?? new Error("저장된 진행을 읽지 못했습니다."));
+    };
   });
+}
+
+export async function persistBrowserSession(session: BrowserGameSession): Promise<PersistGameResult> {
+  try {
+    return await persistBrowserSessionNow(session);
+  } catch (error) {
+    return { status: "failed", reason: describeError(error), lastSaved: null };
+  }
 }
 
 async function persistBrowserSessionNow(session: BrowserGameSession): Promise<PersistGameResult> {
-  let database: IDBDatabase;
-  try {
-    database = await openSaveDatabase();
-  } catch (error) {
-    return { status: "failed", reason: describeError(error), lastSaved: await readCurrentRecordSafely() };
-  }
-
-  const expectedRevision = lastKnownRevisions.get(session.persistence.sessionId) ?? session.persistence.revision;
+  const database = await openSaveDatabase();
+  const { sessionId, revision, allowReplacement, replacementOf } = session.persistence;
   return new Promise((resolve) => {
-    let conflictRecord: SavedGameRecord | null = null;
-    let lastSaved: SavedGameRecord | null = null;
-    let failedReason: string | null = null;
-    const transaction = database.transaction("sessions", "readwrite");
+    const transaction = database.transaction(["sessions", "commands"], "readwrite");
     const sessions = transaction.objectStore("sessions");
-    const readCurrent = sessions.get(CURRENT_GAME_KEY);
-
-    readCurrent.onsuccess = () => {
-      const currentValue: unknown = readCurrent.result;
-      const current = currentValue === undefined ? null : isStoredGameRecord(currentValue) ? currentValue : null;
-      lastSaved = current;
-      const currentExists = currentValue !== undefined;
-      const isSameRevision = current !== null
-        && current.sessionId === session.persistence.sessionId
-        && current.revision === expectedRevision;
-      const isFirstSave = !currentExists && expectedRevision === 0;
-      const canReplaceDifferentGame = currentExists
-        && session.persistence.allowReplacement
-        && (current === null || current.sessionId !== session.persistence.sessionId);
-
-      if (!(isSameRevision || isFirstSave || canReplaceDifferentGame)) {
-        conflictRecord = current;
-        failedReason = current === null ? "저장된 진행의 형식을 읽을 수 없습니다." : null;
-        transaction.abort();
+    const log = transaction.objectStore("commands");
+    const read = sessions.get(CURRENT_GAME_KEY);
+    let lastSaved: SavedGameRecord | null = null;
+    let result: PersistGameResult | null = null;
+    let failure: string | null = null;
+    read.onsuccess = () => {
+      const raw: unknown = read.result;
+      const current = isStoredGameRecord(raw) || isLegacyGameRecord(raw) ? raw : null;
+      lastSaved = summarizeRecord(current);
+      if (current?.schemaVersion === 2 && current.sessionId === sessionId && current.commitId === session.commitId) {
+        result = { status: "saved", record: current };
+        return;
+      }
+      const sameRevision = current?.sessionId === sessionId && current.revision === revision;
+      const replacingConfirmed = allowReplacement && replacementOf !== undefined && (
+        "raw" in replacementOf ? replacementOf.raw === serializeForRecovery(raw)
+          : current?.sessionId === replacementOf.sessionId && current.revision === replacementOf.revision
+      );
+      const canStart = revision === 0 && (raw === undefined || replacingConfirmed);
+      if (!sameRevision && !canStart) {
+        result = { status: "conflict", latest: lastSaved };
         return;
       }
 
-      const revision = isSameRevision ? expectedRevision + 1 : 1;
-      const record: StoredGameRecord = {
-        schemaVersion: 1,
-        sessionId: session.persistence.sessionId,
-        revision,
-        savedAt: new Date().toISOString(),
-        replay: session.replay,
+      const { commands, domainEvents, snapshots, ...replay } = session.replay;
+      const commandCount = commands.length;
+      const offset = sameRevision && current.schemaVersion === 2 ? current.commandCount : 0;
+      if (sameRevision && commandCount !== (lastSaved?.commandCount ?? 0) + 1) {
+        result = { status: "conflict", latest: lastSaved };
+        return;
+      }
+      const stored: StoredGameRecord = {
+        schemaVersion: 2, rulesetVersion: RULESET_VERSION, rngVersion: RNG_VERSION,
+        sessionId, revision: sameRevision ? revision + 1 : 1, savedAt: new Date().toISOString(),
+        commitId: session.commitId, replay, commandCount,
+        initial: snapshots[0]!, checkpoint: snapshots.at(-1)!, monthProgress: session.monthProgress,
       };
-      sessions.put(record, CURRENT_GAME_KEY);
-      transaction.oncomplete = () => {
-        database.close();
-        lastKnownRevisions.set(record.sessionId, record.revision);
+      try {
+        if (!sameRevision && raw !== undefined) log.clear();
+        if (current?.schemaVersion === 1) sessions.put(current, LEGACY_GAME_BACKUP_KEY);
+        if (raw === undefined) {
+          const legacyCopy = readLegacyRawSave();
+          if (legacyCopy !== null) sessions.put(legacyCopy, LEGACY_GAME_BACKUP_KEY);
+        }
+        const eventsByIndex = new Map<number, ReplayEvent[]>();
+        for (let index = domainEvents.length - 1; index >= 0; index -= 1) {
+          const event = domainEvents[index]!;
+          if (event.commandIndex < offset) break;
+          const group = eventsByIndex.get(event.commandIndex) ?? [];
+          group.push(event);
+          eventsByIndex.set(event.commandIndex, group);
+        }
+        for (const entry of commands.slice(offset)) {
+          const row: StoredCommand = { entry, events: eventsByIndex.get(entry.index)?.reverse() ?? [] };
+          log.add(row, [sessionId, entry.index]);
+        }
+        sessions.put(stored, CURRENT_GAME_KEY);
+        result = { status: "saved", record: stored };
+      } catch (error) {
+        failure = describeError(error);
+        transaction.abort();
+      }
+    };
+    transaction.oncomplete = () => {
+      database.close();
+      if (result?.status === "saved") {
         try {
           localStorage.removeItem(SAVED_GAME_KEY);
         } catch {
-          // A durable IndexedDB save is already available if legacy cleanup fails.
+          // The IndexedDB commit remains available if legacy storage cannot be accessed.
         }
-        resolve({ status: "saved", record });
-      };
+      }
+      resolve(result ?? { status: "failed", reason: "저장 결과를 확인하지 못했습니다.", lastSaved });
     };
-
-    readCurrent.onerror = () => {
-      failedReason = readCurrent.error?.message ?? "저장된 진행을 읽지 못했습니다.";
-      transaction.abort();
-    };
-
     transaction.onabort = () => {
       database.close();
-      if (conflictRecord !== null || failedReason === "저장된 진행의 형식을 읽을 수 없습니다.") {
-        resolve({ status: "conflict", latest: conflictRecord });
-        return;
-      }
-      resolve({ status: "failed", reason: failedReason ?? transaction.error?.message ?? "저장 작업이 중단되었습니다.", lastSaved });
-    };
-
-    transaction.onerror = () => {
-      failedReason ??= transaction.error?.message ?? "저장 작업에 실패했습니다.";
+      resolve({ status: "failed", reason: failure ?? transaction.error?.message ?? "저장 작업이 중단되었습니다.", lastSaved });
     };
   });
+}
+
+function summarizeRecord(record: StoredGameRecord | LegacyGameRecord | null): SavedGameRecord | null {
+  if (record === null || record.schemaVersion === 2) return record;
+  return {
+    sessionId: record.sessionId, revision: record.revision, savedAt: record.savedAt,
+    checkpoint: record.replay.snapshots.at(-1)!, commandCount: record.replay.commands.length,
+  };
 }
 
 export async function loadSavedReplayDocument(): Promise<ReplayDocument | null> {
@@ -496,6 +541,14 @@ export async function persistReplayDocument(replay: ReplayDocument): Promise<boo
   }
 }
 
+function readLegacyRawSave(): string | null {
+  try {
+    return localStorage.getItem(SAVED_GAME_KEY);
+  } catch {
+    return null;
+  }
+}
+
 function readLegacySavedGame(): SavedGameLoadResult | null {
   try {
     const serialized = localStorage.getItem(SAVED_GAME_KEY);
@@ -514,21 +567,56 @@ function readLegacySavedGame(): SavedGameLoadResult | null {
       revision: 0,
       allowReplacement: false,
     };
-    lastKnownRevisions.set(persistence.sessionId, 0);
     return { status: "ready", replay: value, persistence, savedAt: "legacy", source: "legacy" };
   } catch (error) {
     return { status: "unavailable", reason: describeError(error) };
   }
 }
 
+function isLegacyGameRecord(value: unknown): value is LegacyGameRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Partial<LegacyGameRecord>;
+  return record.schemaVersion === 1 && typeof record.sessionId === "string"
+    && Number.isInteger(record.revision) && record.revision! >= 1 && typeof record.savedAt === "string"
+    && isReplayDocument(record.replay);
+}
+
 function isStoredGameRecord(value: unknown): value is StoredGameRecord {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Partial<StoredGameRecord>;
-  return record.schemaVersion === 1
-    && typeof record.sessionId === "string"
-    && Number.isInteger(record.revision)
-    && typeof record.savedAt === "string"
-    && isReplayDocument(record.replay);
+  return record.schemaVersion === 2 && record.rulesetVersion === RULESET_VERSION && record.rngVersion === RNG_VERSION
+    && typeof record.sessionId === "string" && typeof record.commitId === "string"
+    && Number.isInteger(record.revision) && record.revision! >= 1 && typeof record.savedAt === "string"
+    && Number.isSafeInteger(record.commandCount) && record.commandCount! >= 0
+    && isSnapshot(record.initial) && record.initial.afterCommandCount === 0
+    && isSnapshot(record.checkpoint) && record.checkpoint.afterCommandCount === record.commandCount
+    && typeof record.replay === "object" && record.replay !== null
+    && (record.monthProgress === null || isMonthProgress(record.monthProgress));
+}
+
+function isSnapshot(value: unknown): value is ReplaySnapshot {
+  if (typeof value !== "object" || value === null) return false;
+  const snapshot = value as Partial<ReplaySnapshot>;
+  return Number.isInteger(snapshot.afterCommandCount) && isGameState(snapshot.state) && isRngState(snapshot.rng);
+}
+
+function isStoredCommand(value: unknown): value is StoredCommand {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Partial<StoredCommand>;
+  return typeof row.entry === "object" && row.entry !== null
+    && Number.isSafeInteger(row.entry.index) && Array.isArray(row.events);
+}
+
+function isMonthProgress(value: unknown): value is MonthProgress {
+  if (typeof value !== "object" || value === null) return false;
+  const progress = value as Partial<MonthProgress>;
+  return (progress.aiPolicy === "auto" || progress.aiPolicy === "passive")
+    && (progress.defensePolicy === "automatic" || progress.defensePolicy === "player")
+    && Number.isInteger(progress.factionIndex) && progress.factionIndex! >= 0
+    && (progress.remainingCities === null || (Array.isArray(progress.remainingCities)
+      && progress.remainingCities.every((id) => typeof id === "string")))
+    && typeof progress.marched === "boolean"
+    && Number.isInteger(progress.battleCommands) && progress.battleCommands! >= 0 && progress.battleCommands! <= 42;
 }
 
 function isGameState(value: unknown): value is GameState {
@@ -578,6 +666,7 @@ function openSaveDatabase(): Promise<IDBDatabase> {
       const database = request.result;
       if (!database.objectStoreNames.contains("sessions")) database.createObjectStore("sessions");
       if (!database.objectStoreNames.contains("replays")) database.createObjectStore("replays");
+      if (!database.objectStoreNames.contains("commands")) database.createObjectStore("commands");
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("저장소를 열지 못했습니다."));
@@ -614,15 +703,6 @@ function writeIndexedStore(storeName: string, key: IDBValidKey, value: unknown):
       reject(transaction.error ?? new Error("저장 작업이 중단되었습니다."));
     };
   }));
-}
-
-async function readCurrentRecordSafely(): Promise<SavedGameRecord | null> {
-  try {
-    const record = await readIndexedStore<unknown>("sessions", CURRENT_GAME_KEY);
-    return isStoredGameRecord(record) ? record : null;
-  } catch {
-    return null;
-  }
 }
 
 export function saveReplayDocument(replay: ReplayDocument): boolean {
@@ -692,7 +772,7 @@ export function readSavedReplay(): ReplayDocument | null {
   }
 }
 
-function isReplayDocument(value: unknown): value is ReplayDocument {
+function isReplayDocument(value: unknown, compact = false): value is ReplayDocument {
   if (typeof value !== "object" || value === null) {
     return false;
   }
@@ -705,7 +785,9 @@ function isReplayDocument(value: unknown): value is ReplayDocument {
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)
-    && replay.snapshots.length === replay.commands.length + 1;
+    && (compact
+      ? replay.snapshots.length === (replay.commands.length === 0 ? 1 : 2)
+      : replay.snapshots.length === replay.commands.length + 1);
 }
 
 async function digestScenario(scenarioSource: string): Promise<string> {

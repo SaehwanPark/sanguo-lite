@@ -74,9 +74,16 @@ function createGameServer(manager: GameSessionManager): McpServer {
     "apply_command",
     {
       description: "Apply one domain command and record its result, events, and resulting state snapshot.",
-      inputSchema: z.object({ sessionId: z.string().min(1), command: gameCommandSchema }),
+      inputSchema: z.object({
+        sessionId: z.string().min(1),
+        command: gameCommandSchema,
+        manualPlayerDefense: z.boolean().optional(),
+        playerBattleAutomation: z.boolean().optional(),
+      }),
     },
-    async ({ sessionId, command }) => serviceResult(manager.applyCommand(sessionId, command as GameCommand)),
+    async ({ sessionId, command, manualPlayerDefense, playerBattleAutomation }) => serviceResult(
+      manager.applyCommand(sessionId, command as GameCommand, { manualPlayerDefense, playerBattleAutomation }),
+    ),
   );
 
   server.registerTool(
