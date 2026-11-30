@@ -63,6 +63,7 @@ function parseCampaignRules(input: unknown, path: string, issues: SchemaIssue[])
   return {
     victoryCondition: enumAt(value.victoryCondition, `${path}.victoryCondition`, issues, ["controlAllCities"]),
     defeatCondition: enumAt(value.defeatCondition, `${path}.defeatCondition`, issues, ["noOwnedCities"]),
+    ...(value.strategy === undefined ? {} : { strategy: enumAt(value.strategy, `${path}.strategy`, issues, ["realm"]) }),
   };
 }
 
@@ -72,6 +73,7 @@ function parseFaction(input: unknown, path: string, issues: SchemaIssue[]): Fact
     id: idAt<"FactionId">(value.id, `${path}.id`, issues),
     name: stringAt(value.name, `${path}.name`, issues),
     rulerGeneralId: idAt<"GeneralId">(value.rulerGeneralId, `${path}.rulerGeneralId`, issues),
+    ...(value.capitalCityId === undefined ? {} : { capitalCityId: idAt<"CityId">(value.capitalCityId, `${path}.capitalCityId`, issues) }),
     color: colorAt(value.color, `${path}.color`, issues),
     gold: integerAt(value.gold, `${path}.gold`, issues, 0, Number.MAX_SAFE_INTEGER),
     food: integerAt(value.food, `${path}.food`, issues, 0, Number.MAX_SAFE_INTEGER),
@@ -208,6 +210,10 @@ function validateReferences(scenario: ScenarioData, issues: SchemaIssue[]): void
   const traits = new Map(scenario.traits.map((trait) => [trait.id, trait]));
 
   for (const [index, faction] of scenario.factions.entries()) {
+    if (scenario.campaignRules.strategy === "realm"
+      && (faction.capitalCityId == null || cities.get(faction.capitalCityId)?.factionId !== faction.id)) {
+      issues.push({ path: `$.factions[${index}].capitalCityId`, message: "A realm faction must own its starting capital." });
+    }
     const ruler = generals.get(faction.rulerGeneralId);
     if (ruler === undefined) {
       issues.push({ path: `$.factions[${index}].rulerGeneralId`, message: `Unknown general '${faction.rulerGeneralId}'.` });

@@ -132,6 +132,10 @@ export function summarizeDomainEvent(
     ? "장수"
     : stateBefore?.generals[generalId]?.name ?? stateAfter?.generals[generalId]?.name ?? "장수";
 
+  if (event.type === "generalMoved") return `${generalName(event.generalId)} · ${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)}`;
+  if (event.type === "hostilityDeclared") return `${factionName(event.factionId)}이 ${factionName(event.targetFactionId)}에 선전포고했습니다.`;
+  if (event.type === "capitalRelocated") return `${factionName(event.factionId)} 본거지 · ${cityName(event.previousCityId)} → ${cityName(event.cityId)}`;
+  if (event.type === "factionEliminated") return `${factionName(event.factionId)} 멸망 · 마지막 도시 ${cityName(event.cityId)}`;
   if (event.type === "turnAdvanced") return `${event.year}년 ${event.month}월로 진행`;
   if (event.type === "monthlySettlement") {
     const factionBefore = stateBefore?.factions[event.factionId];
