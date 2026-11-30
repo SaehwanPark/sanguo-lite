@@ -18,6 +18,7 @@ export type CampaignResult = "victory" | "defeat";
 export interface CampaignRules {
   readonly victoryCondition: "controlAllCities";
   readonly defeatCondition: "noOwnedCities";
+  readonly strategy?: "realm";
 }
 
 export interface CampaignOutcome {
@@ -37,6 +38,7 @@ export interface Faction {
   readonly id: FactionId;
   readonly name: string;
   readonly rulerGeneralId: GeneralId;
+  readonly capitalCityId?: CityId | null;
   readonly color: string;
   readonly gold: number;
   readonly food: number;
@@ -124,6 +126,7 @@ export interface BattleState {
   readonly activeFactionId: FactionId;
   readonly attackerGeneralId: GeneralId;
   readonly defenderGeneralId: GeneralId;
+  readonly garrisonDefender?: true;
   readonly initialAttackerTroops: number;
   readonly initialDefenderTroops: number;
   readonly round: number;
@@ -199,6 +202,9 @@ export interface RngState {
 }
 
 export type GameCommand =
+  | { readonly type: "setCitiesDelegation"; readonly cityIds: readonly CityId[]; readonly policy: DelegationPolicy | null }
+  | { readonly type: "moveGeneral"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId }
+  | { readonly type: "declareHostility"; readonly targetFactionId: FactionId }
   | { readonly type: "developCity"; readonly cityId: CityId }
   | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
   | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
@@ -222,6 +228,8 @@ export type GameCommand =
   | { readonly type: "endTurn" };
 
 export type FactionActionCommand =
+  | { readonly type: "moveGeneral"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId }
+  | { readonly type: "declareHostility"; readonly targetFactionId: FactionId }
   | { readonly type: "developCity"; readonly cityId: CityId }
   | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
   | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
@@ -235,6 +243,9 @@ export type FactionActionCommand =
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number };
 
 export type DomainError =
+  | { readonly code: "realm-command-unavailable" }
+  | { readonly code: "invalid-city-selection" }
+  | { readonly code: "hostility-unavailable"; readonly targetFactionId: FactionId }
   | { readonly code: "game-ended" }
   | { readonly code: "city-not-found"; readonly cityId: CityId }
   | { readonly code: "faction-not-found"; readonly factionId: FactionId }
@@ -276,6 +287,10 @@ export type DomainError =
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
 export type DomainEvent =
+  | { readonly type: "generalMoved"; readonly factionId: FactionId; readonly generalId: GeneralId; readonly sourceCityId: CityId; readonly targetCityId: CityId }
+  | { readonly type: "hostilityDeclared"; readonly factionId: FactionId; readonly targetFactionId: FactionId }
+  | { readonly type: "capitalRelocated"; readonly factionId: FactionId; readonly previousCityId: CityId; readonly cityId: CityId }
+  | { readonly type: "factionEliminated"; readonly factionId: FactionId; readonly cityId: CityId }
   | {
       readonly type: "campaignEnded";
       readonly result: CampaignResult;

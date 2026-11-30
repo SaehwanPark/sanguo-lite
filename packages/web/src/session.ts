@@ -616,6 +616,7 @@ function isMonthProgress(value: unknown): value is MonthProgress {
     && (progress.remainingCities === null || (Array.isArray(progress.remainingCities)
       && progress.remainingCities.every((id) => typeof id === "string")))
     && typeof progress.marched === "boolean"
+    && (progress.marches === undefined || [0, 1, 2].includes(progress.marches))
     && Number.isInteger(progress.battleCommands) && progress.battleCommands! >= 0 && progress.battleCommands! <= 42;
 }
 

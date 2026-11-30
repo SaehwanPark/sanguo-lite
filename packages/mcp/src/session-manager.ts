@@ -360,6 +360,8 @@ export type ReplayAuditResult =
   | { readonly matches: false; readonly mismatch: Readonly<Record<string, unknown>> };
 
 const factionActionCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
+  z.object({ type: z.literal("declareHostility"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityIrrigation"), cityId: z.string().min(1) }),
@@ -374,6 +376,9 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
 ]);
 
 const replayCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
+  z.object({ type: z.literal("declareHostility"), targetFactionId: z.string().min(1) }),
+  z.object({ type: z.literal("setCitiesDelegation"), cityIds: z.array(z.string().min(1)).min(1).max(40), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityIrrigation"), cityId: z.string().min(1) }),

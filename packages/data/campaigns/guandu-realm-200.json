@@ -7,7 +7,8 @@
   "description": "하북의 원소와 중원의 조조가 맞선다. 남쪽의 군주들은 장강의 길목을 두고 세력을 키운다.",
   "campaignRules": {
     "victoryCondition": "controlAllCities",
-    "defeatCondition": "noOwnedCities"
+    "defeatCondition": "noOwnedCities",
+    "strategy": "realm"
   },
   "factions": [
     {"id": "fac_cao", "name": "조조군", "rulerGeneralId": "gen_caocao", "capitalCityId": "city_xuchang", "color": "#315C8C", "gold": 11200, "food": 36700},

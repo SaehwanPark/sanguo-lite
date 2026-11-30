@@ -10,6 +10,7 @@ import type {
   DomainEvent,
   FactionId,
   FactionActionCommand,
+  General,
   GeneralId,
   GameCommand,
   GameState,
@@ -59,22 +60,23 @@ export function listRecruitableTroopCounts(state: GameState, cityId: CityId, fac
     && faction.food >= count * FOOD_PER_TROOP);
 }
 
-export function estimateCityImprovementIncomeChange(state: GameState, cityId: CityId, stat: "commerce" | "irrigation"): { readonly gold: number; readonly food: number } {
+export function estimateCityImprovementIncomeChange(state: GameState, cityId: CityId, stat: "commerce" | "irrigation" | "development"): { readonly gold: number; readonly food: number } {
   const city = state.cities[cityId];
   if (city === undefined) return { gold: 0, food: 0 };
   const ownedCities = Object.values(state.cities).filter((ownedCity) => ownedCity.factionId === city.factionId);
   const isSupplied = suppliedCitiesForFaction(state, city.factionId, ownedCities).has(city.id);
   const suppliedCity = { ...city, isSupplied };
   const nextCity = { ...suppliedCity, [stat]: Math.min(MAX_DEVELOPMENT, suppliedCity[stat] + DEVELOPMENT_GAIN) };
-  const currentIncome = monthlyIncomeForCity(suppliedCity);
-  const nextIncome = monthlyIncomeForCity(nextCity);
+  const realm = state.campaignRules.strategy === "realm";
+  const currentIncome = monthlyIncomeForCity(suppliedCity, realm);
+  const nextIncome = monthlyIncomeForCity(nextCity, realm);
   return { gold: nextIncome.gold - currentIncome.gold, food: nextIncome.food - currentIncome.food };
 }
 
-function monthlyIncomeForCity(city: City): { readonly gold: number; readonly food: number } {
+function monthlyIncomeForCity(city: City, realm: boolean): { readonly gold: number; readonly food: number } {
   const incomeRate = city.isSupplied ? 10 : 5;
   return {
-    gold: Math.floor(city.commerce * incomeRate),
+    gold: city.commerce * incomeRate + (realm ? city.development * (city.isSupplied ? 2 : 1) : 0),
     food: Math.floor(city.irrigation * incomeRate * 6),
   };
 }
@@ -297,6 +299,8 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
   }
 
   const commands: GameCommand[] = [];
+  const realm = state.campaignRules.strategy === "realm";
+  if (realm && faction.capitalCityId === null) return [];
   for (const city of Object.values(state.cities).sort((left, right) => left.id.localeCompare(right.id))) {
     if (city.factionId !== faction.id) {
       continue;
@@ -317,7 +321,15 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       }
       const transportCapacity = Math.min(MAX_TRANSPORT_TROOPS, city.troops);
       for (const target of city.adjacentCityIds.map((targetCityId) => state.cities[targetCityId])) {
-        if (target === undefined || target.factionId !== faction.id || target.troops >= MAX_CITY_TROOPS) continue;
+        if (target === undefined || target.factionId !== faction.id) continue;
+        if (realm) {
+          for (const general of Object.values(state.generals)) {
+            if (general.factionId === faction.id && general.cityId === city.id && !general.actedThisTurn) {
+              commands.push({ type: "moveGeneral", sourceCityId: city.id, targetCityId: target.id, generalId: general.id });
+            }
+          }
+        }
+        if (target.troops >= MAX_CITY_TROOPS) continue;
         const maximum = Math.min(transportCapacity, MAX_CITY_TROOPS - target.troops);
         for (let count = 1_000; count <= maximum; count += 1_000) {
           commands.push({ type: "transportTroops", sourceCityId: city.id, targetCityId: target.id, count });
@@ -326,11 +338,11 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       const hiddenGenerals = Object.values(state.generals).some(
         (general) => general.cityId === city.id && general.factionId === null && !general.isKnown,
       );
-      if (hiddenGenerals && faction.gold >= 50) {
+      if (hiddenGenerals && faction.gold >= 50 && (!realm || bestGeneralInCity(state, city.id, faction.id, "intellect") !== undefined)) {
         commands.push({ type: "searchGeneral", cityId: city.id });
       }
       const recruiter = Object.values(state.generals).some(
-        (general) => general.cityId === city.id && general.factionId === faction.id,
+        (general) => general.cityId === city.id && general.factionId === faction.id && (!realm || !general.actedThisTurn),
       );
       if (recruiter && faction.gold >= 300) {
         for (const general of Object.values(state.generals).sort((left, right) => left.id.localeCompare(right.id))) {
@@ -343,15 +355,16 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
         const defendingTargets = city.adjacentCityIds
           .map((targetCityId) => state.cities[targetCityId])
           .filter((target): target is NonNullable<typeof target> => target !== undefined
-            && target.troops > 0
+            && target.factionId !== faction.id
             && relationBetween(state.diplomacy, faction.id, target.factionId) === "hostile"
-            && Object.values(state.generals).some((general) => general.cityId === target.id && general.factionId === target.factionId));
+            && (realm || (target.troops > 0
+              && Object.values(state.generals).some((general) => general.cityId === target.id && general.factionId === target.factionId))));
         const commanders = Object.values(state.generals).filter(
           (general) => general.cityId === city.id && general.factionId === faction.id && !general.actedThisTurn,
         );
         for (const target of defendingTargets) {
           for (const commander of commanders) {
-            for (let count = 1_000; count <= Math.min(MAX_MARCH_TROOPS, city.troops); count += 1_000) {
+            for (let count = 1_000; count <= Math.min(MAX_MARCH_TROOPS, city.troops, realm ? faction.food * 5 : Infinity); count += 1_000) {
               commands.push({ type: "march", sourceCityId: city.id, targetCityId: target.id, generalId: commander.id, troops: count });
             }
           }
@@ -369,10 +382,13 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
   }
   if (!faction.diplomacyUsedThisTurn && faction.gold >= 200) {
     for (const target of Object.values(state.factions).sort((left, right) => left.id.localeCompare(right.id))) {
-      if (target.id === faction.id) {
+      if (target.id === faction.id || (realm && target.capitalCityId === null)) {
         continue;
       }
       const relation = relationBetween(state.diplomacy, faction.id, target.id);
+      if (realm && canDeclareHostility(state, faction.id, target.id)) {
+        commands.push({ type: "declareHostility", targetFactionId: target.id });
+      }
       if (relation === "hostile") {
         commands.push({ type: "negotiate", targetFactionId: target.id, objective: "truce" });
       }
@@ -393,6 +409,12 @@ export function stepGame(state: GameState, command: GameCommand, rng: RngState):
     return reject({ code: "game-ended" });
   }
   switch (command.type) {
+    case "moveGeneral":
+      return moveGeneral(state, command.sourceCityId, command.targetCityId, command.generalId, rng);
+    case "setCitiesDelegation":
+      return setCitiesDelegation(state, command.cityIds, command.policy, rng);
+    case "declareHostility":
+      return declareHostility(state, command.targetFactionId, rng);
     case "developCity":
       return developCity(state, command.cityId, rng);
     case "improveCityCommerce":
@@ -674,6 +696,7 @@ function settleMonthlyEconomy(state: GameState): { readonly state: GameState; re
 
   for (const factionId of factionIds) {
     const faction = factions[factionId]!;
+    if (faction.capitalCityId === null) continue;
     const ownedCities = Object.values(cities)
       .filter((city) => city.factionId === faction.id)
       .sort((left, right) => left.id.localeCompare(right.id));
@@ -688,7 +711,7 @@ function settleMonthlyEconomy(state: GameState): { readonly state: GameState; re
         events.push({ type: "citySupplyChanged", cityId: city.id, factionId: faction.id, isSupplied });
       }
       cities[city.id] = { ...city, isSupplied };
-      const income = monthlyIncomeForCity({ ...city, isSupplied });
+      const income = monthlyIncomeForCity({ ...city, isSupplied }, state.campaignRules.strategy === "realm");
       goldIncome += income.gold;
       foodIncome += income.food;
       maintenance += Math.ceil(city.troops / 10);
@@ -730,7 +753,8 @@ function suppliedCitiesForFaction(
   }
   const faction = state.factions[factionId]!;
   const rulerCity = state.generals[faction.rulerGeneralId]?.cityId;
-  const origin = rulerCity !== undefined && ownedIds.has(rulerCity) ? rulerCity : [...ownedIds].sort()[0]!;
+  const preferred = state.campaignRules.strategy === "realm" ? faction.capitalCityId : rulerCity;
+  const origin = preferred != null && ownedIds.has(preferred) ? preferred : [...ownedIds].sort()[0]!;
   const supplied = new Set<CityId>([origin]);
   const frontier = [origin];
   while (frontier.length > 0) {
@@ -930,6 +954,46 @@ function transportTroops(
   };
 }
 
+function moveGeneral(
+  state: GameState, sourceCityId: CityId, targetCityId: CityId, generalId: GeneralId, rng: RngState,
+): StepGameResult {
+  if (state.campaignRules.strategy !== "realm") return reject({ code: "realm-command-unavailable" });
+  const source = getAvailableOwnedCity(state, sourceCityId);
+  if (!source.ok) return source.result;
+  const target = state.cities[targetCityId];
+  if (target === undefined) return reject({ code: "city-not-found", cityId: targetCityId });
+  if (!source.city.adjacentCityIds.includes(targetCityId)) return reject({ code: "city-not-adjacent", sourceCityId, targetCityId });
+  if (target.factionId !== source.faction.id) return reject({ code: "city-not-owned", cityId: targetCityId, factionId: source.faction.id });
+  const general = state.generals[generalId];
+  if (general?.cityId !== sourceCityId || general.factionId !== source.faction.id) {
+    return reject({ code: "general-not-at-city", generalId, cityId: sourceCityId });
+  }
+  if (general.actedThisTurn) return reject({ code: "general-already-acted", generalId });
+  return {
+    ok: true, nextRng: rng,
+    nextState: {
+      ...state,
+      cities: { ...state.cities, [sourceCityId]: { ...source.city, actedThisTurn: true } },
+      generals: { ...state.generals, [generalId]: { ...general, cityId: targetCityId, actedThisTurn: true } },
+    },
+    events: [{ type: "generalMoved", factionId: source.faction.id, sourceCityId, targetCityId, generalId }],
+  };
+}
+
+function setCitiesDelegation(state: GameState, cityIds: readonly CityId[], policy: DelegationPolicy | null, rng: RngState): StepGameResult {
+  if (state.campaignRules.strategy !== "realm") return reject({ code: "realm-command-unavailable" });
+  if (cityIds.length === 0 || new Set(cityIds).size !== cityIds.length) return reject({ code: "invalid-city-selection" });
+  let nextState = state;
+  const events: DomainEvent[] = [];
+  for (const cityId of [...cityIds].sort()) {
+    const result = setCityDelegation(nextState, cityId, policy, rng);
+    if (!result.ok) return result;
+    nextState = result.nextState;
+    events.push(...result.events);
+  }
+  return { ok: true, nextState, nextRng: rng, events };
+}
+
 function setCityDelegation(
   state: GameState,
   cityId: CityId,
@@ -994,6 +1058,8 @@ function searchGeneral(state: GameState, cityId: CityId, rng: RngState): StepGam
   const newFaction = { ...faction, gold: faction.gold - GENERAL_SEARCH_COST };
   const nextCities = { ...state.cities, [cityId]: { ...city, actedThisTurn: true } };
 
+  const generals = state.campaignRules.strategy === "realm"
+    ? { ...state.generals, [searcher.id]: { ...searcher, actedThisTurn: true } } : state.generals;
   if (random.value <= successChance) {
     const general = hiddenGenerals[0]!;
     return {
@@ -1002,7 +1068,7 @@ function searchGeneral(state: GameState, cityId: CityId, rng: RngState): StepGam
         ...state,
         factions: { ...state.factions, [faction.id]: newFaction },
         cities: nextCities,
-        generals: { ...state.generals, [general.id]: { ...general, isKnown: true } },
+        generals: { ...generals, [general.id]: { ...general, isKnown: true } },
       },
       nextRng: random.nextState,
       events: [{
@@ -1014,7 +1080,7 @@ function searchGeneral(state: GameState, cityId: CityId, rng: RngState): StepGam
 
   return {
     ok: true,
-    nextState: { ...state, factions: { ...state.factions, [faction.id]: newFaction }, cities: nextCities },
+    nextState: { ...state, factions: { ...state.factions, [faction.id]: newFaction }, cities: nextCities, generals },
     nextRng: random.nextState,
     events: [{
       type: "generalSearchFailed", cityId, factionId: faction.id,
@@ -1050,6 +1116,8 @@ function recruitGeneral(state: GameState, cityId: CityId, generalId: GameState["
   const newFaction = { ...faction, gold: faction.gold - GENERAL_RECRUITMENT_COST };
   const nextCities = { ...state.cities, [cityId]: { ...city, actedThisTurn: true } };
 
+  const generals = state.campaignRules.strategy === "realm"
+    ? { ...state.generals, [recruiter.id]: { ...recruiter, actedThisTurn: true } } : state.generals;
   if (random.value <= successChance) {
     return {
       ok: true,
@@ -1058,7 +1126,7 @@ function recruitGeneral(state: GameState, cityId: CityId, generalId: GameState["
         factions: { ...state.factions, [faction.id]: newFaction },
         cities: nextCities,
         generals: {
-          ...state.generals,
+          ...generals,
           [general.id]: {
             ...general,
             factionId: faction.id,
@@ -1077,7 +1145,7 @@ function recruitGeneral(state: GameState, cityId: CityId, generalId: GameState["
 
   return {
     ok: true,
-    nextState: { ...state, factions: { ...state.factions, [faction.id]: newFaction }, cities: nextCities },
+    nextState: { ...state, factions: { ...state.factions, [faction.id]: newFaction }, cities: nextCities, generals },
     nextRng: random.nextState,
     events: [{
       type: "generalRecruitmentFailed", cityId, factionId: faction.id, generalId,
@@ -1096,11 +1164,11 @@ function negotiate(
     return reject({ code: "invalid-phase", phase: state.phase });
   }
   const faction = state.factions[state.activeFactionId];
-  if (faction === undefined) {
+  if (faction === undefined || faction.capitalCityId === null) {
     return reject({ code: "faction-not-found", factionId: state.activeFactionId });
   }
   const targetFaction = state.factions[targetFactionId];
-  if (targetFaction === undefined) {
+  if (targetFaction === undefined || targetFaction.capitalCityId === null) {
     return reject({ code: "faction-not-found", factionId: targetFactionId });
   }
   if (targetFactionId === faction.id) {
@@ -1173,16 +1241,45 @@ function negotiate(
   };
 }
 
+function canDeclareHostility(state: GameState, factionId: FactionId, targetFactionId: FactionId): boolean {
+  const current = state.diplomacy.find((relation) =>
+    pairKey(relation.factionA, relation.factionB) === pairKey(factionId, targetFactionId));
+  return factionId !== targetFactionId && state.factions[factionId]?.capitalCityId != null
+    && state.factions[targetFactionId]?.capitalCityId != null
+    && (current === undefined || (current.status === "neutral" && current.expiresAtMonth === null));
+}
+
+function declareHostility(state: GameState, targetFactionId: FactionId, rng: RngState): StepGameResult {
+  if (state.campaignRules.strategy !== "realm") return reject({ code: "realm-command-unavailable" });
+  if (state.phase !== "strategy") return reject({ code: "invalid-phase", phase: state.phase });
+  const faction = state.factions[state.activeFactionId];
+  if (faction === undefined) return reject({ code: "faction-not-found", factionId: state.activeFactionId });
+  if (faction.diplomacyUsedThisTurn) return reject({ code: "diplomacy-already-used", factionId: faction.id });
+  if (!canDeclareHostility(state, faction.id, targetFactionId)) return reject({ code: "hostility-unavailable", targetFactionId });
+  if (faction.gold < DIPLOMACY_COST) return reject({ code: "insufficient-gold", required: DIPLOMACY_COST, available: faction.gold });
+  const pair = pairKey(faction.id, targetFactionId);
+  const diplomacy = state.diplomacy.filter((relation) => pairKey(relation.factionA, relation.factionB) !== pair);
+  return {
+    ok: true, nextRng: rng,
+    nextState: {
+      ...state,
+      factions: { ...state.factions, [faction.id]: { ...faction, gold: faction.gold - DIPLOMACY_COST, diplomacyUsedThisTurn: true } },
+      diplomacy: [...diplomacy, { factionA: faction.id, factionB: targetFactionId, status: "hostile", expiresAtMonth: null }],
+    },
+    events: [{ type: "hostilityDeclared", factionId: faction.id, targetFactionId }],
+  };
+}
+
 function breakAlliance(state: GameState, targetFactionId: FactionId, rng: RngState): StepGameResult {
   if (state.phase !== "strategy") {
     return reject({ code: "invalid-phase", phase: state.phase });
   }
   const faction = state.factions[state.activeFactionId];
-  if (faction === undefined) {
+  if (faction === undefined || faction.capitalCityId === null) {
     return reject({ code: "faction-not-found", factionId: state.activeFactionId });
   }
   const targetFaction = state.factions[targetFactionId];
-  if (targetFaction === undefined) {
+  if (targetFaction === undefined || targetFaction.capitalCityId === null) {
     return reject({ code: "faction-not-found", factionId: targetFactionId });
   }
   if (targetFactionId === faction.id) {
@@ -1251,16 +1348,24 @@ function march(
   if (general.actedThisTurn) {
     return reject({ code: "general-already-acted", generalId });
   }
-  if (targetCity.troops <= 0) {
+  const realm = state.campaignRules.strategy === "realm";
+  const foodCost = realm ? Math.ceil(troops / 5) : 0;
+  if (faction.food < foodCost) return reject({ code: "insufficient-food", required: foodCost, available: faction.food });
+  if (targetCity.troops <= 0 && !realm) {
     return reject({ code: "city-garrison-empty", cityId: targetCityId });
   }
-  const defender = Object.values(state.generals)
+  const defendingGeneral = Object.values(state.generals)
     .filter((candidate) => candidate.factionId === targetCity.factionId && candidate.cityId === targetCityId)
     .sort((left, right) => right.stats.might - left.stats.might || left.id.localeCompare(right.id))[0];
-  if (defender === undefined) {
+  if (defendingGeneral === undefined && !realm) {
     return reject({ code: "no-defending-general", cityId: targetCityId });
   }
 
+  const defender: General = defendingGeneral ?? {
+    id: `garrison_${targetCityId}` as GeneralId, name: "수비대", cityId: targetCityId,
+    factionId: targetCity.factionId, isKnown: true, actedThisTurn: false, traitId: null,
+    stats: { might: 53, intellect: 45, charisma: 50 }, birthYear: state.year - 28, loyalty: 100,
+  };
   const terrainRoll = nextInt(rng, 0, 2);
   const battleId = `battle_${state.year}_${state.month}_${sourceCityId}_${targetCityId}_${rng.cursor}` as BattleId;
   const battle: BattleState = {
@@ -1272,6 +1377,7 @@ function march(
     activeFactionId: faction.id,
     attackerGeneralId: general.id,
     defenderGeneralId: defender.id,
+    ...(defendingGeneral === undefined ? { garrisonDefender: true as const } : {}),
     initialAttackerTroops: troops,
     initialDefenderTroops: targetCity.troops,
     round: 1,
@@ -1297,12 +1403,13 @@ function march(
       },
     },
   };
-  return {
+  const started = {
     ok: true,
     nextState: {
       ...state,
       phase: "battle",
       battle,
+      ...(realm ? { factions: { ...state.factions, [faction.id]: { ...faction, food: faction.food - foodCost } } } : {}),
       cities: {
         ...state.cities,
         [sourceCity.id]: { ...sourceCity, troops: sourceCity.troops - troops, actedThisTurn: true },
@@ -1326,7 +1433,9 @@ function march(
       attackerTroops: troops,
       defenderTroops: targetCity.troops,
     }],
-  };
+  } satisfies StepGameResult;
+  if (!realm || targetCity.troops > 0) return started;
+  return finishRoutedBattle(started.nextState, started.nextRng, started.events, battle, true, faction.id, targetCity.factionId);
 }
 
 function createBattleTiles(variant: number): BattleState["tiles"] {
@@ -1660,6 +1769,7 @@ function retreatBattle(state: GameState, rng: RngState): StepGameResult {
     ...state,
     phase: "strategy",
     battle: null,
+    generals: removeGarrison(state.generals, battle),
     cities: {
       ...state.cities,
       [sourceCity.id]: { ...sourceCity, troops: sourceCity.troops + survivors },
@@ -1761,15 +1871,18 @@ function finishRoutedBattle(
     type: "battleResolved", battleId: battle.id, winnerFactionId, loserFactionId,
     targetCityId: battle.targetCityId, cause: "routed",
   });
-  const campaignState: GameState = {
+  let campaignState: GameState = {
     ...state,
     phase: "strategy",
     battle: null,
     activeFactionId: state.playerFactionId,
     cities,
-    generals,
+    generals: removeGarrison(generals, battle),
     factions,
   };
+  if (attackerWon && state.campaignRules.strategy === "realm") {
+    campaignState = reconcileTerritory(campaignState, targetCity.id, winnerFactionId, loserFactionId, events);
+  }
   const campaignEnd = resolveCampaignEnd(campaignState, targetCity.id);
   if (campaignEnd !== null) {
     events.push(campaignEnd.event);
@@ -1780,6 +1893,48 @@ function finishRoutedBattle(
     nextRng: rng,
     events,
   };
+}
+
+function removeGarrison(generals: GameState["generals"], battle: BattleState): GameState["generals"] {
+  if (!battle.garrisonDefender) return generals;
+  const { [battle.defenderGeneralId]: _, ...remaining } = generals;
+  return remaining;
+}
+
+function reconcileTerritory(
+  state: GameState, captured: CityId, winner: FactionId, loser: FactionId, events: DomainEvent[],
+): GameState {
+  const faction = state.factions[loser]!;
+  if (faction.capitalCityId === captured) {
+    const seats = Object.values(state.cities).filter((city) => city.factionId === loser)
+      .sort((left, right) => right.development - left.development || left.id.localeCompare(right.id));
+    const capitalCityId = seats[0]?.id ?? null;
+    state = { ...state, factions: { ...state.factions, [loser]: { ...faction, capitalCityId } } };
+    if (capitalCityId === null) {
+      state = {
+        ...state,
+        diplomacy: state.diplomacy.filter(({ factionA, factionB }) => factionA !== loser && factionB !== loser),
+        generals: Object.fromEntries(Object.entries(state.generals).map(([id, general]) => [
+          id, general.factionId === loser ? { ...general, factionId: null, isKnown: true, actedThisTurn: true } : general,
+        ])),
+      };
+      events.push({ type: "factionEliminated", factionId: loser, cityId: captured });
+    } else {
+      events.push({ type: "capitalRelocated", factionId: loser, previousCityId: captured, cityId: capitalCityId });
+    }
+  }
+  const cities = { ...state.cities };
+  for (const factionId of [winner, loser]) {
+    const owned = Object.values(cities).filter((city) => city.factionId === factionId).sort((a, b) => a.id.localeCompare(b.id));
+    const supplied = suppliedCitiesForFaction(state, factionId, owned);
+    for (const city of owned) {
+      const isSupplied = supplied.has(city.id);
+      if (isSupplied === city.isSupplied) continue;
+      cities[city.id] = { ...city, isSupplied };
+      events.push({ type: "citySupplyChanged", cityId: city.id, factionId, isSupplied });
+    }
+  }
+  return { ...state, cities };
 }
 
 function resolveCampaignEnd(state: GameState, cityId: CityId): { readonly state: GameState; readonly event: DomainEvent } | null {
@@ -1910,7 +2065,8 @@ function bestGeneralInCity(
   stat: "intellect" | "charisma",
 ) {
   return Object.values(state.generals)
-    .filter((general) => general.cityId === cityId && general.factionId === factionId)
+    .filter((general) => general.cityId === cityId && general.factionId === factionId
+      && (state.campaignRules.strategy !== "realm" || !general.actedThisTurn))
     .sort((left, right) => right.stats[stat] - left.stats[stat] || left.id.localeCompare(right.id))[0];
 }
 
