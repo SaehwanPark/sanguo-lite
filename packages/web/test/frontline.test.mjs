@@ -6,7 +6,7 @@ import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { listLegalCommands } from "../../../dist/packages/core/src/game.js";
 import { GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
 import { applyBrowserCommand, createBrowserSession, restoreBrowserSession } from "../../../dist/packages/web/src/session.js";
-import { findVulnerableFronts, hasPendingMonthCloseAfterDefense } from "../../../dist/packages/web/src/frontline.js";
+import { findVulnerableFronts } from "../../../dist/packages/web/src/frontline.js";
 import { latestMonthOutcome } from "../../../dist/packages/web/src/history.js";
 
 const scenarioSource = readFileSync(new URL("../../data/scenarios/guandu-200.json", import.meta.url), "utf8");
@@ -88,11 +88,11 @@ test("optional direct defense pauses on the player turn and leaves month close r
   }
 
   assert.equal(session.state.phase, "strategy");
-  assert.equal(hasPendingMonthCloseAfterDefense(session.replay, session.state.playerFactionId), true);
+  assert.ok(session.monthProgress);
   auditReplay(session.replay);
   const resumed = applyBrowserCommand(session, { type: "endTurn" });
   assert.equal(resumed.ok, true, resumed.error ?? "The remaining month close should resume.");
   assert.ok(resumed.session.state.month === 2 || resumed.session.state.phase === "event");
-  assert.equal(hasPendingMonthCloseAfterDefense(resumed.session.replay, resumed.session.state.playerFactionId), false);
+  assert.equal(resumed.session.monthProgress, null);
   auditReplay(resumed.session.replay);
 });

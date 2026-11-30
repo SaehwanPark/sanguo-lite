@@ -50,7 +50,7 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
   if (state.phase === "battle" && state.battle !== null) {
     const { defenderFactionId } = state.battle;
     if (progress.defensePolicy === "player" && defenderFactionId === state.playerFactionId) {
-      const command = nextOpponentBattleCommand(state);
+      const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state);
       return command === null ? null : { command, progress };
     }
     const command = nextAutomatedBattleCommand(state, progress.battleCommands);
@@ -105,9 +105,7 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
 export function nextPlayerBattleCommand(state: GameState): GameCommand | null {
   if (state.phase !== "battle" || state.battle?.activeFactionId !== state.playerFactionId) return null;
   const legal = listLegalCommands(state, state.playerFactionId);
-  const hasActed = Object.values(state.battle.units)
-    .some((unit) => unit.factionId === state.playerFactionId && unit.actedThisRound);
-  return hasActed && !legal.some(isUnitBattleAction) ? { type: "endBattleTurn" } : null;
+  return legal.length > 0 && !legal.some(isUnitBattleAction) ? { type: "endBattleTurn" } : null;
 }
 
 export function nextOpponentBattleCommand(state: GameState): GameCommand | null {
