@@ -39,12 +39,13 @@ for (const campaign of campaigns) {
     }
   }
   const victory = play(campaign, campaign.strong, 809, "conquer");
-  if (turns === 120) assert.equal(victory.summary.outcome, "victory", JSON.stringify(victory.summary));
   await writeReplay(campaign, "conquest", victory.replay);
   await writeFile(resolve(output, `${campaign.key}-actions.json`), JSON.stringify(victory.actions));
   examples.push(victory.summary);
   await writeFile(resolve(output, `${campaign.key}.json`), JSON.stringify({ samples, examples }, null, 2) + "\n");
   console.log(`${campaign.key}: ${samples.length} long runs, ${victory.summary.outcome ?? "in progress"} in ${victory.summary.months} months`);
+  if (turns === 120) assert.equal(victory.summary.outcome, "victory",
+    `${campaign.key} seed ${victory.summary.seed} controls ${victory.summary.finalCities} cities after ${turns} months. See ${output} for the replay.`);
 }
 
 async function writeReplay(campaign, suffix, replay) {
@@ -117,16 +118,21 @@ function play(campaign, faction, seed, policy) {
   };
 
   function conquerMonth() {
+    // The conquest policy issues its own city orders, including in cities captured in prior months.
+    const delegated = ownership().filter(({ delegationPolicy }) => delegationPolicy !== null).map(({ id }) => id);
+    if (delegated.length > 0) apply({ type: "setCitiesDelegation", cityIds: delegated, policy: null });
     const tried = new Set();
+    const canPressAttack = (command) => command.type === "march"
+      && command.troops >= Math.min(15_500, state.cities[command.targetCityId].troops * .85);
     for (let attack = 0; attack < 5 && state.phase === "strategy"; attack += 1) {
-      const planned = legal().filter((command) => command.type === "march" && !tried.has(command.targetCityId))
+      const planned = legal().filter((command) => canPressAttack(command) && !tried.has(command.targetCityId))
         .map((command) => {
           const target = state.cities[command.targetCityId], home = state.cities[command.sourceCityId];
           const relation = state.factions[target.factionId].capitalCityId === target.id ? 75 : 0;
           return { command, score: command.troops / Math.max(1000, target.troops) * 300
             + state.generals[command.generalId].stats.might + home.morale * .3 + relation + (home.isSupplied ? 20 : -60) };
         }).sort((a, b) => b.score - a.score)[0]?.command;
-      if (planned === undefined || planned.troops < Math.min(15500, state.cities[planned.targetCityId].troops * .85)) break;
+      if (planned === undefined) break;
       const spare = Object.values(state.generals).filter((general) => planned.troops >= 10000
         && general.cityId === planned.sourceCityId && general.id !== planned.generalId && general.factionId === faction && !general.actedThisTurn)
         .sort((a, b) => b.stats.might - a.stats.might || a.id.localeCompare(b.id))[0];
@@ -136,28 +142,58 @@ function play(campaign, faction, seed, policy) {
     }
     if (state.phase === "ended") return;
     const currentLegal = legal();
-    if (!currentLegal.some((command) => command.type === "march")) {
+    if (!currentLegal.some(canPressAttack)) {
       const adjacent = new Set(ownership().flatMap((city) => city.adjacentCityIds).map((id) => state.cities[id].factionId));
       const unlock = currentLegal.find((command) => (command.type === "declareHostility" || command.type === "breakAlliance")
         && adjacent.has(command.targetFactionId));
       if (unlock !== undefined) apply(unlock);
+    }
+    for (let count = 0; count < 3; count += 1) {
+      const reinforcement = frontOfficerOrder();
+      if (reinforcement === undefined) break;
+      apply(reinforcement);
     }
     for (const city of ownership().sort((a, b) => a.troops - b.troops)) {
       if (city.actedThisTurn || city.delegationPolicy !== null) continue;
       const front = (land) => land.adjacentCityIds.some((id) => state.cities[id].factionId !== faction);
       const hasEnemy = front(city);
       const options = legal().filter((command) => command.cityId === city.id || command.sourceCityId === city.id);
-      const officers = options.find((command) => command.type === "moveGeneral"
-        && !Object.values(state.generals).some((general) => general.cityId === command.targetCityId && general.factionId === faction));
       const reserve = options.filter((command) => command.type === "transportTroops" && !hasEnemy
         && state.cities[command.targetCityId].troops < 18000 && front(state.cities[command.targetCityId])
         && (command.count === 4000 || command.count === 3000)).at(-1);
       const recruit = options.filter((command) => command.type === "recruitTroops" && command.count <= (hasEnemy ? 5000 : 2000)
         && command.count + city.troops <= (hasEnemy ? 30000 : 10000)).at(-1);
-      const action = officers ?? reserve ?? recruit ?? options.find((command) => command.type === "recruitGeneral")
+      const action = reserve ?? recruit ?? options.find((command) => command.type === "recruitGeneral")
         ?? options.find((command) => command.type === "improveCityCommerce") ?? options.find((command) => command.type === "improveCityIrrigation");
       if (action !== undefined) apply(action);
     }
+  }
+
+  function frontOfficerOrder() {
+    const cities = ownership();
+    const officers = new Map(cities.map(({ id }) => [id, 0]));
+    for (const general of Object.values(state.generals)) {
+      if (general.factionId === faction) officers.set(general.cityId, (officers.get(general.cityId) ?? 0) + 1);
+    }
+    const front = (city) => city.adjacentCityIds.some((id) => state.cities[id].factionId !== faction);
+    const openFronts = cities.filter((city) => front(city) && !officers.get(city.id));
+    if (openFronts.length === 0) return undefined;
+    const distances = new Map(openFronts.map(({ id }) => [id, 0]));
+    const queue = openFronts.map(({ id }) => id);
+    for (const id of queue) {
+      for (const neighbor of state.cities[id].adjacentCityIds) {
+        if (officers.has(neighbor) && !distances.has(neighbor)) {
+          distances.set(neighbor, distances.get(id) + 1);
+          queue.push(neighbor);
+        }
+      }
+    }
+    return legal().filter((command) => command.type === "moveGeneral"
+      && distances.get(command.targetCityId) < distances.get(command.sourceCityId)
+      && (!front(state.cities[command.sourceCityId]) || officers.get(command.sourceCityId) > 1))
+      .sort((a, b) => distances.get(a.targetCityId) - distances.get(b.targetCityId)
+        || Number(a.generalId === state.factions[faction].rulerGeneralId) - Number(b.generalId === state.factions[faction].rulerGeneralId)
+        || state.generals[b.generalId].stats.might - state.generals[a.generalId].stats.might)[0];
   }
 }
 
