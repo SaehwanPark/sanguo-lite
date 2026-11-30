@@ -1024,7 +1024,8 @@ export function App() {
               : state.phase === "event"
                 ? <EventInspector state={state} legal={legalCommands} apply={apply} />
               : state.phase === "battle"
-                ? state.battle?.formation?.control === "pending"
+                ? state.battle?.formation?.control === "pending" && !isApplying
+                    && (state.battle.attackerFactionId === state.playerFactionId || state.battle.defenderFactionId === state.playerFactionId)
                   ? <BattleDeployment key={state.battle.id} state={state} apply={apply} />
                   : <BattleInspector state={state} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
                 : viewMode === "people"
