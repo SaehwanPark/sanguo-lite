@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "quietWeight": 90,
+  "templates": [
+    {
+      "id": "evt_city_autumn_market",
+      "title": "추수 장터",
+      "narrative": "곡식을 실은 수레가 성문 앞에 모였습니다. 관리들은 시장을 열어 금을 얻을지, 군량을 비축할지 묻습니다.",
+      "weight": 20,
+      "trigger": { "months": [8, 9, 10], "supplied": true },
+      "choices": [
+        {
+          "id": "sell_grain", "label": "군량을 장터에 내놓는다", "hint": "군량 −450 · 금 +300",
+          "costsRequired": true, "resultText": "장터에 비축미를 풀어 금을 거뒀습니다.",
+          "effects": [{ "type": "adjustFactionFood", "delta": -450 }, { "type": "adjustFactionGold", "delta": 300 }]
+        },
+        {
+          "id": "buy_grain", "label": "금을 내고 군량을 사들인다", "hint": "금 −160 · 군량 +700",
+          "costsRequired": true, "resultText": "곡식을 사들여 군량을 채웠습니다.",
+          "effects": [{ "type": "adjustFactionGold", "delta": -160 }, { "type": "adjustFactionFood", "delta": 700 }]
+        },
+        {
+          "id": "reserve_grain", "label": "반출을 제한해 군량을 확보한다", "hint": "군량 +200 · 상업 −4",
+          "resultText": "군량을 남겼지만 장터의 거래가 줄었습니다.",
+          "effects": [{ "type": "adjustFactionFood", "delta": 200 }, { "type": "adjustCityCommerce", "delta": -4 }]
+        }
+      ]
+    },
+    {
+      "id": "evt_city_frontier_wagons",
+      "title": "접경의 보급 수레",
+      "narrative": "접경 마을의 수레 주인들이 길 위의 보호를 요청합니다. 성 밖에 군량을 보내면 마을은 다시 고갯길을 열 수 있습니다.",
+      "weight": 17,
+      "trigger": { "frontier": true, "maxMorale": 94, "minYear": 190 },
+      "choices": [
+        {
+          "id": "share_supplies", "label": "군량을 나누고 수레를 호송한다", "hint": "군량 −300 · 민충성 +12",
+          "costsRequired": true, "resultText": "보급을 나눈 수레 행렬이 무사히 돌아왔습니다.",
+          "effects": [{ "type": "adjustFactionFood", "delta": -300 }, { "type": "adjustCityMorale", "delta": 12 }]
+        },
+        {
+          "id": "collect_toll", "label": "성 안 통행을 허가하고 통행세를 받는다", "hint": "금 +180 · 민충성 −6",
+          "resultText": "통행세를 거뒀지만 마을의 불만이 커졌습니다.",
+          "effects": [{ "type": "adjustFactionGold", "delta": 180 }, { "type": "adjustCityMorale", "delta": -6 }]
+        }
+      ]
+    },
+    {
+      "id": "evt_city_spring_flood",
+      "title": "봄비에 잠긴 길",
+      "narrative": "며칠째 내린 비에 시장으로 가는 길이 끊겼습니다. 관리가 인부를 고용할 비용과 임시 우회로를 들고 왔습니다.",
+      "weight": 19,
+      "trigger": { "months": [3, 4, 5], "maxMorale": 90 },
+      "choices": [
+        {
+          "id": "repair_road", "label": "인부를 고용해 길을 복구한다", "hint": "금 −220 · 상업 +5 · 민충성 +6",
+          "costsRequired": true, "resultText": "끊긴 길을 복구해 상인과 주민이 다시 오갑니다.",
+          "effects": [{ "type": "adjustFactionGold", "delta": -220 }, { "type": "adjustCityCommerce", "delta": 5 }, { "type": "adjustCityMorale", "delta": 6 }]
+        },
+        {
+          "id": "detour", "label": "주민을 위해 임시 우회로를 연다", "hint": "상업 −4 · 민충성 +4",
+          "resultText": "주민의 통행이 회복됐지만 시장 수레는 길게 돌아갑니다.",
+          "effects": [{ "type": "adjustCityCommerce", "delta": -4 }, { "type": "adjustCityMorale", "delta": 4 }]
+        }
+      ]
+    },
+    {
+      "id": "evt_city_winter_quarters",
+      "title": "겨울 숙영지",
+      "narrative": "추위가 들기 전에 성 주변의 빈집을 숙영지로 쓸 수 있습니다. 주민에게 군량을 배급할지, 숙영지를 옮길지 정해야 합니다.",
+      "weight": 14,
+      "trigger": { "months": [1, 2, 11, 12], "maxMorale": 93 },
+      "choices": [
+        {
+          "id": "supply_quarters", "label": "군량을 배급하고 마을에서 겨울을 난다", "hint": "군량 −500 · 민충성 +10",
+          "costsRequired": true, "resultText": "군량을 받은 주민들이 겨울 숙영지를 마련했습니다.",
+          "effects": [{ "type": "adjustFactionFood", "delta": -500 }, { "type": "adjustCityMorale", "delta": 10 }]
+        },
+        {
+          "id": "move_quarters", "label": "숙영지를 옮기고 저장미를 회수한다", "hint": "군량 +360 · 민충성 −3",
+          "resultText": "군량을 회수하고 숙영지를 옮겼습니다. 주변 마을은 지원이 줄었다고 느낍니다.",
+          "effects": [{ "type": "adjustFactionFood", "delta": 360 }, { "type": "adjustCityMorale", "delta": -3 }]
+        }
+      ]
+    }
+  ]
+}

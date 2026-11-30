@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 import { listLegalCommands } from "../../core/src/game.js";
-import type { CityId, FactionId, ScenarioData } from "../../core/src/model.js";
+import type { CityEventTable, CityId, EventId, FactionId, ScenarioData } from "../../core/src/model.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import { createInitialState } from "../../core/src/state.js";
 
@@ -9,7 +9,7 @@ const number = z.number().int().nonnegative();
 const fileName = z.string().regex(/^[a-z0-9-]+\.json$/);
 const indexSchema = z.object({
   formatVersion: z.literal(1),
-  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName, battlefields: fileName.optional() })).min(1),
+  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName, battlefields: fileName.optional(), cityEvents: fileName.optional() })).min(1),
 });
 const mapCity = z.object({ id, name: id, region: id, x: number, y: number });
 const mapLayout = z.object({ width: number.positive(), height: number.positive(), cities: z.array(mapCity) });
@@ -28,6 +28,49 @@ const battlefieldSchema = z.object({
   })).length(4),
 });
 const worldMap = mapLayout.extend({ version: z.literal(1), roads: z.array(road).min(1) });
+const year = number.min(1).max(9999);
+const month = number.min(1).max(12);
+const cityEventEffect = z.strictObject({
+  type: z.enum(["adjustFactionGold", "adjustFactionFood", "adjustCityMorale", "adjustCityCommerce"]),
+  delta: z.number().int().min(-100_000).max(100_000).refine((value) => value !== 0),
+});
+const cityEventChoices = z.array(z.strictObject({
+  id, label: id, hint: id, resultText: id, costsRequired: z.literal(true).optional(),
+  effects: z.array(cityEventEffect).min(1).max(4),
+})).min(2).max(3);
+const cityEventTable = z.strictObject({
+  version: z.literal(1),
+  quietWeight: number.min(1).max(10_000),
+  templates: z.array(z.strictObject({
+    id, title: id, narrative: id, weight: number.min(1).max(1_000),
+    trigger: z.strictObject({ months: z.array(month).min(1).max(12).optional(), minYear: year.optional(), maxYear: year.optional(),
+      maxMorale: number.max(100).optional(), frontier: z.boolean().optional(), supplied: z.boolean().optional() }),
+    choices: cityEventChoices,
+  })).min(1).max(100),
+}).superRefine(({ templates }, context) => {
+  for (const [index, template] of templates.entries()) {
+    const path = ["templates", index];
+    const { minYear, maxYear, months } = template.trigger;
+    if (minYear !== undefined && maxYear !== undefined && minYear > maxYear) {
+      context.addIssue({ code: "custom", path: [...path, "trigger", "maxYear"], message: "Must be at or after minYear." });
+    }
+    if (months !== undefined && new Set(months).size !== months.length) {
+      context.addIssue({ code: "custom", path: [...path, "trigger", "months"], message: "Months must be unique." });
+    }
+    if (new Set(template.choices.map((choice) => choice.id)).size !== template.choices.length || template.choices.every((choice) => choice.costsRequired)) {
+      context.addIssue({ code: "custom", path: [...path, "choices"], message: "Choice ids must be unique and at least one choice must be free." });
+    }
+    for (const [choiceIndex, choice] of template.choices.entries()) {
+      for (const [effectIndex, effect] of choice.effects.entries()) {
+        const cityEffect = effect.type === "adjustCityMorale" || effect.type === "adjustCityCommerce";
+        if (cityEffect ? Math.abs(effect.delta) > 100 : effect.delta < 0 && !choice.costsRequired) {
+          context.addIssue({ code: "custom", path: [...path, "choices", choiceIndex, "effects", effectIndex, "delta"],
+            message: "City deltas must be within ±100 and resource costs must be marked required." });
+        }
+      }
+    }
+  }
+});
 const personnel = z.object({
   version: z.literal(1),
   traits: z.array(z.object({ id }).passthrough()),
@@ -132,7 +175,7 @@ function buildWorld(
       throw new Error(`${files.battlefields}: $.layouts needs four battlefield kinds, distinct passable deployment and objective positions, and a fort at the lead defender position.`);
     }
   }
-  const scenario: ScenarioData = layouts === null ? parsed : {
+  const withTactics: ScenarioData = layouts === null ? parsed : {
     ...parsed,
     campaignRules: {
       ...parsed.campaignRules,
@@ -142,6 +185,8 @@ function buildWorld(
       },
     },
   };
+  const scenario: ScenarioData = files.cityEvents === undefined ? withTactics
+    : { ...withTactics, cityEvents: readCityEvents(sources, files.cityEvents, parsed) };
   const capitals: Record<string, CityId> = {};
   for (const [index, faction] of start.factions.entries()) {
     const home = scenario.cities.find((city) => city.id === faction.capitalCityId);
@@ -186,8 +231,23 @@ function buildWorld(
     scenario,
     source: JSON.stringify([sources[files.placement], sources[files.map], sources[files.generals],
       ...(files.battlefields === undefined ? [] : [sources[files.battlefields]]),
+      ...(files.cityEvents === undefined ? [] : [sources[files.cityEvents]]),
     ]),
     world: true, description: start.description, epilogue: start.epilogue ?? null, map, roads: map.roads, briefings, capitals,
+  };
+}
+
+function readCityEvents(sources: Readonly<Record<string, string>>, file: string, scenario: ScenarioData): CityEventTable {
+  const table = decode(sources, file, cityEventTable);
+  uniqueById(table.templates, file, "$.templates");
+  return {
+    quietWeight: table.quietWeight,
+    templates: table.templates.map((template, index) => {
+      if (scenario.events.some(({ id }) => id === template.id)) {
+        throw new Error(`${file}: $.templates[${index}].id is already used by a scenario event.`);
+      }
+      return { ...template, id: template.id as EventId };
+    }),
   };
 }
 

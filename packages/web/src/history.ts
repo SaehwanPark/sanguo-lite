@@ -211,12 +211,14 @@ export function summarizeDomainEvent(
   if (event.type === "eventTriggered") {
     const gameEvent = stateBefore?.events.find((candidate) => candidate.id === event.eventId)
       ?? stateAfter?.events.find((candidate) => candidate.id === event.eventId);
-    return gameEvent === undefined ? event.title : `${event.title} · ${gameEvent.narrative}`;
+    const heading = event.cityId === undefined ? event.title : `${cityName(event.cityId)} · ${event.title}`;
+    return gameEvent === undefined ? heading : `${heading} · ${gameEvent.narrative}`;
   }
   if (event.type === "eventChoiceResolved") {
     const eventBefore = stateBefore?.events.find((candidate) => candidate.id === event.eventId);
     const choice = eventBefore?.choices.find((candidate) => candidate.id === event.choiceId);
-    const headline = event.resultText ?? `선택 ${choice?.label ?? event.choiceId}`;
+    const result = event.resultText ?? `선택 ${choice?.label ?? event.choiceId}`;
+    const headline = event.cityId === undefined ? result : `${cityName(event.cityId)} · ${result}`;
     return choice === undefined || stateBefore === undefined ? headline
       : `${headline} · ${summarizeEventChoice(stateBefore, choice, stateAfter)}`;
   }

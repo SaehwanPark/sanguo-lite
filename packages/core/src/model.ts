@@ -196,6 +196,7 @@ export interface EventChoice {
 export interface GameEvent {
   readonly id: EventId;
   readonly title: string;
+  readonly randomCityId?: CityId;
   readonly trigger: {
     readonly minYear: number | null;
     readonly maxYear: number | null;
@@ -207,6 +208,28 @@ export interface GameEvent {
   };
   readonly narrative: string;
   readonly choices: readonly EventChoice[];
+}
+
+export interface CityEventTable {
+  readonly quietWeight: number;
+  readonly templates: readonly CityEventTemplate[];
+}
+
+export interface CityEventTemplate extends Pick<GameEvent, "id" | "title" | "narrative"> {
+  readonly weight: number;
+  readonly trigger: {
+    readonly months?: readonly number[] | undefined;
+    readonly minYear?: number | undefined;
+    readonly maxYear?: number | undefined;
+    readonly maxMorale?: number | undefined;
+    readonly frontier?: boolean | undefined;
+    readonly supplied?: boolean | undefined;
+  };
+  readonly choices: readonly (Omit<EventChoice, "effects" | "costsRequired" | "resultText"> & {
+    readonly costsRequired?: true | undefined;
+    readonly resultText?: string | undefined;
+    readonly effects: readonly { readonly type: Exclude<EventEffect["type"], "adjustGeneralLoyalty">; readonly delta: number }[];
+  })[];
 }
 
 export interface ScenarioData {
@@ -221,6 +244,7 @@ export interface ScenarioData {
   readonly traits: readonly Trait[];
   readonly diplomacy: readonly DiplomacyRelation[];
   readonly events: readonly GameEvent[];
+  readonly cityEvents?: CityEventTable;
 }
 
 export interface GameState {
@@ -240,6 +264,7 @@ export interface GameState {
   readonly diplomacy: readonly DiplomacyRelation[];
   readonly traits: readonly Trait[];
   readonly events: readonly GameEvent[];
+  readonly cityEvents?: CityEventTable;
   readonly pendingEventId: EventId | null;
   readonly resolvedEventIds: readonly EventId[];
   readonly triggeredEventIds: readonly EventId[];
@@ -558,11 +583,13 @@ export type DomainEvent =
       readonly type: "eventTriggered";
       readonly eventId: EventId;
       readonly title: string;
+      readonly cityId?: CityId;
     }
   | {
       readonly type: "eventChoiceResolved";
       readonly eventId: EventId;
       readonly choiceId: string;
+      readonly cityId?: CityId;
       readonly resultText?: string;
     }
   | {

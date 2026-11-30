@@ -5,19 +5,22 @@
       "placement": "guandu-realm-200.json",
       "map": "han-map-v1.json",
       "generals": "han-generals-v1.json",
-      "battlefields": "battlefields-v1.json"
+      "battlefields": "battlefields-v1.json",
+      "cityEvents": "events-v1.json"
     },
     {
       "placement": "coalition-realm-190.json",
       "map": "han-map-v1.json",
       "generals": "han-generals-v1.json",
-      "battlefields": "battlefields-v1.json"
+      "battlefields": "battlefields-v1.json",
+      "cityEvents": "events-v1.json"
     },
     {
       "placement": "red-cliffs-realm-208.json",
       "map": "han-map-v1.json",
       "generals": "han-generals-v1.json",
-      "battlefields": "battlefields-v1.json"
+      "battlefields": "battlefields-v1.json",
+      "cityEvents": "events-v1.json"
     }
   ]
 }

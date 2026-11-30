@@ -1,4 +1,5 @@
 import { coordinateKey, hexDistance, reachableBattlePositions } from "./battle-map.js";
+import { drawCityEvent } from "./city-events.js";
 import { monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
 import type {
   BattleAssignment,
@@ -571,11 +572,12 @@ function endTurn(state: GameState, rng: RngState): StepGameResult {
   const settlement = settleMonthlyEconomy(nextState);
   const appearances = revealFreeGenerals(settlement.state);
   const eventCheck = triggerNextEvent(appearances.state);
+  const cityEvent = drawCityEvent(eventCheck.state, delegatedActions.rng);
 
   return {
     ok: true,
-    nextState: eventCheck.state,
-    nextRng: delegatedActions.rng,
+    nextState: cityEvent.state,
+    nextRng: cityEvent.rng,
     events: [
       ...delegatedActions.events,
       ...expired.events,
@@ -590,6 +592,7 @@ function endTurn(state: GameState, rng: RngState): StepGameResult {
       },
       ...appearances.events,
       ...eventCheck.events,
+      ...cityEvent.events,
     ],
   };
 }
@@ -655,6 +658,7 @@ function chooseEvent(state: GameState, choiceId: string, rng: RngState): StepGam
     : state.resolvedEventIds;
   const resolved: GameState = {
     ...state,
+    ...(event.randomCityId === undefined ? {} : { events: state.events.filter(({ id }) => id !== event.id) }),
     phase: "strategy",
     pendingEventId: null,
     resolvedEventIds,
@@ -669,6 +673,7 @@ function chooseEvent(state: GameState, choiceId: string, rng: RngState): StepGam
     nextRng: rng,
     events: [
       { type: "eventChoiceResolved", eventId: event.id, choiceId,
+        ...(event.randomCityId === undefined ? {} : { cityId: event.randomCityId }),
         ...(choice.resultText === undefined ? {} : { resultText: choice.resultText }) },
       ...nextEvent.events,
     ],

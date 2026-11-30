@@ -43,6 +43,7 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     diplomacy: scenario.diplomacy.map((relation) => ({ ...relation })),
     traits: scenario.traits.map((trait) => ({ ...trait })),
     events: scenario.events.map((event) => ({ ...event })),
+    ...(scenario.cityEvents === undefined ? {} : { cityEvents: scenario.cityEvents }),
     pendingEventId: null,
     resolvedEventIds: [],
     triggeredEventIds: [],
