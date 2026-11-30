@@ -639,11 +639,19 @@ export function App() {
   const monthOutcome = replay === undefined ? null : latestMonthOutcome(replay);
   const event = state === null ? undefined : eventDetail(state);
   const pendingMapCity = eventMapCity(event);
-  const latestMapEvents = history.filter(({ commandIndex }) => commandIndex === (replay?.commands.length ?? 0) - 1);
-  const mapHighlights = new Map<CityId, MapImpact>(state === null ? [] : pendingMapCity !== undefined
+  const mapHighlights = new Map<CityId, MapImpact>(pendingMapCity !== undefined
     ? [[pendingMapCity, "event"]]
     : turnBeat !== null ? turnBeat.cityIds.map((id) => [id, "battle"] as const)
-    : latestMapEvents.flatMap(({ event }) => mapImpact(state, event)));
+    : []);
+  if (state !== null && replay !== undefined && pendingMapCity === undefined && turnBeat === null) {
+    for (let index = replay.domainEvents.length - 1; index >= 0; index -= 1) {
+      const { event, commandIndex } = replay.domainEvents[index]!;
+      if (commandIndex !== replay.commands.length - 1) break;
+      for (const [cityId, impact] of mapImpact(state, event)) {
+        if (!mapHighlights.has(cityId)) mapHighlights.set(cityId, impact);
+      }
+    }
+  }
 
   const apply = (command: GameCommand | null, options: { readonly manualPlayerDefense?: boolean } = {}) => {
     if (session === null || pageMode === "audit" || saveConflictRef.current || isApplyingRef.current) return;
@@ -1147,7 +1155,7 @@ export function App() {
           <div className="panel-toolbar">
             <div>
               <p className="eyebrow">{pageMode === "audit" ? "전황 검토" : visibleBattle ? "전술 전장" : "전장 현황"} · {scenario.title}</p>
-              <h2>{pageMode === "audit" ? "리플레이 감사" : visibleBattle ? "전술 상황" : viewMode === "map" ? (liveCampaign.world ? "전역 전략 지도" : "중원 전략 지도") : viewMode === "people" ? "장수 명부" : viewMode === "fronts" ? "전황과 보급" : "세력 외교"}</h2>
+              <h2>{pageMode === "audit" ? "리플레이 감사" : visibleBattle ? "전술 상황" : viewMode === "map" || state?.phase === "event" ? (liveCampaign.world ? "전역 전략 지도" : "중원 전략 지도") : viewMode === "people" ? "장수 명부" : viewMode === "fronts" ? "전황과 보급" : "세력 외교"}</h2>
               {pageMode === "game" && visibleBattle && <p className="view-return-note" data-testid="battle-return-view">전투 종료 후 {viewMode === "map" ? "지도" : viewMode === "people" ? "장수" : viewMode === "fronts" ? "전황" : "외교"} 화면으로 돌아갑니다.</p>}
             </div>
             <div className="view-switch" role="tablist" aria-label="중앙 화면">
@@ -1189,13 +1197,17 @@ export function App() {
                           busy={isApplying || monthClosePending || saveStatus.kind === "conflict"} />
                       : <div className="diplomacy-map-layout">
                           <StrategicMap highlights={mapHighlights} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state}
-                            selectedCityId={selectedCity?.factionId === selectedTargetFactionId ? selectedCity.id : state.factions[selectedTargetFactionId]?.capitalCityId ?? undefined}
+                            selectedCityId={selectedCity?.id}
                             onSelect={(id) => {
                               setSelectedCityId(id);
                               const owner = state.cities[id]?.factionId;
                               if (owner !== undefined && owner !== state.playerFactionId) setSelectedTargetFactionId(owner);
                             }} />
-                          <DiplomacyView state={state} playerFactionId={state.playerFactionId} selectedFactionId={selectedTargetFactionId} onSelectFaction={setSelectedTargetFactionId} />
+                          <DiplomacyView state={state} playerFactionId={state.playerFactionId} selectedFactionId={selectedTargetFactionId} onSelectFaction={(id) => {
+                            setSelectedTargetFactionId(id);
+                            const capital = state.factions[id]?.capitalCityId;
+                            if (capital != null) setSelectedCityId(capital);
+                          }} />
                         </div>}
           </div>
           {pageMode === "audit" && displayedReplay !== null && (
@@ -1236,7 +1248,7 @@ export function App() {
             : state === null || isLoading
               ? <LoadingState />
               : state.phase === "event"
-                ? <EventInspector state={state} legal={legalCommands} apply={apply} />
+                ? null
               : visibleBattle
                 ? state.battle?.formation?.control === "pending" && !isApplying
                     && (state.battle.attackerFactionId === state.playerFactionId || state.battle.defenderFactionId === state.playerFactionId)
@@ -1516,7 +1528,7 @@ function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSele
           const statusLabel = status === "acted" ? "이번 달 행동 완료" : status === "delegated" ? "위임, 월 마감 때 행동" : status === "actionable" ? "이번 달 행동 가능" : "지금 직접 행동할 수 없음";
           const capital = (state.campaignRules.strategy === "realm" ? faction?.capitalCityId : campaign.capitals[city.factionId]) === city.id;
           const radius = capital ? nodeRadius + 4 : nodeRadius;
-          return <g key={city.id} className="city-node" transform={`translate(${position.x} ${position.y})`} role="button" tabIndex={0} aria-pressed={selected}
+          return <g key={city.id} className="city-node" transform={`translate(${position.x} ${position.y})`} role="button" tabindex={0} aria-pressed={selected}
             aria-label={`${city.name}, ${faction?.name ?? "중립"}, ${active ? "현재 차례, " : ""}${capital ? "본거지, " : ""}${badge === undefined ? "" : `${badge.label}, `}${statusLabel}, 병력 ${formatNumber(city.troops)}`}
             data-testid={`city-node-${city.id}`} data-state={status} data-emphasis={selected || impact !== undefined ? "highlighted" : active ? "active" : "dimmed"} data-impact={impact} onClick={() => onSelect(city.id)}
             onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(city.id); } }}>
@@ -1778,11 +1790,6 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply }: {
       </section>
     </div>
   );
-}
-
-function EventInspector({ state, legal, apply }: { state: GameState; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
-  const event = eventDetail(state);
-  return <div className="context-content"><div className="panel-kicker"><span className="kicker-icon">!</span><span>선택 대기</span></div><h3>{event?.title ?? "사건을 결정하세요"}</h3><p className="panel-copy">사건 선택을 마치면 다음 달 명령을 이어갈 수 있습니다.</p><EventChoices state={state} legal={legal} apply={apply} /></div>;
 }
 
 function AdvisorAdvice({ advisor, advice, onAction, testId }: {
@@ -2487,12 +2494,6 @@ function CampaignOutcomeMap({ state, campaign }: { state: GameState; campaign: C
       </circle>;
     })}
   </svg>;
-}
-
-function EventChoices({ state, legal, apply }: { state: GameState; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
-  const event = eventDetail(state);
-  if (event === undefined) return null;
-  return <div className="event-choices compact">{event.choices.map((choice) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; return <button type="button" className="event-choice" disabled={!commandIsAvailable(legal, command)} onClick={() => apply(command)}><span className="choice-mark">令</span><span><strong>{choice.label}</strong><small>{summarizeEventChoice(state, choice)}</small></span></button>; })}</div>;
 }
 
 function ReplayView({ replay, step, onStep, state }: { replay: ReplayDocument; step: number; onStep: (step: number) => void; state: GameState }) {
