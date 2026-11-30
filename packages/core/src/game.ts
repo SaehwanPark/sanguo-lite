@@ -109,7 +109,7 @@ export function estimateGeneralRecruitmentSuccessChance(state: GameState, cityId
   }
   const recruiter = bestGeneralInCity(state, cityId, city.factionId, "charisma");
   if (recruiter === undefined) return null;
-  return recruitmentChance(state, recruiter, general, 0);
+  return recruitmentChance(state, recruiter, general, recruitmentAffinity(state, recruiter, general));
 }
 
 export function estimateDiplomacySuccessChance(
@@ -1073,6 +1073,12 @@ function recruitmentChance(state: GameState, recruiter: General, general: Genera
     - Math.floor(general.loyalty / 3) + bonus, 10, 90);
 }
 
+function recruitmentAffinity(state: GameState, envoy: General, candidate: General): number {
+  if (state.campaignRules.recruitment !== "envoys") return 0;
+  const statDistance = Math.abs(envoy.stats.might - candidate.stats.might) + Math.abs(envoy.stats.intellect - candidate.stats.intellect);
+  return 10 - Math.floor(statDistance / 10);
+}
+
 /** Validates an offer and explains its odds without drawing from the campaign RNG. */
 export function previewGeneralRecruitment(state: GameState, { cityId, generalId, offer }: RecruitGeneralCommand) {
   const envoys = state.campaignRules.recruitment === "envoys";
@@ -1094,8 +1100,7 @@ export function previewGeneralRecruitment(state: GameState, { cityId, generalId,
   if (recruiter === undefined) return reject({ code: "no-general-recruiter", cityId });
   if (faction.gold < terms.gold) return reject({ code: "insufficient-gold", required: terms.gold, available: faction.gold });
 
-  const statDistance = Math.abs(recruiter.stats.might - general.stats.might) + Math.abs(recruiter.stats.intellect - general.stats.intellect);
-  const affinity = envoys ? 10 - Math.floor(statDistance / 10) : 0;
+  const affinity = recruitmentAffinity(state, recruiter, general);
   const successChance = recruitmentChance(state, recruiter, general, affinity + terms.chanceBonus);
   return { ok: true as const, city, faction, general, recruiter, terms, successChance, affinity };
 }

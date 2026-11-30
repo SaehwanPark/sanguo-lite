@@ -202,6 +202,11 @@ export function summarizeDomainEvent(
   }
   if (event.type === "battleUnitMoved") return `${generalName(event.generalId)} · ${event.from.q},${event.from.r} → ${event.to.q},${event.to.r}`;
   if (event.type === "battleUnitWaited") return `${generalName(event.generalId)} · 이번 라운드 행동을 넘김`;
+  if (event.type === "generalAppeared") return `${cityName(event.cityId)} · ${generalName(event.generalId)}이(가) 나타났습니다.`;
+  if ((event.type === "generalRecruited" || event.type === "generalRecruitmentFailed") && event.envoyId !== undefined) {
+    const outcome = event.type === "generalRecruited" ? "합류" : "초빙 거절";
+    return `${cityName(event.cityId)} · ${generalName(event.generalId)} ${outcome} · 사신 ${generalName(event.envoyId)} · 금 ${signed(-event.goldSpent)}`;
+  }
   if (event.type === "generalDiscovered" || event.type === "generalRecruited") return generalName(event.generalId);
   if (event.type === "eventTriggered") {
     const gameEvent = stateBefore?.events.find((candidate) => candidate.id === event.eventId)
