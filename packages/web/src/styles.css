@@ -593,3 +593,14 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .deployment-armies li { margin: 5px 0; }
 .hex-tile.battle-objective polygon { stroke: var(--gold-bright); stroke-width: 3; stroke-dasharray: 4 3; }
 .hex-tile.battle-objective text { fill: var(--gold-bright); font-weight: 750; }
+
+.title-header-actions { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.title-header-actions > .quiet-button { min-height: 38px; }
+.campaign-help { max-height: min(85vh, 630px); overflow: auto; color: var(--cream); }
+.campaign-help::backdrop { background: rgba(7, 12, 18, .8); }
+.campaign-help dl { display: grid; grid-template-columns: 60px 1fr; gap: 10px 14px; font-size: 13px; line-height: 1.55; }
+.campaign-help dt { color: var(--gold-bright); font-weight: 720; }
+.campaign-help dd { margin: 0; }
+.campaign-help .turn-button { padding: 7px 15px; }
+.campaign-epilogue { line-height: 1.5; color: #e4d9c4; font-size: 13px; }
+.campaign-outcome-map { display: block; width: 100%; height: 185px; margin: 4px 0 14px; }

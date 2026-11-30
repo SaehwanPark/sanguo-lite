@@ -1,0 +1,474 @@
+{
+  "id": "scen_coalition_realm_190",
+  "title": "반동탁 연합",
+  "startYear": 190,
+  "startMonth": 2,
+  "contentVersion": 1,
+  "description": "낙양과 장안을 두고 연합군이 모인다. 같은 목표로 모인 군주들도 이웃의 의도를 살펴야 한다.",
+  "campaignRules": {
+    "victoryCondition": "controlAllCities",
+    "defeatCondition": "noOwnedCities",
+    "strategy": "realm"
+  },
+  "factions": [
+    {"id": "fac_dong", "name": "동탁군", "rulerGeneralId": "gen_dongzhuo", "capitalCityId": "city_luoyang", "color": "#915544", "gold": 12000, "food": 40000},
+    {"id": "fac_yuan", "name": "원소군", "rulerGeneralId": "gen_yuanshao", "capitalCityId": "city_nanpi", "color": "#953F50", "gold": 5900, "food": 18000},
+    {"id": "fac_cao", "name": "조조군", "rulerGeneralId": "gen_caocao", "capitalCityId": "city_chenliu", "color": "#315C8C", "gold": 6550, "food": 19800},
+    {"id": "fac_yuan_shu", "name": "원술군", "rulerGeneralId": "gen_yuan_shu", "capitalCityId": "city_shouchun", "color": "#A48038", "gold": 6500, "food": 21600},
+    {"id": "fac_liu_biao", "name": "유표군", "rulerGeneralId": "gen_liubiao", "capitalCityId": "city_xiangyang", "color": "#496E57", "gold": 7950, "food": 26300},
+    {"id": "fac_han_fu", "name": "한복군", "rulerGeneralId": "gen_han_fu", "capitalCityId": "city_ye", "color": "#805C83", "gold": 4100, "food": 17600},
+    {"id": "fac_gongsun_zan", "name": "공손찬군", "rulerGeneralId": "gen_gongsunzan", "capitalCityId": "city_ji", "color": "#5394A1", "gold": 4500, "food": 15500},
+    {"id": "fac_gongsun_du", "name": "공손도군", "rulerGeneralId": "gen_gongsundu", "capitalCityId": "city_yangping", "color": "#596079", "gold": 2900, "food": 9400},
+    {"id": "fac_liu_yan", "name": "유언군", "rulerGeneralId": "gen_liu_yan", "capitalCityId": "city_chengdu", "color": "#7765A7", "gold": 6600, "food": 24700},
+    {"id": "fac_ma", "name": "마등군", "rulerGeneralId": "gen_mateng", "capitalCityId": "city_anding", "color": "#947333", "gold": 5500, "food": 18900},
+    {"id": "fac_tao_qian", "name": "도겸군", "rulerGeneralId": "gen_tao_qian", "capitalCityId": "city_xiapi", "color": "#637199", "gold": 5200, "food": 18800},
+    {"id": "fac_kong", "name": "공융군", "rulerGeneralId": "gen_kong_rong", "capitalCityId": "city_beihai", "color": "#9A77AB", "gold": 3550, "food": 13600},
+    {"id": "fac_sun_jian", "name": "손견군", "rulerGeneralId": "gen_sun_jian", "capitalCityId": "city_changsha", "color": "#A65325", "gold": 4250, "food": 13600},
+    {"id": "fac_liu_yao", "name": "유요군", "rulerGeneralId": "gen_liu_yao", "capitalCityId": "city_moling", "color": "#7A6C65", "gold": 5100, "food": 18400}
+  ],
+  "cities": [
+    {"id": "city_ye", "factionId": "fac_han_fu", "development": 62, "commerce": 62, "irrigation": 62, "morale": 82, "troops": 15500, "isSupplied": true},
+    {"id": "city_nanpi", "factionId": "fac_yuan", "development": 49, "commerce": 51, "irrigation": 53, "morale": 71, "troops": 11000, "isSupplied": true},
+    {"id": "city_pingyuan", "factionId": "fac_yuan", "development": 52, "commerce": 56, "irrigation": 46, "morale": 72, "troops": 8500, "isSupplied": true},
+    {"id": "city_ji", "factionId": "fac_gongsun_zan", "development": 55, "commerce": 46, "irrigation": 53, "morale": 73, "troops": 8000, "isSupplied": true},
+    {"id": "city_beiping", "factionId": "fac_gongsun_zan", "development": 47, "commerce": 51, "irrigation": 46, "morale": 74, "troops": 5500, "isSupplied": true},
+    {"id": "city_yangping", "factionId": "fac_gongsun_du", "development": 66, "commerce": 72, "irrigation": 69, "morale": 87, "troops": 8500, "isSupplied": true},
+    {"id": "city_jinyang", "factionId": "fac_han_fu", "development": 53, "commerce": 46, "irrigation": 46, "morale": 76, "troops": 8000, "isSupplied": true},
+    {"id": "city_luoyang", "factionId": "fac_dong", "development": 56, "commerce": 51, "irrigation": 53, "morale": 77, "troops": 9000, "isSupplied": true},
+    {"id": "city_xuchang", "factionId": "fac_cao", "development": 64, "commerce": 72, "irrigation": 62, "morale": 82, "troops": 14500, "isSupplied": true},
+    {"id": "city_chenliu", "factionId": "fac_cao", "development": 51, "commerce": 46, "irrigation": 53, "morale": 71, "troops": 11000, "isSupplied": true},
+    {"id": "city_puyang", "factionId": "fac_cao", "development": 54, "commerce": 51, "irrigation": 46, "morale": 72, "troops": 9500, "isSupplied": true},
+    {"id": "city_guandu", "factionId": "fac_cao", "development": 46, "commerce": 56, "irrigation": 53, "morale": 73, "troops": 10500, "isSupplied": true},
+    {"id": "city_runan", "factionId": "fac_yuan_shu", "development": 49, "commerce": 46, "irrigation": 46, "morale": 74, "troops": 8500, "isSupplied": true},
+    {"id": "city_wan", "factionId": "fac_yuan_shu", "development": 52, "commerce": 51, "irrigation": 53, "morale": 75, "troops": 8000, "isSupplied": true},
+    {"id": "city_changan", "factionId": "fac_dong", "development": 71, "commerce": 72, "irrigation": 62, "morale": 88, "troops": 9500, "isSupplied": true},
+    {"id": "city_anding", "factionId": "fac_ma", "development": 47, "commerce": 46, "irrigation": 53, "morale": 77, "troops": 6500, "isSupplied": true},
+    {"id": "city_tianshui", "factionId": "fac_ma", "development": 50, "commerce": 51, "irrigation": 46, "morale": 70, "troops": 4500, "isSupplied": true},
+    {"id": "city_wuwei", "factionId": "fac_ma", "development": 53, "commerce": 56, "irrigation": 53, "morale": 71, "troops": 5000, "isSupplied": true},
+    {"id": "city_hanzhong", "factionId": "fac_liu_yan", "development": 72, "commerce": 62, "irrigation": 62, "morale": 84, "troops": 8500, "isSupplied": true},
+    {"id": "city_shangyong", "factionId": "fac_liu_yan", "development": 48, "commerce": 51, "irrigation": 53, "morale": 73, "troops": 5000, "isSupplied": true},
+    {"id": "city_xiaopei", "factionId": "fac_tao_qian", "development": 51, "commerce": 56, "irrigation": 46, "morale": 74, "troops": 7500, "isSupplied": true},
+    {"id": "city_xiapi", "factionId": "fac_tao_qian", "development": 70, "commerce": 62, "irrigation": 69, "morale": 87, "troops": 9000, "isSupplied": true},
+    {"id": "city_beihai", "factionId": "fac_kong", "development": 46, "commerce": 51, "irrigation": 46, "morale": 76, "troops": 6500, "isSupplied": true},
+    {"id": "city_guangling", "factionId": "fac_tao_qian", "development": 49, "commerce": 56, "irrigation": 53, "morale": 77, "troops": 5000, "isSupplied": true},
+    {"id": "city_shouchun", "factionId": "fac_yuan_shu", "development": 52, "commerce": 46, "irrigation": 46, "morale": 70, "troops": 8000, "isSupplied": true},
+    {"id": "city_hefei", "factionId": "fac_yuan_shu", "development": 55, "commerce": 51, "irrigation": 53, "morale": 71, "troops": 7000, "isSupplied": true},
+    {"id": "city_xiangyang", "factionId": "fac_liu_biao", "development": 63, "commerce": 72, "irrigation": 62, "morale": 84, "troops": 12000, "isSupplied": true},
+    {"id": "city_jiangling", "factionId": "fac_liu_biao", "development": 50, "commerce": 46, "irrigation": 53, "morale": 73, "troops": 9500, "isSupplied": true},
+    {"id": "city_jiangxia", "factionId": "fac_liu_biao", "development": 53, "commerce": 51, "irrigation": 46, "morale": 74, "troops": 8500, "isSupplied": true},
+    {"id": "city_changsha", "factionId": "fac_sun_jian", "development": 56, "commerce": 56, "irrigation": 53, "morale": 75, "troops": 6500, "isSupplied": true},
+    {"id": "city_wuling", "factionId": "fac_liu_biao", "development": 48, "commerce": 46, "irrigation": 46, "morale": 76, "troops": 5500, "isSupplied": true},
+    {"id": "city_lingling", "factionId": "fac_liu_biao", "development": 51, "commerce": 51, "irrigation": 53, "morale": 77, "troops": 4500, "isSupplied": true},
+    {"id": "city_guiyang", "factionId": "fac_liu_biao", "development": 54, "commerce": 56, "irrigation": 46, "morale": 70, "troops": 4500, "isSupplied": true},
+    {"id": "city_chengdu", "factionId": "fac_liu_yan", "development": 62, "commerce": 62, "irrigation": 69, "morale": 83, "troops": 12000, "isSupplied": true},
+    {"id": "city_zitong", "factionId": "fac_liu_yan", "development": 49, "commerce": 51, "irrigation": 46, "morale": 72, "troops": 7500, "isSupplied": true},
+    {"id": "city_jiangzhou", "factionId": "fac_liu_yan", "development": 52, "commerce": 56, "irrigation": 53, "morale": 73, "troops": 6500, "isSupplied": true},
+    {"id": "city_chaisang", "factionId": "fac_liu_yao", "development": 55, "commerce": 46, "irrigation": 46, "morale": 74, "troops": 6500, "isSupplied": true},
+    {"id": "city_moling", "factionId": "fac_liu_yao", "development": 63, "commerce": 67, "irrigation": 69, "morale": 87, "troops": 12000, "isSupplied": true},
+    {"id": "city_wu", "factionId": "fac_liu_yao", "development": 50, "commerce": 56, "irrigation": 46, "morale": 76, "troops": 7500, "isSupplied": true},
+    {"id": "city_kuaiji", "factionId": "fac_liu_yao", "development": 53, "commerce": 46, "irrigation": 53, "morale": 77, "troops": 7000, "isSupplied": true}
+  ],
+  "generals": [
+    {"id": "gen_lubu", "cityId": "city_luoyang", "factionId": "fac_dong", "loyalty": 90},
+    {"id": "gen_huaxiong", "cityId": "city_luoyang", "factionId": "fac_dong", "loyalty": 90},
+    {"id": "gen_liuru", "cityId": "city_luoyang", "factionId": "fac_dong", "loyalty": 90},
+    {"id": "gen_li_jue", "cityId": "city_changan", "factionId": "fac_dong", "loyalty": 90},
+    {"id": "gen_guosi", "cityId": "city_changan", "factionId": "fac_dong", "loyalty": 90},
+    {"id": "gen_zhangji", "cityId": "city_changan", "factionId": "fac_dong", "loyalty": 90},
+    {"id": "gen_xu_rong", "cityId": "city_changan", "factionId": "fac_dong", "loyalty": 90},
+    {"id": "gen_caocao", "cityId": "city_chenliu", "factionId": "fac_cao", "loyalty": 100},
+    {"id": "gen_xunyu", "cityId": "city_xuchang", "factionId": "fac_cao", "loyalty": 90},
+    {"id": "gen_caoren", "cityId": "city_guandu", "factionId": "fac_cao", "loyalty": 90},
+    {"id": "gen_xiahoudun", "cityId": "city_chenliu", "factionId": "fac_cao", "loyalty": 90},
+    {"id": "gen_xiahouyuan", "cityId": "city_puyang", "factionId": "fac_cao", "loyalty": 90},
+    {"id": "gen_tianfeng", "cityId": "city_nanpi", "factionId": "fac_yuan", "loyalty": 90},
+    {"id": "gen_yanliang", "cityId": "city_nanpi", "factionId": "fac_yuan", "loyalty": 90},
+    {"id": "gen_wenchou", "cityId": "city_pingyuan", "factionId": "fac_yuan", "loyalty": 90},
+    {"id": "gen_pang_ji", "cityId": "city_nanpi", "factionId": "fac_yuan", "loyalty": 90},
+    {"id": "gen_ji_ling", "cityId": "city_runan", "factionId": "fac_yuan_shu", "loyalty": 90},
+    {"id": "gen_zhang_xun", "cityId": "city_wan", "factionId": "fac_yuan_shu", "loyalty": 90},
+    {"id": "gen_yan_xiang", "cityId": "city_shouchun", "factionId": "fac_yuan_shu", "loyalty": 90},
+    {"id": "gen_cheng_pu", "cityId": "city_changsha", "factionId": "fac_sun_jian", "loyalty": 90},
+    {"id": "gen_huang_gai", "cityId": "city_changsha", "factionId": "fac_sun_jian", "loyalty": 90},
+    {"id": "gen_han_dang", "cityId": "city_changsha", "factionId": "fac_sun_jian", "loyalty": 90},
+    {"id": "gen_han_fu", "cityId": "city_ye", "factionId": "fac_han_fu", "loyalty": 100},
+    {"id": "gen_ju_yi", "cityId": "city_jinyang", "factionId": "fac_han_fu", "loyalty": 90},
+    {"id": "gen_xianyu_fu", "cityId": "city_beiping", "factionId": "fac_gongsun_zan", "loyalty": 90},
+    {"id": "gen_tian_kai", "cityId": "city_beiping", "factionId": "fac_gongsun_zan", "loyalty": 90},
+    {"id": "gen_guan_jing", "cityId": "city_ji", "factionId": "fac_gongsun_zan", "loyalty": 90},
+    {"id": "gen_tao_qian", "cityId": "city_xiapi", "factionId": "fac_tao_qian", "loyalty": 100},
+    {"id": "gen_mi_zhu", "cityId": "city_xiapi", "factionId": "fac_tao_qian", "loyalty": 90},
+    {"id": "gen_cao_bao", "cityId": "city_xiaopei", "factionId": "fac_tao_qian", "loyalty": 90},
+    {"id": "gen_chen_gui", "cityId": "city_guangling", "factionId": "fac_tao_qian", "loyalty": 90},
+    {"id": "gen_zhang_ying", "cityId": "city_chaisang", "factionId": "fac_liu_yao", "loyalty": 90},
+    {"id": "gen_fan_neng", "cityId": "city_moling", "factionId": "fac_liu_yao", "loyalty": 90},
+    {"id": "gen_wang_lang", "cityId": "city_kuaiji", "factionId": "fac_liu_yao", "loyalty": 90},
+    {"id": "gen_yan_yan", "cityId": "city_jiangzhou", "factionId": "fac_liu_yan", "loyalty": 90},
+    {"id": "gen_jia_long", "cityId": "city_zitong", "factionId": "fac_liu_yan", "loyalty": 90},
+    {"id": "gen_pang_xi", "cityId": "city_shangyong", "factionId": "fac_liu_yan", "loyalty": 90},
+    {"id": "gen_huangzu", "cityId": "city_jiangxia", "factionId": "fac_liu_biao", "loyalty": 90},
+    {"id": "gen_liubei", "cityId": "city_pingyuan", "factionId": null, "loyalty": 90},
+    {"id": "gen_guanyu", "cityId": "city_pingyuan", "factionId": null, "loyalty": 90},
+    {"id": "gen_zhangfei", "cityId": "city_pingyuan", "factionId": null, "loyalty": 90},
+    {"id": "gen_guyong", "cityId": "city_wu", "factionId": null, "loyalty": 90},
+    {"id": "gen_zhangliao", "cityId": "city_luoyang", "factionId": "fac_dong", "loyalty": 90},
+    {"id": "gen_dongzhuo", "cityId": "city_luoyang", "factionId": "fac_dong", "loyalty": 100},
+    {"id": "gen_yuanshao", "cityId": "city_nanpi", "factionId": "fac_yuan", "loyalty": 100},
+    {"id": "gen_yuan_shu", "cityId": "city_shouchun", "factionId": "fac_yuan_shu", "loyalty": 100},
+    {"id": "gen_liubiao", "cityId": "city_xiangyang", "factionId": "fac_liu_biao", "loyalty": 100},
+    {"id": "gen_gongsunzan", "cityId": "city_ji", "factionId": "fac_gongsun_zan", "loyalty": 100},
+    {"id": "gen_gongsundu", "cityId": "city_yangping", "factionId": "fac_gongsun_du", "loyalty": 100},
+    {"id": "gen_liu_yan", "cityId": "city_chengdu", "factionId": "fac_liu_yan", "loyalty": 100},
+    {"id": "gen_mateng", "cityId": "city_anding", "factionId": "fac_ma", "loyalty": 100},
+    {"id": "gen_kong_rong", "cityId": "city_beihai", "factionId": "fac_kong", "loyalty": 100},
+    {"id": "gen_sun_jian", "cityId": "city_changsha", "factionId": "fac_sun_jian", "loyalty": 100},
+    {"id": "gen_liu_yao", "cityId": "city_moling", "factionId": "fac_liu_yao", "loyalty": 100},
+    {"id": "gen_machao", "cityId": "city_anding", "factionId": "fac_ma", "loyalty": 90},
+    {"id": "gen_pangde", "cityId": "city_tianshui", "factionId": "fac_ma", "loyalty": 90},
+    {"id": "gen_niufu", "cityId": "city_wuwei", "factionId": "fac_ma", "loyalty": 90},
+    {"id": "gen_li_kan", "cityId": "city_hanzhong", "factionId": "fac_liu_yan", "loyalty": 90},
+    {"id": "gen_zangba", "cityId": "city_hefei", "factionId": "fac_yuan_shu", "loyalty": 90},
+    {"id": "gen_huangzhong", "cityId": "city_jiangling", "factionId": "fac_liu_biao", "loyalty": 90},
+    {"id": "gen_zhang_yun", "cityId": "city_wuling", "factionId": "fac_liu_biao", "loyalty": 90},
+    {"id": "gen_wei_yan", "cityId": "city_lingling", "factionId": "fac_liu_biao", "loyalty": 90},
+    {"id": "gen_zhangxian", "cityId": "city_guiyang", "factionId": "fac_liu_biao", "loyalty": 90},
+    {"id": "gen_sunce", "cityId": "city_wu", "factionId": "fac_liu_yao", "loyalty": 90},
+    {"id": "gen_liu_mao", "cityId": "city_zitong", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_chongshao", "cityId": "city_hanzhong", "factionId": null, "loyalty": 62},
+    {"id": "gen_huangquan", "cityId": "city_zitong", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_zhang_song", "cityId": "city_zitong", "factionId": "fac_liu_yan", "loyalty": 80},
+    {"id": "gen_xu_jing", "cityId": "city_chengdu", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_yang_ang", "cityId": "city_hanzhong", "factionId": "fac_liu_yan", "loyalty": 80},
+    {"id": "gen_zhouyu", "cityId": "city_kuaiji", "factionId": null, "loyalty": 62},
+    {"id": "gen_cui_zhouping", "cityId": "city_lingling", "factionId": "fac_liu_biao", "loyalty": 80},
+    {"id": "gen_zhu_jun", "cityId": "city_luoyang", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_gai_xun", "cityId": "city_shangyong", "factionId": null, "loyalty": 62},
+    {"id": "gen_shi_tao", "cityId": "city_wuling", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_chunyuqiong", "cityId": "city_pingyuan", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_fei_guan", "cityId": "city_jiangzhou", "factionId": "fac_liu_yan", "loyalty": 80},
+    {"id": "gen_lu_kang_elder", "cityId": "city_beihai", "factionId": null, "loyalty": 62},
+    {"id": "gen_yu_mi", "cityId": "city_wu", "factionId": null, "loyalty": 62},
+    {"id": "gen_ma_xiu", "cityId": "city_tianshui", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_louban", "cityId": "city_beiping", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_xuhuang", "cityId": "city_guandu", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_huang_chengyan", "cityId": "city_jiangling", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_liudu", "cityId": "city_jiangxia", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_zhang_chao", "cityId": "city_wan", "factionId": "fac_yuan_shu", "loyalty": 80},
+    {"id": "gen_wei_kang", "cityId": "city_hanzhong", "factionId": null, "loyalty": 62},
+    {"id": "gen_li_dian", "cityId": "city_runan", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_ren_qi", "cityId": "city_jiangzhou", "factionId": null, "loyalty": 62},
+    {"id": "gen_fa_zheng", "cityId": "city_zitong", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_tian_yu", "cityId": "city_beiping", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_xu_shao", "cityId": "city_guandu", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_dongmin", "cityId": "city_shangyong", "factionId": null, "loyalty": 62},
+    {"id": "gen_jiang_qin", "cityId": "city_kuaiji", "factionId": "fac_liu_yao", "loyalty": 80},
+    {"id": "gen_zhao_wei", "cityId": "city_zitong", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_le_jin", "cityId": "city_puyang", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_xu_shu", "cityId": "city_guiyang", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_yang_fu", "cityId": "city_hanzhong", "factionId": null, "loyalty": 62},
+    {"id": "gen_sun_jing", "cityId": "city_kuaiji", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_shenpei", "cityId": "city_ji", "factionId": null, "loyalty": 62},
+    {"id": "gen_zhou_ang", "cityId": "city_nanpi", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_shendan", "cityId": "city_changan", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_gaolan", "cityId": "city_ye", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_sun_fu", "cityId": "city_wu", "factionId": null, "loyalty": 62},
+    {"id": "gen_xianyu_yin", "cityId": "city_nanpi", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_liuye", "cityId": "city_shouchun", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_hua_xin", "cityId": "city_shouchun", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_zhang_hong", "cityId": "city_kuaiji", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_lusu", "cityId": "city_kuaiji", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_xu_kun", "cityId": "city_chaisang", "factionId": "fac_liu_yao", "loyalty": 80},
+    {"id": "gen_qiao_rui", "cityId": "city_guangling", "factionId": null, "loyalty": 62},
+    {"id": "gen_ma_ridi", "cityId": "city_chenliu", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_taishici", "cityId": "city_kuaiji", "factionId": null, "loyalty": 62},
+    {"id": "gen_caochun", "cityId": "city_puyang", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_lei_bo", "cityId": "city_beihai", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_wei_xu", "cityId": "city_xuchang", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_zhou_tai", "cityId": "city_chaisang", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_qi_zhou", "cityId": "city_ji", "factionId": null, "loyalty": 62},
+    {"id": "gen_jinxuan", "cityId": "city_jiangling", "factionId": null, "loyalty": 62},
+    {"id": "gen_wu_ban", "cityId": "city_zitong", "factionId": null, "loyalty": 62},
+    {"id": "gen_lu_zhi", "cityId": "city_puyang", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_yangqiu", "cityId": "city_hanzhong", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_li_yan", "cityId": "city_zitong", "factionId": null, "loyalty": 62},
+    {"id": "gen_sun_guan", "cityId": "city_hefei", "factionId": null, "loyalty": 62},
+    {"id": "gen_que_xuan", "cityId": "city_hefei", "factionId": "fac_yuan_shu", "loyalty": 80},
+    {"id": "gen_yi_ji", "cityId": "city_changsha", "factionId": null, "loyalty": 62},
+    {"id": "gen_zhang_ji", "cityId": "city_changan", "factionId": "fac_dong", "loyalty": 80},
+    {"id": "gen_kan_ze", "cityId": "city_chaisang", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_jiaxu", "cityId": "city_chenliu", "factionId": null, "loyalty": 62},
+    {"id": "gen_kuaiyue", "cityId": "city_jiangling", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_xun_you", "cityId": "city_chenliu", "factionId": null, "loyalty": 62},
+    {"id": "gen_tadun", "cityId": "city_jinyang", "factionId": null, "loyalty": 62, "isKnownAtStart": false},
+    {"id": "gen_yuantan", "cityId": "city_yangping", "factionId": null, "loyalty": 62, "isKnownAtStart": false}
+  ],
+  "diplomacy": [
+    {"factionA": "fac_cao", "factionB": "fac_han_fu", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_cao", "factionB": "fac_tao_qian", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_cao", "factionB": "fac_yuan", "status": "allied", "expiresAtMonth": null},
+    {"factionA": "fac_cao", "factionB": "fac_yuan_shu", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_dong", "factionB": "fac_han_fu", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_dong", "factionB": "fac_liu_yan", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_dong", "factionB": "fac_ma", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_dong", "factionB": "fac_yuan_shu", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_gongsun_du", "factionB": "fac_gongsun_zan", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_gongsun_zan", "factionB": "fac_yuan", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_han_fu", "factionB": "fac_yuan", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_kong", "factionB": "fac_tao_qian", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_kong", "factionB": "fac_yuan", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_liu_biao", "factionB": "fac_liu_yan", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_liu_biao", "factionB": "fac_liu_yao", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_liu_biao", "factionB": "fac_sun_jian", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_liu_biao", "factionB": "fac_yuan_shu", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_liu_yan", "factionB": "fac_ma", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_liu_yao", "factionB": "fac_tao_qian", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_liu_yao", "factionB": "fac_yuan_shu", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_sun_jian", "factionB": "fac_yuan_shu", "status": "allied", "expiresAtMonth": null},
+    {"factionA": "fac_tao_qian", "factionB": "fac_yuan_shu", "status": "hostile", "expiresAtMonth": null},
+    {"factionA": "fac_yuan", "factionB": "fac_yuan_shu", "status": "allied", "expiresAtMonth": null}
+  ],
+  "events": [
+    {
+      "id": "evt_west_grain",
+      "title": "서쪽 군량 비축",
+      "trigger": {
+        "minYear": 190,
+        "maxYear": 190,
+        "month": 3,
+        "requiredPlayerFactionId": "fac_dong",
+        "requiredCityOwner": null,
+        "requiredGeneralInCity": null,
+        "onceOnly": true
+      },
+      "narrative": "장안 창고로 군량을 모으자는 의견이 올라왔습니다. 낙양까지 실어 나를 수레에는 별도 비용이 듭니다.",
+      "choices": [
+        {
+          "id": "commit",
+          "costsRequired": true,
+          "label": "수레를 고용한다",
+          "hint": "금 250을 사용합니다.",
+          "resultText": "장안에서 보낸 군량이 도착했습니다.",
+          "effects": [
+            {
+              "type": "adjustFactionGold",
+              "factionId": "fac_dong",
+              "delta": -250
+            },
+            {
+              "type": "adjustFactionFood",
+              "factionId": "fac_dong",
+              "delta": 2700
+            }
+          ]
+        },
+        {
+          "id": "reserve",
+          "label": "금고를 보존한다",
+          "hint": "비용 없이 결정합니다.",
+          "resultText": "군량은 현지 창고에 남겨 두었습니다.",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "evt_coalition_grain",
+      "title": "연합에 군량 지원",
+      "trigger": {
+        "minYear": 190,
+        "maxYear": 190,
+        "month": 3,
+        "requiredPlayerFactionId": "fac_yuan",
+        "requiredCityOwner": null,
+        "requiredGeneralInCity": null,
+        "onceOnly": true
+      },
+      "narrative": "연합 진영이 보급을 분담하자는 서신을 보냈습니다. 남피 상인들은 현금을 받으면 비축곡을 내놓을 수 있습니다.",
+      "choices": [
+        {
+          "id": "commit",
+          "costsRequired": true,
+          "label": "연합의 곡물 시장을 연다",
+          "hint": "금 250을 사용합니다.",
+          "resultText": "시장을 거친 새 군량이 병영에 들어왔습니다.",
+          "effects": [
+            {
+              "type": "adjustFactionGold",
+              "factionId": "fac_yuan",
+              "delta": -250
+            },
+            {
+              "type": "adjustFactionFood",
+              "factionId": "fac_yuan",
+              "delta": 1800
+            }
+          ]
+        },
+        {
+          "id": "reserve",
+          "label": "기존 비축분을 쓴다",
+          "hint": "비용 없이 결정합니다.",
+          "resultText": "새 계약을 맺지 않았습니다.",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "evt_suanzao_council",
+      "title": "산조의 출병 회의",
+      "trigger": {
+        "minYear": 190,
+        "maxYear": 190,
+        "month": 3,
+        "requiredPlayerFactionId": "fac_cao",
+        "requiredCityOwner": {
+          "cityId": "city_chenliu",
+          "factionId": "fac_cao"
+        },
+        "requiredGeneralInCity": null,
+        "onceOnly": true
+      },
+      "narrative": "회의가 길어지는 동안 척후가 진류와 낙양 사이 식량값을 보고했습니다.",
+      "choices": [
+        {
+          "id": "commit",
+          "costsRequired": true,
+          "label": "진류 수비대의 급료를 준다",
+          "hint": "금 250을 사용합니다.",
+          "resultText": "진류의 수비대가 밀린 급료를 받고 전의를 다졌습니다.",
+          "effects": [
+            {
+              "type": "adjustFactionGold",
+              "factionId": "fac_cao",
+              "delta": -250
+            },
+            {
+              "type": "adjustCityMorale",
+              "cityId": "city_chenliu",
+              "delta": 12
+            }
+          ]
+        },
+        {
+          "id": "reserve",
+          "label": "계약을 건너뛴다",
+          "hint": "비용 없이 결정합니다.",
+          "resultText": "현재 군량으로 작전을 계획합니다.",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "evt_shouchun_market",
+      "title": "수춘의 군량 시장",
+      "trigger": {
+        "minYear": 190,
+        "maxYear": 190,
+        "month": 3,
+        "requiredPlayerFactionId": "fac_yuan_shu",
+        "requiredCityOwner": null,
+        "requiredGeneralInCity": null,
+        "onceOnly": true
+      },
+      "narrative": "수춘 상인들이 하천 선박으로 곡물을 들여오겠다고 제안했습니다.",
+      "choices": [
+        {
+          "id": "commit",
+          "costsRequired": true,
+          "label": "운임을 부담한다",
+          "hint": "금 250을 사용합니다.",
+          "resultText": "창고에 곡물이 도착했습니다.",
+          "effects": [
+            {
+              "type": "adjustFactionGold",
+              "factionId": "fac_yuan_shu",
+              "delta": -250
+            },
+            {
+              "type": "adjustFactionFood",
+              "factionId": "fac_yuan_shu",
+              "delta": 1800
+            }
+          ]
+        },
+        {
+          "id": "reserve",
+          "label": "육로 배급을 유지한다",
+          "hint": "비용 없이 결정합니다.",
+          "resultText": "병량 매입을 미뤘습니다.",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "evt_jing_refugees",
+      "title": "형주 유민 수용",
+      "trigger": {
+        "minYear": 190,
+        "maxYear": 190,
+        "month": 3,
+        "requiredPlayerFactionId": "fac_liu_biao",
+        "requiredCityOwner": {
+          "cityId": "city_xiangyang",
+          "factionId": "fac_liu_biao"
+        },
+        "requiredGeneralInCity": null,
+        "onceOnly": true
+      },
+      "narrative": "유민들이 양양 성밖에 모였습니다. 창고와 배급소를 배정하면 형주의 곡물 거래를 재개할 수 있습니다.",
+      "choices": [
+        {
+          "id": "commit",
+          "costsRequired": true,
+          "label": "양양의 시장을 열어 일자리를 마련한다",
+          "hint": "금 250을 사용합니다.",
+          "resultText": "유민들이 양양 시장에서 장사를 시작했습니다.",
+          "effects": [
+            {
+              "type": "adjustFactionGold",
+              "factionId": "fac_liu_biao",
+              "delta": -250
+            },
+            {
+              "type": "adjustCityCommerce",
+              "cityId": "city_xiangyang",
+              "delta": 7
+            }
+          ]
+        },
+        {
+          "id": "reserve",
+          "label": "임시 쉼터만 연다",
+          "hint": "비용 없이 결정합니다.",
+          "resultText": "임시 쉼터에서 휴식을 제공합니다.",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "evt_zz_first_dispatch",
+      "title": "첫 전황 보고",
+      "trigger": {
+        "minYear": 190,
+        "maxYear": 190,
+        "month": 3,
+        "requiredPlayerFactionId": null,
+        "requiredCityOwner": null,
+        "requiredGeneralInCity": null,
+        "onceOnly": true
+      },
+      "narrative": "각 도시에서 첫 정산과 국경 소식이 올라왔습니다. 전황 목록에서 접경과 미보급을 확인할 수 있습니다.",
+      "choices": []
+    }
+  ],
+  "briefings": [
+    {"factionId": "fac_dong", "recommended": true, "goal": "낙양과 장안을 잇는 길을 유지하세요.", "threat": "연합군이 완과 진양에서 낙양을 압박합니다.", "suggestion": "낙양의 예비군을 남기고 장안 방면의 수송로를 확인하세요."},
+    {"factionId": "fac_yuan", "recommended": false, "goal": "남피와 평원을 지키고 업으로 나아가세요.", "threat": "공손찬군과 한복군이 북·서쪽에 있습니다.", "suggestion": "첫 달에는 한쪽 전선에 집중하고 연합 관계를 확인하세요."},
+    {"factionId": "fac_cao", "recommended": false, "goal": "진류를 지키며 중원의 출구를 확보하세요.", "threat": "북쪽의 하북 세력과 남쪽 원술군이 서로 다른 통로에 있습니다.", "suggestion": "정찰한 뒤 관도와 복양의 수비를 비교하세요."},
+    {"factionId": "fac_yuan_shu", "recommended": false, "goal": "완과 수춘으로 이어지는 도로를 잇고 군량을 확보하세요.", "threat": "낙양의 동탁군과 형주의 유표군이 국경에 있습니다.", "suggestion": "수춘을 본거지로 유지하고 완의 보급부터 확인하세요."},
+    {"factionId": "fac_liu_biao", "recommended": false, "goal": "양양을 중심으로 형주의 남북을 지키세요.", "threat": "손견군 장사가 두 강변 거점에 압박을 가합니다.", "suggestion": "접경을 직접 운영하고 후방을 경제 위임하세요."}
+  ],
+  "epilogue": {
+    "victory": "각지의 군기를 다시 세웠습니다. 낙양과 장안의 곡창에 새해의 장부가 함께 들어옵니다.",
+    "defeat": "낙양에 모인 여러 군기 사이에서 이 세력의 군기가 내려갔습니다. 남은 관리들은 고향 또는 다른 성으로 향했습니다."
+  }
+}

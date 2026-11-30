@@ -173,23 +173,32 @@ function parseEvent(input: unknown, path: string, issues: SchemaIssue[]): GameEv
 
 function parseChoice(input: unknown, path: string, issues: SchemaIssue[]): EventChoice {
   const value = recordAt(input, path, issues);
+  if (value.costsRequired !== undefined && value.costsRequired !== true) {
+    issues.push({ path: `${path}.costsRequired`, message: "Expected true for a mandatory event cost." });
+  }
   return {
     id: stringAt(value.id, `${path}.id`, issues),
     label: stringAt(value.label, `${path}.label`, issues),
     hint: stringAt(value.hint, `${path}.hint`, issues),
     effects: arrayAt(value.effects, `${path}.effects`, issues, parseEffect),
+    ...(value.costsRequired === true ? { costsRequired: true as const } : {}),
+    ...(value.resultText === undefined ? {} : { resultText: stringAt(value.resultText, `${path}.resultText`, issues) }),
   };
 }
 
 function parseEffect(input: unknown, path: string, issues: SchemaIssue[]): EventEffect {
   const value = recordAt(input, path, issues);
   const type = value.type;
-  if (type === "adjustFactionGold") {
+  if (type === "adjustFactionGold" || type === "adjustFactionFood") {
     return {
       type,
       factionId: idAt<"FactionId">(value.factionId, `${path}.factionId`, issues),
       delta: integerAt(value.delta, `${path}.delta`, issues, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
     };
+  }
+  if (type === "adjustCityMorale" || type === "adjustCityCommerce") {
+    return { type, cityId: idAt<"CityId">(value.cityId, `${path}.cityId`, issues),
+      delta: integerAt(value.delta, `${path}.delta`, issues, -100, 100) };
   }
   if (type === "adjustGeneralLoyalty") {
     return {
@@ -286,8 +295,11 @@ function validateReferences(scenario: ScenarioData, issues: SchemaIssue[]): void
       }
       choiceIds.add(choice.id);
       for (const [effectIndex, effect] of choice.effects.entries()) {
-        if (effect.type === "adjustFactionGold" && !factions.has(effect.factionId)) {
+        if ((effect.type === "adjustFactionGold" || effect.type === "adjustFactionFood") && !factions.has(effect.factionId)) {
           issues.push({ path: `$.events[${eventIndex}].choices[${choiceIndex}].effects[${effectIndex}].factionId`, message: `Unknown faction '${effect.factionId}'.` });
+        }
+        if ((effect.type === "adjustCityMorale" || effect.type === "adjustCityCommerce") && !cities.has(effect.cityId)) {
+          issues.push({ path: `$.events[${eventIndex}].choices[${choiceIndex}].effects[${effectIndex}].cityId`, message: `Unknown city '${effect.cityId}'.` });
         }
         if (effect.type === "adjustGeneralLoyalty" && !generals.has(effect.generalId)) {
           issues.push({ path: `$.events[${eventIndex}].choices[${choiceIndex}].effects[${effectIndex}].generalId`, message: `Unknown general '${effect.generalId}'.` });

@@ -18,6 +18,7 @@ interface CampaignTitleProps {
   readonly onSeed: (seed: number) => void;
   readonly onStart: () => void;
   readonly onContinue: () => void;
+  readonly onHelp: () => void;
   readonly onSave: (slot: ManualSaveSlotId, name: string, revision: number) => void;
   readonly onLoad: (slot: ManualSaveSlotId, revision: number) => void;
 }
@@ -40,9 +41,12 @@ export function CampaignTitle(props: CampaignTitleProps) {
   return <main className="campaign-title" aria-busy={busy} data-testid="campaign-title">
     <header className="title-header">
       <div><p className="eyebrow">후한 말 · 월간 턴제 전략</p><h1>삼국지 <span>라이트</span></h1></div>
+      <div className="title-header-actions">
+        <button className="quiet-button" type="button" onClick={props.onHelp} data-testid="open-title-help">조작 도움말</button>
       {props.continueLabel !== null && <button className="turn-button title-continue" type="button" onClick={props.onContinue} disabled={busy} data-testid="continue-game">
         <strong>이어하기</strong><small>{props.continueLabel}</small>
       </button>}
+      </div>
     </header>
     <div className="title-grid">
       <section className="panel title-panel" aria-labelledby="campaign-choice-title">
