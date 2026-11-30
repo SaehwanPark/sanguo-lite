@@ -1,0 +1,86 @@
+import type { City, GameCommand, GameState, GeneralId } from "../../core/src/model.js";
+import {
+  estimateBattleAttackCasualties, estimateBattleTacticSuccessChance, estimateCityImprovementIncomeChange,
+} from "../../core/src/game.js";
+
+export interface Advice {
+  readonly action: string;
+  readonly detail: string;
+  readonly command?: GameCommand;
+}
+
+export function campaignAdvisor(state: GameState) {
+  const ruler = state.factions[state.playerFactionId]?.rulerGeneralId;
+  return Object.values(state.generals)
+    .filter((general) => general.factionId === state.playerFactionId && general.id !== ruler)
+    .sort((left, right) => right.stats.intellect - left.stats.intellect || left.id.localeCompare(right.id))[0]
+    ?? (ruler === undefined ? undefined : state.generals[ruler]);
+}
+
+function estimateRange(minimum: number, maximum: number, intellect: number, unit: string): string {
+  const format = new Intl.NumberFormat("ko-KR");
+  const step = intellect >= 90 ? 1 : unit === "%" ? 10 : maximum >= 500 ? 100 : 25;
+  const low = Math.floor(minimum / step) * step;
+  const high = Math.ceil(maximum / step) * step;
+  return low === high ? `${format.format(low)}${unit}` : `${format.format(low)}–${format.format(high)}${unit}`;
+}
+
+export function cityAdvice(state: GameState, city: City, legal: readonly GameCommand[], intellect: number): Advice | null {
+  const options = state.factions[state.playerFactionId]?.food === 0
+    ? ["irrigation", "commerce", "development"] as const : ["commerce", "irrigation", "development"] as const;
+  for (const stat of options) {
+    const type = stat === "commerce" ? "improveCityCommerce" : stat === "irrigation" ? "improveCityIrrigation" : "developCity";
+    const command = legal.find((candidate) => candidate.type === type && candidate.cityId === city.id);
+    if (command === undefined) continue;
+    const income = estimateCityImprovementIncomeChange(state, city.id, stat);
+    const quantity = income.gold || income.food;
+    if (quantity === 0) continue;
+    const resource = income.gold > 0 ? "금" : "군량";
+    const action = stat === "commerce" ? "상업 확충" : stat === "irrigation" ? "치수 정비" : "도시 개발";
+    let detail = `매달 들어오는 ${resource}을 늘립니다.`;
+    if (intellect >= 70) detail = `금 100 · 월 ${resource} 수입 +${estimateRange(quantity, quantity, intellect, "")}`;
+    if (intellect >= 90) detail += city.isSupplied ? " · 보급 연결 기준" : " · 미보급 상태 기준";
+    return { action: `${city.name} ${action}`, detail, command };
+  }
+  return null;
+}
+
+export function tacticalAdvice(
+  state: GameState, actor: GeneralId, target: GeneralId | undefined, legal: readonly GameCommand[], intellect: number,
+): Advice | null {
+  const unit = state.battle?.units[actor];
+  if (unit === undefined) return null;
+  const rally = legal.find((command) => command.type === "useBattleTactic" && command.tactic === "rally" && command.generalId === actor);
+  if (rally !== undefined && unit.morale <= 40) {
+    return { action: "고무로 사기 회복", command: rally, detail: intellect >= 70 ? "사기 +20 · 이 부대의 이번 행동을 사용합니다." : "사기가 낮아 전열을 유지하기 어렵습니다." };
+  }
+  if (target !== undefined) {
+    const targetName = state.generals[target]?.name ?? "선택한 적 부대";
+    const attack = legal.find((command) => (command.type === "attackBattleUnit" || command.type === "shootBattleUnit")
+      && command.attackerGeneralId === actor && command.targetGeneralId === target);
+    if (attack !== undefined) {
+      const ranged = attack.type === "shootBattleUnit";
+      const estimate = estimateBattleAttackCasualties(state, actor, target, ranged);
+      let detail = "현재 사거리 안에 있습니다.";
+      if (estimate !== null && intellect >= 70) detail = `예상 피해 ${estimateRange(estimate.minimum, estimate.maximum, intellect, "명")}`;
+      if (estimate !== null && intellect >= 90) detail += ranged ? " · 원거리 사거리 2칸" : " · 인접한 적에게 근접 공격";
+      return { action: `${targetName} ${ranged ? "원거리 공격" : "근접 공격"}`, detail, command: attack };
+    }
+    const fire = legal.find((command) => command.type === "useBattleTactic" && command.tactic === "fire"
+      && command.generalId === actor && command.targetGeneralId === target);
+    const chance = fire !== undefined ? estimateBattleTacticSuccessChance(state, actor, target, "fire") : null;
+    if (fire !== undefined && chance !== null && chance >= 50) {
+      let detail = "사거리 안에 있으며 성공할 가능성이 절반 이상입니다.";
+      if (intellect >= 70) detail = `성공률 ${estimateRange(chance, chance, intellect, "%")}`;
+      if (intellect >= 90) detail += " · 사거리 2칸 · 실패해도 행동 소모";
+      return { action: `${targetName}에게 화계`, detail, command: fire };
+    }
+  }
+  if (legal.some((command) => command.type === "moveBattleUnit" && command.generalId === actor)) {
+    return { action: "금색 칸을 선택해 이동", detail: intellect >= 70
+      ? "이동 후 공격은 다음 라운드에 할 수 있습니다." : "강조된 칸으로 부대를 움직일 수 있습니다." };
+  }
+  const wait = legal.find((command) => command.type === "waitBattleUnit" && command.generalId === actor);
+  if (wait !== undefined) return { action: "이 부대 대기", detail: "대기는 이 부대의 이번 행동을 마칩니다.", command: wait };
+  return null;
+}

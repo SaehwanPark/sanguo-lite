@@ -5,6 +5,8 @@
 
 ---
 
+책사는 가능한 다음 명령을 추천하며, 지력이 높을수록 수치와 판단 근거를 자세히 알려 줍니다. 로컬 배경 음악을 지정하는 방법은 [음악 크레딧](docs/credits.md#음악과-효과음)에서 확인할 수 있습니다.
+
 **[웹에서 바로 플레이](https://saehwanpark.github.io/sanguo-lite/)** · **[Windows x64·macOS Apple Silicon 설치본](https://github.com/SaehwanPark/sanguo-lite/releases/tag/v1.0.0)**
 
 ## ✨ 프로젝트 소개 (Overview)

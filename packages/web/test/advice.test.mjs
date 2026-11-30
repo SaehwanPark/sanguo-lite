@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { loadScenarioCatalog } from "../../../dist/packages/mcp/src/session-manager.js";
+import { createInitialState } from "../../../dist/packages/core/src/state.js";
+import { listLegalCommands } from "../../../dist/packages/core/src/game.js";
+import { campaignAdvisor, cityAdvice, tacticalAdvice } from "../../../dist/packages/web/src/advice.js";
+
+const { scenario } = (await loadScenarioCatalog()).get("scen_guandu_realm_200");
+const initial = createInitialState(scenario, "fac_cao");
+
+test("the strategist is the most intelligent own officer and advice uses legal commands at every tier", () => {
+  const advisor = campaignAdvisor(initial);
+  assert.equal(advisor.factionId, initial.playerFactionId);
+  assert.notEqual(advisor.id, initial.factions.fac_cao.rulerGeneralId);
+  assert.ok(Object.values(initial.generals).filter((general) => general.factionId === advisor.factionId
+    && general.id !== initial.factions.fac_cao.rulerGeneralId).every((general) => general.stats.intellect <= advisor.stats.intellect));
+  const city = { ...initial.cities.city_xuchang, commerce: 97 };
+  const state = { ...initial, cities: { ...initial.cities, [city.id]: city } };
+  const legal = listLegalCommands(state, state.playerFactionId);
+  const [basic, moderate, precise] = [69, 70, 90].map((intellect) => cityAdvice(state, city, legal, intellect));
+  assert.deepEqual(basic.command, { type: "improveCityCommerce", cityId: city.id });
+  assert.deepEqual(basic.command, moderate.command);
+  assert.deepEqual(moderate.command, precise.command);
+  assert.doesNotMatch(basic.detail, /\d/);
+  assert.match(moderate.detail, /25–50/);
+  assert.match(precise.detail, /\+30 · 보급 연결/);
+  assert.equal(cityAdvice(state, city, [], 100), null);
+});
+
+test("battle advice does not suggest moving or attacking with an unavailable unit", () => {
+  const unit = { generalId: "gen_cao_ren", morale: 32 };
+  const state = { ...initial, battle: { units: { [unit.generalId]: unit } } };
+  const rally = { type: "useBattleTactic", generalId: unit.generalId, tactic: "rally" };
+  assert.equal(tacticalAdvice(state, unit.generalId, undefined, [], 99), null);
+  const basic = tacticalAdvice(state, unit.generalId, undefined, [rally], 69);
+  const precise = tacticalAdvice(state, unit.generalId, undefined, [rally], 90);
+  assert.equal(basic.action, "고무로 사기 회복");
+  assert.equal(basic.action, precise.action);
+  assert.match(precise.detail, /사기 \+20/);
+});

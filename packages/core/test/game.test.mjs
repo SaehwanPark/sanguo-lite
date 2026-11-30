@@ -8,6 +8,7 @@ import {
   estimateDiplomacySuccessChance,
   listLegalCommands,
   listRecruitableTroopCounts,
+  previewNegotiation,
   stepGame,
 } from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
@@ -805,4 +806,25 @@ test("the December turn wraps to January of the next year", () => {
   assert.equal(result.ok, true);
   assert.equal(result.nextState.year, 201);
   assert.equal(result.nextState.month, 1);
+});
+
+test("truce previews use the same availability, cost and duration as the command", () => {
+  const state = createInitialState(scenario, "fac_cao");
+  const target = "fac_yuan";
+  const command = { type: "negotiate", targetFactionId: target, objective: "truce" };
+  const ready = previewNegotiation(state, target, "truce");
+  assert.deepEqual(ready, {
+    available: true, successChance: estimateDiplomacySuccessChance(state, target, "truce"),
+    goldCost: 200, durationMonths: 6,
+  });
+  for (const [condition, code] of [
+    [{ ...state, diplomacy: [] }, "diplomacy-objective-unavailable"],
+    [{ ...state, factions: { ...state.factions, fac_cao: { ...state.factions.fac_cao, gold: 199 } } }, "insufficient-gold"],
+    [{ ...state, factions: { ...state.factions, fac_cao: { ...state.factions.fac_cao, diplomacyUsedThisTurn: true } } }, "diplomacy-already-used"],
+  ]) {
+    const outcome = stepGame(condition, command, createRng(809));
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.error.code, code);
+    assert.deepEqual(previewNegotiation(condition, target, "truce"), { available: false, error: outcome.error });
+  }
 });

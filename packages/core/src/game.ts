@@ -394,7 +394,7 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       commands.push({ type: "setCityDelegation", cityId: city.id, policy: null });
     }
   }
-  if (!faction.diplomacyUsedThisTurn && faction.gold >= 200) {
+  if (!faction.diplomacyUsedThisTurn && faction.gold >= DIPLOMACY_COST) {
     for (const target of Object.values(state.factions).sort((left, right) => left.id.localeCompare(right.id))) {
       if (target.id === faction.id || (realm && target.capitalCityId === null)) {
         continue;
@@ -1191,43 +1191,66 @@ function recruitGeneral(state: GameState, cityId: CityId, generalId: GameState["
   };
 }
 
+function negotiationError(
+  state: GameState,
+  targetFactionId: FactionId,
+  objective: "alliance" | "truce",
+): DomainError | null {
+  if (state.phase !== "strategy") {
+    return { code: "invalid-phase", phase: state.phase };
+  }
+  const faction = state.factions[state.activeFactionId];
+  if (faction === undefined || faction.capitalCityId === null) {
+    return { code: "faction-not-found", factionId: state.activeFactionId };
+  }
+  const targetFaction = state.factions[targetFactionId];
+  if (targetFaction === undefined || targetFaction.capitalCityId === null) {
+    return { code: "faction-not-found", factionId: targetFactionId };
+  }
+  if (targetFactionId === faction.id) {
+    return { code: "diplomacy-objective-unavailable", factionId: faction.id, targetFactionId, objective };
+  }
+  if (faction.diplomacyUsedThisTurn) {
+    return { code: "diplomacy-already-used", factionId: faction.id };
+  }
+  const relation = relationBetween(state.diplomacy, faction.id, targetFactionId);
+  if (objective === "alliance" && relation === "allied" || objective === "truce" && relation !== "hostile") {
+    return { code: "diplomacy-objective-unavailable", factionId: faction.id, targetFactionId, objective };
+  }
+  if (faction.gold < DIPLOMACY_COST) {
+    return { code: "insufficient-gold", required: DIPLOMACY_COST, available: faction.gold };
+  }
+
+  const speaker = bestGeneralInFaction(state, faction.id, "charisma");
+  const targetRuler = state.generals[targetFaction.rulerGeneralId];
+  if (speaker === undefined || targetRuler === undefined) {
+    return { code: "faction-not-found", factionId: targetFactionId };
+  }
+  return null;
+}
+
+export function previewNegotiation(state: GameState, targetFactionId: FactionId, objective: "alliance" | "truce") {
+  const error = negotiationError(state, targetFactionId, objective);
+  if (error !== null) return { available: false as const, error };
+  return {
+    available: true as const,
+    successChance: estimateDiplomacySuccessChance(state, targetFactionId, objective)!,
+    goldCost: DIPLOMACY_COST,
+    durationMonths: objective === "truce" ? TRUCE_DURATION_MONTHS : null,
+  };
+}
+
 function negotiate(
   state: GameState,
   targetFactionId: FactionId,
   objective: "alliance" | "truce",
   rng: RngState,
 ): StepGameResult {
-  if (state.phase !== "strategy") {
-    return reject({ code: "invalid-phase", phase: state.phase });
-  }
-  const faction = state.factions[state.activeFactionId];
-  if (faction === undefined || faction.capitalCityId === null) {
-    return reject({ code: "faction-not-found", factionId: state.activeFactionId });
-  }
-  const targetFaction = state.factions[targetFactionId];
-  if (targetFaction === undefined || targetFaction.capitalCityId === null) {
-    return reject({ code: "faction-not-found", factionId: targetFactionId });
-  }
-  if (targetFactionId === faction.id) {
-    return reject({ code: "diplomacy-objective-unavailable", factionId: faction.id, targetFactionId, objective });
-  }
-  if (faction.diplomacyUsedThisTurn) {
-    return reject({ code: "diplomacy-already-used", factionId: faction.id });
-  }
-  const relation = relationBetween(state.diplomacy, faction.id, targetFactionId);
-  if (objective === "alliance" && relation === "allied" || objective === "truce" && relation !== "hostile") {
-    return reject({ code: "diplomacy-objective-unavailable", factionId: faction.id, targetFactionId, objective });
-  }
-  if (faction.gold < DIPLOMACY_COST) {
-    return reject({ code: "insufficient-gold", required: DIPLOMACY_COST, available: faction.gold });
-  }
-
-  const speaker = bestGeneralInFaction(state, faction.id, "charisma");
-  const targetRuler = state.generals[targetFaction.rulerGeneralId];
-  if (speaker === undefined || targetRuler === undefined) {
-    return reject({ code: "faction-not-found", factionId: targetFactionId });
-  }
-  const successChance = estimateDiplomacySuccessChance(state, targetFactionId, objective)!;
+  const preview = previewNegotiation(state, targetFactionId, objective);
+  if (!preview.available) return reject(preview.error);
+  const faction = state.factions[state.activeFactionId]!;
+  const targetFaction = state.factions[targetFactionId]!;
+  const { successChance } = preview;
   const random = nextInt(rng, 1, 100);
   const updatedFaction = {
     ...faction,

@@ -42,6 +42,10 @@ export type MusicMode = "title" | "strategy" | "diplomacy" | "battle" | "victory
 export type Sound = "select" | "confirm" | "reject" | "event" | "move" | "attack"
   | "enemy-start" | "enemy-march" | "enemy-response" | "enemy-end";
 
+const localMusic = import.meta.glob<string>("./audio-local/*.mp3", { eager: true, import: "default", query: "?url" });
+const battleMusic = localMusic["./audio-local/echoes_of_lumen-battle-cinematic-heroic-orchestra-586988.mp3"];
+const nonBattleMusic = localMusic["./audio-local/nastelbom-asian-asian-china-chinese-music-452940.mp3"];
+
 interface PlayingTrack {
   readonly mode: MusicMode;
   readonly source: AudioBufferSourceNode;
@@ -56,7 +60,7 @@ export class CampaignAudio {
   private current: PlayingTrack | null = null;
   private loading: MusicMode | null = null;
   private ended: MusicMode | null = null;
-  private mode: MusicMode = "title";
+  private mode: MusicMode = nonBattleMusic === undefined ? "title" : "strategy";
   private settings = defaultSettings;
   private gesture = 0;
   private consumedGesture = -1;
@@ -64,13 +68,17 @@ export class CampaignAudio {
   private buffer(context: AudioContext, track: MusicMode | Sound): Promise<AudioBuffer> {
     const cached = this.buffers.get(track);
     if (cached !== undefined) return cached;
-    const request = fetch(`${import.meta.env.BASE_URL}audio/${track}.mp3`).then((response) => {
+    const original = `${import.meta.env.BASE_URL}audio/${track}.mp3`;
+    const custom = track === "battle" ? battleMusic : track === "strategy" ? nonBattleMusic : undefined;
+    const decodeTrack = (url: string) => fetch(url).then((response) => {
       if (!response.ok) throw new Error(`Audio file '${track}' is unavailable.`);
       return response.arrayBuffer();
-    }).then((data) => context.decodeAudioData(data)).catch((error: unknown) => {
-      if (this.buffers.get(track) === request) this.buffers.delete(track);
-      throw error;
-    });
+    }).then((data) => context.decodeAudioData(data));
+    const request = (custom === undefined ? decodeTrack(original) : decodeTrack(custom).catch(() => decodeTrack(original)))
+      .catch((error: unknown) => {
+        if (this.buffers.get(track) === request) this.buffers.delete(track);
+        throw error;
+      });
     this.buffers.set(track, request);
     return request;
   }
@@ -83,6 +91,7 @@ export class CampaignAudio {
   }
 
   public setMode(mode: MusicMode): void {
+    if (nonBattleMusic !== undefined && (mode === "title" || mode === "diplomacy")) mode = "strategy";
     if (mode === this.mode) return;
     this.mode = mode;
     this.ended = null;

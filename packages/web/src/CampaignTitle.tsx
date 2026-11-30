@@ -11,6 +11,8 @@ interface CampaignTitleProps {
   readonly busy: boolean;
   readonly notice: string;
   readonly continueLabel: string | null;
+  readonly completedLabel: string | null;
+  readonly onReviewCompleted: () => void;
   readonly slots: readonly ManualSaveSummary[];
   readonly canSave: boolean;
   readonly onCampaign: (campaign: CampaignAsset) => void;
@@ -47,6 +49,9 @@ export function CampaignTitle(props: CampaignTitleProps) {
         <button className="quiet-button" type="button" onClick={props.onHelp} data-testid="open-title-help">조작 도움말</button>
       {props.continueLabel !== null && <button className="turn-button title-continue" type="button" onClick={props.onContinue} disabled={busy} data-testid="continue-game">
         <strong>이어하기</strong><small>{props.continueLabel}</small>
+      </button>}
+      {props.completedLabel !== null && <button className="quiet-button title-record" type="button" onClick={props.onReviewCompleted} disabled={busy} data-testid="open-completed-campaign">
+        <strong>최근 완료 캠페인</strong><small>{props.completedLabel}</small>
       </button>}
       </div>
     </header>
