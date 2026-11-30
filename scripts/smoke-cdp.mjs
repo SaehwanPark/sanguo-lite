@@ -67,7 +67,14 @@ async function evaluate(expression) {
 function element(testId) {
   return `document.querySelector(${JSON.stringify(`[data-testid="${testId}"]`)})`;
 }
-const visible = (testId) => waitFor(() => evaluate(`!!${element(testId)}?.getClientRects().length`), testId);
+const visible = (testId) => waitFor(async () => {
+  try {
+    return await evaluate(`!!${element(testId)}?.getClientRects().length`);
+  } catch (error) {
+    if (!/Cannot find default execution context|Execution context was destroyed/.test(error.message)) throw error;
+    return false;
+  }
+}, testId);
 async function press(testId) {
   await visible(testId);
   await evaluate(`(() => {
