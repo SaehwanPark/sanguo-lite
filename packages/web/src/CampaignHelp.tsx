@@ -17,6 +17,7 @@ export function CampaignHelp({ onClose }: { readonly onClose: () => void }) {
       <dt>외교</dt><dd>외교 행동은 한 달에 한 번입니다. 휴전은 만료되면 적대로 돌아갑니다. 중립 세력에는 선전포고한 뒤 출진할 수 있습니다.</dd>
       <dt>저장</dt><dd>자동 저장은 명령이 확정될 때 갱신됩니다. 타이틀·저장에서 이어하기 또는 수동 슬롯을 선택하세요. 전략·아군 전술·사건 선택에서 수동 저장을 만들 수 있습니다.</dd>
       <dt>키보드</dt><dd>Tab으로 도시, 명령과 전술 칸으로 이동하고 Enter 또는 Space로 선택하세요. Esc로 도움말을 닫을 수 있습니다.</dd>
+      <dt>책사</dt><dd>군주 외에 소속 장수 중 지력이 가장 높은 인물이 조언합니다. 지력이 높을수록 추천 명령의 예상 수치와 조건을 자세히 볼 수 있습니다.</dd>
     </dl>
     <button type="button" className="turn-button" onClick={onClose} data-testid="close-campaign-help">닫기</button>
   </dialog>;

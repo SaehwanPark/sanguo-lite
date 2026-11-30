@@ -52,7 +52,7 @@ export function tacticalAdvice(
   if (unit === undefined) return null;
   const rally = legal.find((command) => command.type === "useBattleTactic" && command.tactic === "rally" && command.generalId === actor);
   if (rally !== undefined && unit.morale <= 40) {
-    return { action: "고무로 사기 회복", detail: intellect >= 70 ? "사기 +20 · 이 부대의 이번 행동을 사용합니다." : "사기가 낮아 전열을 유지하기 어렵습니다." };
+    return { action: "고무로 사기 회복", command: rally, detail: intellect >= 70 ? "사기 +20 · 이 부대의 이번 행동을 사용합니다." : "사기가 낮아 전열을 유지하기 어렵습니다." };
   }
   if (target !== undefined) {
     const targetName = state.generals[target]?.name ?? "선택한 적 부대";
@@ -64,24 +64,23 @@ export function tacticalAdvice(
       let detail = "현재 사거리 안에 있습니다.";
       if (estimate !== null && intellect >= 70) detail = `예상 피해 ${estimateRange(estimate.minimum, estimate.maximum, intellect, "명")}`;
       if (estimate !== null && intellect >= 90) detail += ranged ? " · 원거리 사거리 2칸" : " · 인접한 적에게 근접 공격";
-      return { action: `${targetName} ${ranged ? "원거리 공격" : "근접 공격"}`, detail };
+      return { action: `${targetName} ${ranged ? "원거리 공격" : "근접 공격"}`, detail, command: attack };
     }
-    const fire = legal.some((command) => command.type === "useBattleTactic" && command.tactic === "fire"
+    const fire = legal.find((command) => command.type === "useBattleTactic" && command.tactic === "fire"
       && command.generalId === actor && command.targetGeneralId === target);
-    const chance = fire ? estimateBattleTacticSuccessChance(state, actor, target, "fire") : null;
-    if (chance !== null && chance >= 50) {
+    const chance = fire !== undefined ? estimateBattleTacticSuccessChance(state, actor, target, "fire") : null;
+    if (fire !== undefined && chance !== null && chance >= 50) {
       let detail = "사거리 안에 있으며 성공할 가능성이 절반 이상입니다.";
       if (intellect >= 70) detail = `성공률 ${estimateRange(chance, chance, intellect, "%")}`;
       if (intellect >= 90) detail += " · 사거리 2칸 · 실패해도 행동 소모";
-      return { action: `${targetName}에게 화계`, detail };
+      return { action: `${targetName}에게 화계`, detail, command: fire };
     }
   }
   if (legal.some((command) => command.type === "moveBattleUnit" && command.generalId === actor)) {
     return { action: "금색 칸을 선택해 이동", detail: intellect >= 70
       ? "이동 후 공격은 다음 라운드에 할 수 있습니다." : "강조된 칸으로 부대를 움직일 수 있습니다." };
   }
-  if (legal.some((command) => command.type === "waitBattleUnit" && command.generalId === actor)) {
-    return { action: "대기하거나 다른 적을 선택", detail: "대기는 이 부대의 이번 행동만 마칩니다." };
-  }
+  const wait = legal.find((command) => command.type === "waitBattleUnit" && command.generalId === actor);
+  if (wait !== undefined) return { action: "이 부대 대기", detail: "대기는 이 부대의 이번 행동을 마칩니다.", command: wait };
   return null;
 }

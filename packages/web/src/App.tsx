@@ -560,6 +560,11 @@ export function App() {
   const legalCommands = state === null || pageMode === "audit"
     ? []
     : listLegalCommands(state, state.phase === "battle" ? state.battle?.activeFactionId ?? state.playerFactionId : state.playerFactionId);
+  const battleAdvisor = state === null || !visibleBattle ? undefined : campaignAdvisor(state);
+  const currentBattleSelection = state === null || !visibleBattle ? null : battleSelection(state, selectedGeneralId, selectedBattleTargetGeneralId, legalCommands);
+  const currentBattleAdvice = state !== null && state.battle?.activeFactionId === state.playerFactionId && currentBattleSelection?.actor !== undefined
+    ? tacticalAdvice(state, currentBattleSelection.actor.generalId, currentBattleSelection.target?.generalId, legalCommands, battleAdvisor?.stats.intellect ?? 0)
+    : null;
   const liveStrategyCommands = liveState?.phase === "strategy"
     ? listLegalCommands(liveState, liveState.playerFactionId)
     : [];
@@ -1140,7 +1145,7 @@ export function App() {
             {isLoading || state === null ? <LoadingState /> : pageMode === "audit" && activeReplay !== null
               ? <ReplayView replay={activeReplay} step={replayStep} onStep={setReplayStep} state={state} />
               : visibleBattle
-                ? <BattleMap highlight={turnBeat?.generalIds ?? []} state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
+                ? <BattleMap advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
                 : viewMode === "map"
                 ? <StrategicMap highlight={turnBeat?.cityIds ?? []} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
                   : viewMode === "people"
@@ -1186,7 +1191,7 @@ export function App() {
                 ? state.battle?.formation?.control === "pending" && !isApplying
                     && (state.battle.attackerFactionId === state.playerFactionId || state.battle.defenderFactionId === state.playerFactionId)
                   ? <BattleDeployment key={state.battle.id} state={state} apply={apply} />
-                  : <BattleInspector state={state} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
+                  : <BattleInspector advice={currentBattleAdvice} advisor={battleAdvisor} state={state} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
                 : viewMode === "people"
                   ? <PeopleInspector state={state} cityId={selectedCity?.id} generalId={selectedGeneralId} legal={legalCommands} apply={apply} onSelectCity={setSelectedCityId} searchCityRef={searchCityRef} />
                   : viewMode === "diplomacy"
@@ -2030,7 +2035,8 @@ function battleSelection(state: GameState, actorId: GeneralId | null, targetId: 
   };
 }
 
-function BattleMap({ state, playerColor, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, onSelectHex, legal, highlight }: {
+function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, onSelectHex, legal, highlight }: {
+  advice: Advice | null;
   highlight: readonly GeneralId[];
   state: GameState;
   playerColor: string;
@@ -2046,31 +2052,11 @@ function BattleMap({ state, playerColor, selectedGeneralId, selectedTargetGenera
   const { units, actor, target } = battleSelection(state, selectedGeneralId, selectedTargetGeneralId, legal);
   const moves = actor === undefined ? [] : legal.filter((command): command is Extract<GameCommand, { type: "moveBattleUnit" }> => command.type === "moveBattleUnit" && command.generalId === actor.generalId);
   const isActivePlayer = battle.activeFactionId === state.playerFactionId;
-  const canAttack = actor !== undefined && target !== undefined && legal.some((command) => command.type === "attackBattleUnit"
-    && command.attackerGeneralId === actor.generalId && command.targetGeneralId === target.generalId);
-  const canTactic = actor !== undefined && target !== undefined && legal.some((command) => command.type === "useBattleTactic"
-    && command.generalId === actor.generalId && command.targetGeneralId === target.generalId && command.tactic !== "rally");
-  const canRally = actor !== undefined && legal.some((command) => command.type === "useBattleTactic"
-    && command.generalId === actor.generalId && command.tactic === "rally");
   const actorName = actor === undefined ? "아군 부대" : state.generals[actor.generalId]?.name ?? "아군 부대";
-  const targetName = target === undefined ? "적 부대" : state.generals[target.generalId]?.name ?? "적 부대";
-  const guidance = battle.formation?.control === "pending" ? "오른쪽에서 편성과 지휘 방식을 선택하세요." : !isActivePlayer
-    ? "상대 행동을 처리하고 있습니다."
-    : actor === undefined
-      ? "행동 가능한 아군 부대가 없습니다."
-      : canAttack
-        ? `${actorName} · ${targetName}에게 근접 공격 가능${moves.length > 0 ? " · 공격하거나 금색 칸으로 이동하세요." : "."}`
-        : canTactic
-          ? `${actorName} · 사거리 안 계략 사용 가능${moves.length > 0 ? " · 계략을 쓰거나 금색 칸으로 이동하세요." : "."}`
-          : canRally
-            ? `${actorName} · 고무 사용 가능${moves.length > 0 ? " · 고무하거나 금색 칸으로 이동하세요." : "."}`
-            : moves.length > 0
-              ? `${actorName} · 금색 칸을 선택해 이동하세요. Tab 후 Enter로 선택할 수 있습니다.`
-              : actor.confusedUntilRound === battle.round
-                ? `${actorName}은 혼란 상태입니다. 다음 라운드에 행동할 수 있습니다.`
-                : actor.actedThisRound
-                  ? "이번 라운드의 아군 행동을 마쳤습니다."
-                  : "이동할 수 있는 칸이 없습니다. 전술을 고르거나 대기하세요.";
+  const guidance = battle.formation?.control === "pending" ? "오른쪽에서 편성과 지휘 방식을 선택하세요."
+    : !isActivePlayer ? "상대 행동을 처리하고 있습니다."
+    : advice === null ? "이번 라운드의 아군 행동을 마쳤습니다."
+    : `${actorName} · ${advice.action}${advice.command === undefined && moves.length > 0 ? " · Tab 후 Enter로 이동 칸 선택" : ""}`;
   const chooseUnit = (generalId: GeneralId) => {
     const unit = battle.units[generalId];
     if (unit?.factionId === state.playerFactionId) onSelectActor(generalId);
@@ -2119,7 +2105,9 @@ function BattleMap({ state, playerColor, selectedGeneralId, selectedTargetGenera
   );
 }
 
-function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, legal, apply }: {
+function BattleInspector({ advice, advisor, state, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, legal, apply }: {
+  advice: Advice | null;
+  advisor: ReturnType<typeof campaignAdvisor>;
   state: GameState;
   selectedGeneralId: GeneralId | null;
   selectedTargetGeneralId: GeneralId | null;
@@ -2164,8 +2152,7 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
   const canConfuse = selectedLegal(confuse);
   const canRally = selectedLegal(rally);
   const hasOtherReadyUnits = readyCount > 1;
-  const advisor = campaignAdvisor(state);
-  const advice = active && unit !== undefined ? tacticalAdvice(state, unit.generalId, target?.generalId, legal, advisor?.stats.intellect ?? 0) : null;
+  const advisedCommand = advice?.command;
   const selectedCommandGuidance = canAttack || canFire || canConfuse || canRally
     ? "action-available"
     : canMove ? "move-available" : "no-action";
@@ -2195,7 +2182,8 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
     <div className="context-content" data-testid="battle-inspector" data-state={active ? "player-turn" : "opponent-turn"}>
       <div className="panel-kicker"><span className="kicker-icon">戰</span><span>전술 명령</span><span className={`state-pill ${active ? "ready" : "muted"}`}>{active ? "아군 차례" : "상대 차례"}</span></div>
       <section className="battle-guidance" data-testid="battle-guidance" data-state={selectedCommandGuidance}>
-        {advice === null ? (active ? "선택할 전술 명령을 확인하세요." : "상대 차례입니다.") : <AdvisorAdvice advisor={advisor} advice={advice} />}
+        {advice === null ? (active ? "선택할 전술 명령을 확인하세요." : "상대 차례입니다.") : <AdvisorAdvice advisor={advisor} advice={advice}
+          {...(advisedCommand === undefined ? {} : { onAction: () => apply(advisedCommand), testId: "recommended-tactic" })} />}
       </section>
       {unit === undefined ? <p className="empty-inline">선택할 부대가 없습니다.</p> : <>
         <div className="battle-unit-card"><span className="unit-portrait" style={{ backgroundColor: state.factions[unit.factionId]?.color }}>{general?.name.slice(0, 1) ?? "軍"}</span><div><h3>{general?.name ?? "장수"}</h3><p>{state.factions[unit.factionId]?.name ?? "세력"} · {actorTerrain === "plain" ? "평지" : terrainNames[actorTerrain]} · 아군 행동 부대</p></div><span className="unit-round-status">{unit.actedThisRound ? "행동 완료" : "준비"}</span></div>
