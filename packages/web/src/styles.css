@@ -357,6 +357,13 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .hex-tile.reachable:hover polygon { fill: rgba(209, 180, 113, .58); }
 .hex-tile.reachable:focus { outline: none; }
 .hex-tile.reachable:focus polygon { fill: rgba(225, 197, 129, .62); stroke: #fff0bd; stroke-width: 3; }
+.hex-tile.target-available { cursor: crosshair; }
+.hex-tile.target-available polygon { fill: #754c49; stroke: #ffc0ae; stroke-width: 3; stroke-dasharray: 5 3; }
+.battle-unit.target-available { cursor: crosshair; }
+.battle-unit.target-available .unit-selection-ring { stroke: #ffc0ae; stroke-width: 4; }
+.battle-unit.target-available:hover .unit-selection-ring,
+.battle-unit.target-available:focus .unit-selection-ring { stroke: #fff5ef; stroke-width: 6; }
+.battle-action-guidance .quiet-button { margin-inline-start: .5rem; }
 .battle-unit { cursor: pointer; outline: none; }
 .unit-selection-ring { fill: none; stroke: transparent; stroke-width: 2; stroke-dasharray: 3 4; }
 .battle-unit.selected .unit-selection-ring { stroke: #ead08d; }
@@ -390,6 +397,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .tactic-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 7px; }
 .tactic-button { min-height: 49px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 9px; background: rgba(10, 18, 23, .26); text-align: left; cursor: pointer; }
 .tactic-button:hover:not(:disabled) { border-color: rgba(206, 174, 110, .47); background: rgba(206, 174, 110, .07); }
+.tactic-button[aria-pressed="true"] { border-color: #ffc0ae; background: rgba(255, 192, 174, .12); }
 .tactic-button strong { display: block; color: #dedccf; font-size: var(--text-small); }
 .tactic-button small { display: block; margin-top: 3px; color: #85928e; font: var(--text-small) var(--mono); }
 .secondary-button.wide { width: 100%; min-height: 40px; }
@@ -624,3 +632,5 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .advisor-advice strong { font-size: .875rem; }
 .advisor-advice .month-recommendation { margin: 0; }
 .direct-actions-count { text-align: right; }
+
+.hex-tile.battle-stronghold:not(.target-available) polygon { stroke: #f0bc81; stroke-width: 3; }
