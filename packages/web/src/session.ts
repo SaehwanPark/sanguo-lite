@@ -150,7 +150,11 @@ export async function restoreBrowserSession(
   }
 }
 
-export function applyBrowserCommand(session: BrowserGameSession, command: GameCommand): BrowserApplyResult {
+export function applyBrowserCommand(
+  session: BrowserGameSession,
+  command: GameCommand,
+  options: { readonly manualPlayerDefense?: boolean } = {},
+): BrowserApplyResult {
   if (session.state.phase === "ended") {
     return {
       ok: false,
@@ -174,7 +178,7 @@ export function applyBrowserCommand(session: BrowserGameSession, command: GameCo
   let automaticCommands: GameCommand[] = [];
   let events: DomainEvent[] = [];
   if (command.type === "endTurn") {
-    const plan = planAutomaticActions(current.state, current.rng, "auto");
+    const plan = planAutomaticActions(current.state, current.rng, "auto", options.manualPlayerDefense ? "player" : "automatic");
     if (!plan.ok) {
       return {
         ok: false,
@@ -205,6 +209,19 @@ export function applyBrowserCommand(session: BrowserGameSession, command: GameCo
         ok: true,
         session: current,
         commandIndex: lastCommandIndex,
+        outcome: { ok: true },
+        events,
+        automaticCommands,
+      };
+    }
+    if (options.manualPlayerDefense
+      && current.state.phase === "battle"
+      && current.state.battle?.defenderFactionId === current.state.playerFactionId
+      && current.state.battle.activeFactionId === current.state.playerFactionId) {
+      return {
+        ok: true,
+        session: current,
+        commandIndex: Math.max(0, current.replay.commands.length - 1),
         outcome: { ok: true },
         events,
         automaticCommands,

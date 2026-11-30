@@ -10,6 +10,7 @@ import type {
 } from "./model.js";
 
 export type AiPolicy = "auto" | "passive";
+export type DefensePolicy = "automatic" | "player";
 
 const MAX_AUTOMATED_BATTLE_COMMANDS = 40;
 
@@ -30,6 +31,7 @@ export function planAutomaticActions(
   initialState: GameState,
   initialRng: RngState,
   aiPolicy: AiPolicy = "auto",
+  defensePolicy: DefensePolicy = "automatic",
 ): AutomaticActionsPlan {
   let state = initialState;
   let rng = initialRng;
@@ -89,7 +91,12 @@ export function planAutomaticActions(
           marchedThisTurn = true;
         }
         if (getState().phase === "battle") {
-          const battlePlan = planAutomaticBattleActions(state, rng);
+          const battle = state.battle;
+          const intervene = defensePolicy === "player"
+            && battle?.defenderFactionId === initialState.playerFactionId;
+          const battlePlan = intervene
+            ? planAutomaticBattleTurn(state, rng)
+            : planAutomaticBattleActions(state, rng);
           if (!battlePlan.ok) {
             return battlePlan;
           }

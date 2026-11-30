@@ -281,7 +281,8 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .empty-inline { color: #82908e; font-size: 9px; }
 
 .history-panel { min-width: 0; padding: 11px 16px; overflow: hidden; }
-.history-heading { display: grid; grid-template-columns: max-content minmax(250px, 1.2fr) minmax(150px, 1fr) auto; align-items: center; gap: 12px; min-height: 42px; }
+.history-heading { display: grid; grid-template-columns: max-content minmax(250px, 1.2fr) minmax(150px, 1fr) minmax(180px, .9fr) auto; align-items: center; gap: 12px; min-height: 42px; }
+.history-heading:not(.has-frontline-risk) { grid-template-columns: max-content minmax(250px, 1.2fr) minmax(150px, 1fr) auto; }
 .history-heading h2 { margin: 0; color: #e8e4d9; font-size: 12px; }
 .history-heading .eyebrow { margin-bottom: 2px; font-size: 8px; }
 .history-heading > .quiet-button { justify-self: end; }
@@ -289,6 +290,20 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .month-outcome strong { overflow: hidden; color: #e3cf9d; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .month-outcome span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notice-line { min-width: 0; overflow: hidden; margin: 0; color: #9ca9a1; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.frontline-risk-link { min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; border: 1px solid rgba(207, 133, 113, .3); border-radius: 8px; background: rgba(174, 79, 69, .1); color: #e7b6a4; text-align: left; cursor: pointer; }
+.frontline-risk-link:hover { border-color: rgba(226, 152, 129, .6); background: rgba(174, 79, 69, .16); }
+.frontline-risk-link strong, .frontline-risk-link small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frontline-risk-link strong { color: #edc3af; font-size: 8px; }
+.frontline-risk-link small { color: #c28c7c; font: 7px var(--mono); }
+.frontline-risk-actions { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 2px; min-width: 0; }
+.frontline-risk-actions .frontline-risk-link { width: 100%; }
+.manual-defense-toggle { display: flex; align-items: center; gap: 4px; min-width: 0; color: #c9b991; font-size: 7px; line-height: 1; cursor: pointer; }
+.manual-defense-toggle input { width: 10px; height: 10px; margin: 0; accent-color: var(--gold); }
+.month-close-resume { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; }
+.month-close-resume h3 { margin: 0; color: #f0eadc; font-size: 20px; }
+.month-close-resume p { margin: 0 0 5px; color: #9ba7a0; font-size: 10px; line-height: 1.55; }
+.month-resume-defense-toggle { gap: 7px; font-size: 9px; }
+.month-resume-defense-toggle input { width: 13px; height: 13px; }
 .save-status-line { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 22px; margin-top: 3px; padding: 0 2px; color: #aeb9ae; font-size: 9px; line-height: 1.35; }
 .save-status-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-status-line button { flex: 0 0 auto; padding: 2px 6px; border: 1px solid rgba(207, 172, 110, .32); border-radius: 6px; background: rgba(207, 172, 110, .08); color: #e3d4ae; font-size: 8px; cursor: pointer; }

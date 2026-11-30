@@ -13,6 +13,7 @@ import {
 } from "../../core/src/game.js";
 import type { ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
+import { findVulnerableFronts, hasPendingMonthCloseAfterDefense } from "./frontline.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import scenarioJson from "../../data/scenarios/guandu-200.json" with { type: "json" };
 import scenarioSource from "../../data/scenarios/guandu-200.json?raw";
@@ -276,6 +277,23 @@ function eventDetail(state: GameState) {
   return state.events.find((candidate) => candidate.id === state.pendingEventId);
 }
 
+function MonthCloseResumeNotice({ onResume, manualDefenseEnabled, onToggleManualDefense }: {
+  onResume: () => void;
+  manualDefenseEnabled: boolean;
+  onToggleManualDefense: (enabled: boolean) => void;
+}) {
+  return <div className="context-content month-close-resume" data-testid="month-close-resume">
+    <span className="eyebrow">전투 개입 완료</span>
+    <h3>월 마감을 이어가세요</h3>
+    <p>방어전 결과가 기록되었습니다. 남은 상대 행동과 월간 결산을 진행하려면 월 마감 버튼을 다시 누르세요.</p>
+    <label className="manual-defense-toggle month-resume-defense-toggle">
+      <input type="checkbox" checked={manualDefenseEnabled} onChange={(event) => onToggleManualDefense(event.currentTarget.checked)} />
+      <span>남은 수비전도 직접 지휘</span>
+    </label>
+    <button type="button" className="turn-button" onClick={onResume} data-testid="resume-month-close">월 마감 이어가기</button>
+  </div>;
+}
+
 export function App() {
   const [session, setSession] = useState<BrowserGameSession | null>(null);
   const [selectedFactionId, setSelectedFactionId] = useState<FactionId>(factionIds[0]!);
@@ -291,6 +309,7 @@ export function App() {
   const [replayStep, setReplayStep] = useState(0);
   const [savedReplay, setSavedReplay] = useState<ReplayDocument | null>(null);
   const [confirmNewGame, setConfirmNewGame] = useState(false);
+  const [manualPlayerDefense, setManualPlayerDefense] = useState(false);
   const [notice, setNotice] = useState("도시를 선택해 다음 명령을 준비하세요.");
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "new" });
   const [saveFailureDialogOpen, setSaveFailureDialogOpen] = useState(false);
@@ -341,6 +360,7 @@ export function App() {
       setSelectedFactionId(factionId);
       setSelectedTargetFactionId(scenario.factions.find((faction) => faction.id !== factionId)?.id ?? factionId);
       setSelectedCityId((Object.values(next.state.cities).find((city) => city.factionId === factionId)?.id ?? "city_xuchang") as CityId);
+      setManualPlayerDefense(false);
       setSelectedGeneralId(null);
       setSelectedBattleTargetGeneralId(null);
       setReviewReplay(null);
@@ -406,6 +426,10 @@ export function App() {
   }, []);
 
   const liveState = session?.state ?? null;
+  const replay = session?.replay;
+  const monthClosePending = liveState?.phase === "strategy"
+    && replay !== undefined
+    && hasPendingMonthCloseAfterDefense(replay, liveState.playerFactionId);
   const activeReplay = pageMode === "audit" ? reviewReplay : null;
   const reviewState = activeReplay?.snapshots[replayStep]?.state ?? null;
   const state = (pageMode === "audit" ? reviewState : liveState) ?? liveState;
@@ -429,7 +453,9 @@ export function App() {
     ? 0
     : Object.values(liveState.cities).filter((city) => city.factionId === liveState.playerFactionId && city.delegationPolicy !== null).length;
   const monthCloseDetails = liveState?.phase === "strategy"
-    ? `직접 ${liveManualActionCities.length}곳 · 위임 ${delegatedCityCount}곳 → 상대 행동 → 결산`
+    ? monthClosePending
+      ? "직접 방어 완료 · 남은 상대 행동 → 결산"
+      : `직접 ${liveManualActionCities.length}곳 · 위임 ${delegatedCityCount}곳 → 상대 행동 → 결산`
     : liveState?.phase === "event"
       ? "사건을 선택한 뒤 위임·상대 행동·결산"
       : liveState?.phase === "battle"
@@ -438,7 +464,9 @@ export function App() {
           ? "캠페인이 종료되었습니다"
         : "현재 월을 마칠 수 없습니다";
   const monthCloseAriaLabel = liveState?.phase === "strategy"
-    ? `이번 달 마치기. 직접 명령 가능한 도시 ${liveManualActionCities.length}곳이 남았습니다. 월 마감은 위임 행동, 상대 행동, 월간 결산을 진행합니다.`
+    ? monthClosePending
+      ? "전투 후 월 마감 이어가기. 남은 상대 행동과 월간 결산을 진행합니다."
+      : `이번 달 마치기. 직접 명령 가능한 도시 ${liveManualActionCities.length}곳이 남았습니다. 월 마감은 위임 행동, 상대 행동, 월간 결산을 진행합니다.`
     : liveState?.phase === "ended"
       ? "캠페인이 종료되어 월 마감이 비활성화되었습니다."
       : `이번 달 마치기. ${monthCloseDetails}`;
@@ -450,7 +478,9 @@ export function App() {
   const factionCityCount = state === null
     ? 0
     : Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).length;
-  const replay = session?.replay;
+  const vulnerableFronts = state !== null && replay !== undefined && pageMode === "game" && !monthClosePending
+    ? findVulnerableFronts(state, replay)
+    : [];
   const history = replay?.domainEvents.slice(-8).reverse().map((entry) => ({
     ...entry,
     sequence: replay.domainEvents.indexOf(entry) + 1,
@@ -460,12 +490,16 @@ export function App() {
   })) ?? [];
   const monthOutcome = replay === undefined ? null : latestMonthOutcome(replay);
 
-  const apply = (command: GameCommand) => {
+  const apply = (command: GameCommand, options: { readonly manualPlayerDefense?: boolean } = {}) => {
     if (session === null || pageMode === "audit" || saveConflictRef.current) return;
+    if (monthClosePending && command.type !== "endTurn") {
+      setNotice("전투 후 월 마감을 이어가세요. 남은 상대 행동과 결산이 기다리고 있습니다.");
+      return;
+    }
     if (command.type === "endTurn" && document.activeElement instanceof HTMLElement) {
       eventReturnFocusRef.current = document.activeElement;
     }
-    const result = applyBrowserCommand(session, command);
+    const result = applyBrowserCommand(session, command, options);
     setSession(result.session);
     if (result.ok) {
       const completedBattle = [...result.events].reverse().find((item) => item.type === "battleResolved");
@@ -478,11 +512,27 @@ export function App() {
       const monthResult = command.type === "endTurn" && result.events.some((item) => item.type === "turnAdvanced")
         ? latestMonthOutcome(result.session.replay)
         : null;
-      const resultNotice = monthResult !== null
-        ? `${monthResult.year}년 ${monthResult.month}월 마감 · 金 +${formatNumber(monthResult.goldIncome)} · 糧 ${formatSigned(monthResult.foodChange)} · ${monthResult.outcome}`
-        : battleResult ?? (result.events.length > 0
-          ? result.events.map((item) => summarizeDomainEvent(item, result.session.state, session.state)).join(" · ")
-          : `${labelForCommand(command)} 명령을 실행했습니다.`);
+      const pausedForManualDefense = command.type === "endTurn"
+        && options.manualPlayerDefense === true
+        && result.session.state.phase === "battle"
+        && result.session.state.battle?.defenderFactionId === result.session.state.playerFactionId
+        && result.session.state.battle.activeFactionId === result.session.state.playerFactionId;
+      const completedManualDefense = session.state.phase === "battle"
+        && session.state.battle?.defenderFactionId === session.state.playerFactionId
+        && result.session.state.phase === "strategy"
+        && result.events.some((item) => item.type === "battleResolved");
+      if (command.type === "endTurn" && result.events.some((item) => item.type === "turnAdvanced")) {
+        setManualPlayerDefense(false);
+      }
+      const resultNotice = pausedForManualDefense
+        ? `${result.session.state.cities[result.session.state.battle!.targetCityId]?.name ?? "아군 도시"} 수비전입니다. 전투를 직접 지휘한 뒤 월 마감 버튼을 다시 누르면 이어집니다.`
+        : completedManualDefense
+          ? "수비전을 마쳤습니다. 월 마감 버튼을 다시 누르면 남은 상대 행동과 결산을 진행합니다."
+          : monthResult !== null
+            ? `${monthResult.year}년 ${monthResult.month}월 마감 · 金 +${formatNumber(monthResult.goldIncome)} · 糧 ${formatSigned(monthResult.foodChange)} · ${monthResult.outcome}`
+            : battleResult ?? (result.events.length > 0
+              ? result.events.map((item) => summarizeDomainEvent(item, result.session.state, session.state)).join(" · ")
+              : `${labelForCommand(command)} 명령을 실행했습니다.`);
       setNotice(resultNotice);
     } else {
       setNotice(result.error);
@@ -754,8 +804,8 @@ export function App() {
             <input aria-label="게임 시드" type="number" value={seed} min={0} max={4_294_967_295} onInput={(event) => setSeed(Number(event.currentTarget.value))} />
           </label>
           <button ref={newGameButton} className="quiet-button" type="button" onClick={startNewGame} disabled={isLoading || session === null} aria-haspopup="dialog" aria-controls="new-game-dialog" data-testid="new-game">새 게임</button>
-          <button ref={monthCloseButtonRef} className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading || saveStatus.kind === "conflict"} onClick={() => apply(endTurnCommand)} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? "ready" : "disabled"}>
-            <span className="turn-main">이번 달 마치기 <span aria-hidden="true">↗</span></span>
+          <button ref={monthCloseButtonRef} className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading || saveStatus.kind === "conflict"} onClick={() => apply(endTurnCommand, { manualPlayerDefense })} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? monthClosePending ? "resume" : "ready" : "disabled"}>
+            <span className="turn-main">{monthClosePending ? "월 마감 이어가기" : "이번 달 마치기"} <span aria-hidden="true">↗</span></span>
             <span className="turn-details" data-testid="turn-guidance">{monthCloseDetails}</span>
           </button>
         </div>
@@ -813,6 +863,12 @@ export function App() {
         <aside className="context-panel panel" aria-label="명령과 선택 정보" data-testid="context-panel">
           {pageMode === "audit" && activeReplay !== null
             ? <AuditInspector replay={activeReplay} step={replayStep} />
+            : monthClosePending
+              ? <MonthCloseResumeNotice
+                  onResume={() => apply(endTurnCommand, { manualPlayerDefense })}
+                  manualDefenseEnabled={manualPlayerDefense}
+                  onToggleManualDefense={setManualPlayerDefense}
+                />
             : state === null || isLoading
               ? <LoadingState />
               : state.phase === "event"
@@ -844,7 +900,7 @@ export function App() {
       </main>
 
       <footer ref={historyContentRef} className="history-panel panel" aria-label="명령 결과 기록" data-testid="event-log">
-        <div className="history-heading">
+        <div className={`history-heading ${vulnerableFronts.length > 0 ? "has-frontline-risk" : ""}`}>
           <div>
             <p className="eyebrow">기록 · 시드 {session?.replay.seed ?? seed}</p>
             <h2>전황 기록</h2>
@@ -855,6 +911,18 @@ export function App() {
             <span>{monthOutcome.outcome}</span>
           </div>}
           <p className="notice-line" data-testid="action-notice">{notice}</p>
+          {vulnerableFronts[0] !== undefined && (
+            <div className="frontline-risk-actions" data-testid="frontline-risk-group">
+              <button type="button" className="frontline-risk-link" onClick={() => { setViewMode("map"); setSelectedCityId(vulnerableFronts[0]!.cityId); }} data-testid="frontline-risk" data-state="possible-attack" aria-label={`${vulnerableFronts[0].cityName} 전선 확인. ${vulnerableFronts[0].threats[0]!.cityName}에서 ${formatNumber(vulnerableFronts[0].threats[0]!.troops)}명 출진 가능. 상대 공격은 확정되지 않았습니다.`}>
+                <strong>취약 전선 · {vulnerableFronts[0].cityName}</strong>
+                <small>{vulnerableFronts[0].threats[0]!.cityName} 출진 가능 {formatNumber(vulnerableFronts[0].threats[0]!.troops)} · 주둔 {formatNumber(vulnerableFronts[0].garrison)}</small>
+              </button>
+              <label className="manual-defense-toggle" data-testid="manual-defense-toggle">
+                <input type="checkbox" checked={manualPlayerDefense} onChange={(event) => setManualPlayerDefense(event.currentTarget.checked)} />
+                <span>수비전 직접 지휘</span>
+              </label>
+            </div>
+          )}
           <button className="quiet-button small" type="button" onClick={() => session && openAudit(session.replay)} disabled={!session} data-testid="open-replay">리플레이 보기</button>
         </div>
         <div className={`save-status-line save-status-${saveStatus.kind}`} role={saveStatus.kind === "saved" || saveStatus.kind === "new" ? "status" : "alert"} aria-live="polite" data-testid="save-status" data-state={saveStatus.kind}>
