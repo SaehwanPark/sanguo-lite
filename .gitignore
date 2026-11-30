@@ -3,3 +3,6 @@ dist/
 coverage/
 src-tauri/target/
 .DS_Store
+
+# User-provided Pixabay tracks are incorporated by Vite when available.
+/packages/web/src/audio-local/*.mp3

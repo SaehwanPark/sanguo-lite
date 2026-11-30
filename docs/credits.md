@@ -2,7 +2,7 @@
 
 ## 음악과 효과음
 
-음악과 효과음은 삼국지 라이트용으로 새로 작곡하고 합성했다. [음향 제작 소스](../scripts/generate-audio.py) · [배포용 음원](../packages/web/public/audio)
+기본 음악과 효과음은 삼국지 라이트용으로 작곡하고 합성했다. [음향 제작 소스](../scripts/generate-audio.py) · [배포용 음원](../packages/web/public/audio)
 
 | 곡과 음원 | 제작·출처 |
 | --- | --- |
@@ -12,6 +12,13 @@
 | 상대 턴 시작, 공세, 전술 반응, 완료 | 게임 전용 짧은 합성 효과음 |
 
 작업 WAV와 번들 MP3는 `python3 scripts/generate-audio.py --masters /tmp/sanguo-wav --assets packages/web/public/audio`로 재생성한다. Python 3와 FFmpeg의 MP3 인코더가 필요하다. 제작 소스와 배포 자산은 저장소에 포함된다.
+
+로컬 빌드에 아래 두 트랙을 넣으면 내정·외교·타이틀과 전투에 각각 사용한다. 각 파일을 원본 이름으로 `packages/web/src/audio-local/`에 복사한 뒤 `npm run dev` 또는 `npm run build:web`를 실행한다. 공개 소스 체크아웃에서는 기본 합성 음원을 사용한다. 외부 음악에는 [Pixabay 콘텐츠 라이선스](https://pixabay.com/service/terms/#license)가 적용된다.
+
+| 장면 | 외부 트랙 |
+| --- | --- |
+| 전투 | [Battle Cinematic Heroic Orchestra · echoes_of_lumen](https://pixabay.com/music/orchestral-battle-cinematic-heroic-orchestra-586988/) |
+| 비전투 | [Asian - Asian China Chinese Music · NastelBom](https://pixabay.com/music/china-asian-asian-china-chinese-music-452940/) |
 
 ## 시각 자료
 

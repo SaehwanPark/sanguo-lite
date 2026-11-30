@@ -17,7 +17,7 @@ import type {
   RngState,
   ScenarioData,
 } from "../../core/src/model.js";
-import type { ReplayCommand, ReplayDocument, ReplayEvent, ReplayOutcome, ReplaySnapshot } from "../../core/src/replay.js";
+import { compactReplay, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 
 const SAVED_REPLAY_KEY = "sanguo-lite:last-replay";
 const SAVED_GAME_KEY = "sanguo-lite:current-game";
@@ -28,6 +28,7 @@ const RNG_VERSION = 1;
 const CURRENT_GAME_KEY = "current";
 const LEGACY_GAME_BACKUP_KEY = "pre-m6";
 const SAVED_REPLAY_IDB_KEY = "last";
+const COMPLETED_REPLAY_IDB_KEY = "completed";
 
 type SaveSlotIdentity = { readonly sessionId: string; readonly revision: number } | { readonly raw: string };
 
@@ -429,7 +430,7 @@ async function persistBrowserSessionNow(session: BrowserGameSession): Promise<Pe
   const database = await openSaveDatabase();
   const { sessionId, revision, allowReplacement, replacementOf } = session.persistence;
   return new Promise((resolve) => {
-    const transaction = database.transaction(["sessions", "commands"], "readwrite");
+    const transaction = database.transaction(["sessions", "commands", "replays"], "readwrite");
     const sessions = transaction.objectStore("sessions");
     const log = transaction.objectStore("commands");
     const read = sessions.get(CURRENT_GAME_KEY);
@@ -488,6 +489,9 @@ async function persistBrowserSessionNow(session: BrowserGameSession): Promise<Pe
           log.add(row, [sessionId, entry.index]);
         }
         sessions.put(stored, CURRENT_GAME_KEY);
+        if (session.state.phase === "ended") {
+          transaction.objectStore("replays").put(compactReplay(session.replay), COMPLETED_REPLAY_IDB_KEY);
+        }
         result = { status: "saved", record: stored };
       } catch (error) {
         failure = describeError(error);
@@ -528,6 +532,35 @@ export async function loadSavedReplayDocument(): Promise<ReplayDocument | null> 
     // A legacy replay remains available in localStorage if IndexedDB cannot be opened.
   }
   return readSavedReplay();
+}
+
+function isCompletedReplay(value: unknown): value is ReplayDocument {
+  return isReplayDocument(value) && value.snapshots.at(-1)?.state.campaignOutcome != null;
+}
+
+/** Migrate an older completed game only while the dedicated slot is empty. */
+export async function loadCompletedReplayDocument(fallback?: ReplayDocument): Promise<ReplayDocument | null> {
+  try {
+    const database = await openSaveDatabase();
+    return await new Promise((resolve, reject) => {
+      const transaction = database.transaction("replays", "readwrite");
+      const store = transaction.objectStore("replays");
+      let result: ReplayDocument | null = null;
+      const current = store.get(COMPLETED_REPLAY_IDB_KEY);
+      current.onsuccess = () => {
+        if (isCompletedReplay(current.result)) {
+          result = current.result;
+        } else if (isCompletedReplay(fallback)) {
+          result = compactReplay(fallback);
+          store.put(result, COMPLETED_REPLAY_IDB_KEY);
+        }
+      };
+      transaction.oncomplete = () => { database.close(); resolve(result); };
+      transaction.onabort = () => { database.close(); reject(transaction.error); };
+    });
+  } catch {
+    return null;
+  }
 }
 
 export async function persistReplayDocument(replay: ReplayDocument): Promise<boolean> {
