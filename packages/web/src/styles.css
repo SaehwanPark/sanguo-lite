@@ -632,3 +632,5 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .advisor-advice strong { font-size: .875rem; }
 .advisor-advice .month-recommendation { margin: 0; }
 .direct-actions-count { text-align: right; }
+
+.hex-tile.battle-stronghold:not(.target-available) polygon { stroke: #f0bc81; stroke-width: 3; }
