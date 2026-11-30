@@ -25,6 +25,7 @@ import type {
   StrategyPolicy,
 } from "./model.js";
 import { createRng, nextInt } from "./rng.js";
+import { assessStrategyPolicies } from "./strategy.js";
 import { strategyPolicies } from "./model.js";
 
 const DEVELOPMENT_COST = 100;
@@ -781,12 +782,10 @@ function matchesEvent(state: GameState, event: GameState["events"][number]): boo
   return true;
 }
 
-function settleMonthlyEconomy(state: GameState): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
+function settleMonthlyEconomy(state: GameState, factionIds = Object.keys(state.factions).sort()): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
   const cities = { ...state.cities };
   const factions = { ...state.factions };
   const events: DomainEvent[] = [];
-  const factionIds = Object.keys(state.factions).sort();
-
   for (const factionId of factionIds) {
     const faction = factions[factionId]!;
     if (faction.capitalCityId === null) continue;
@@ -833,6 +832,17 @@ function settleMonthlyEconomy(state: GameState): { readonly state: GameState; re
     });
   }
   return { state: { ...state, cities, factions }, events };
+}
+
+/** Projects income, supply and truce expiry without opening an event or advancing the live campaign. */
+export function projectStrategyMonth(state: GameState, factionIds: readonly FactionId[]): GameState {
+  const year = state.year + Number(state.month === 12);
+  const month = state.month % 12 + 1;
+  return settleMonthlyEconomy({
+    ...state, year, month, diplomacy: expireTruces(state.diplomacy, year, month).diplomacy,
+    cities: Object.fromEntries(Object.entries(state.cities).map(([id, city]) =>
+      [id, city.actedThisTurn ? { ...city, actedThisTurn: false } : city])),
+  }, [...factionIds]).state;
 }
 
 function suppliedCitiesForFaction(
@@ -2358,12 +2368,12 @@ function canApproveStrategyPolicy(state: GameState, factionId: FactionId): boole
 }
 
 /** Projects legal city orders in priority order against the same shared treasury used by execution. */
-export function planStrategyPolicy(state: GameState, factionId: FactionId, policy: StrategyPolicy, reservedCities: readonly CityId[] = []) {
+export function planStrategyPolicy(state: GameState, factionId: FactionId, policy: StrategyPolicy) {
   const commands: PolicyAction[] = [];
   const events: DomainEvent[] = [];
   if (!canApproveStrategyPolicy(state, factionId)) return { commands, events, nextState: state };
   const cities = Object.values(state.cities).filter((city) => city.factionId === factionId && !city.actedThisTurn
-    && (factionId !== state.playerFactionId || city.delegationPolicy !== null) && !reservedCities.includes(city.id))
+    && (factionId !== state.playerFactionId || city.delegationPolicy !== null))
     .map((city) => ({ id: city.id, pressure: cityFrontPressure(state, city) }))
     .sort((a, b) => (policy === "stabilize" ? 0 : b.pressure - a.pressure) || a.id.localeCompare(b.id));
   let nextState: GameState = { ...state, activeFactionId: factionId };
@@ -2415,6 +2425,7 @@ function policyCityAction(state: GameState, city: City, pressure: number, policy
 
 export function defaultStrategyPolicy(state: GameState, factionId: FactionId): StrategyPolicy | null {
   if (!canApproveStrategyPolicy(state, factionId)) return null;
+  if (state.campaignRules.strategyBriefing === "lookahead") return assessStrategyPolicies(state, factionId)[0]?.policy ?? null;
   const candidates = Object.values(state.cities).filter((city) => city.factionId === factionId && !city.actedThisTurn
     && (factionId !== state.playerFactionId || city.delegationPolicy !== null));
   const danger = candidates.some((city) => cityFrontPressure(state, city) > city.troops * 1.25);

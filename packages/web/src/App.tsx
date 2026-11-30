@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { City, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
+import type { CampaignDifficulty, City, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import {
   listBattleTargets,
   type BattleTargetAction,
@@ -21,7 +21,7 @@ import { PresentationOptions, SpeedPicker } from "./PresentationOptions.js";
 import { allottedTurnDelay, CampaignAudio, commandSound, describeTurnBeat, loadPresentationSettings, savePresentationSettings,
   TurnPacer, type PresentationSettings, type TurnBeat } from "./presentation.js";
 import { CampaignHelp } from "./CampaignHelp.js";
-import { CampaignTitle } from "./CampaignTitle.js";
+import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
 import { StrategyBriefing } from "./StrategyBriefing.js";
 import { BattleDeployment, battlefieldLabels } from "./BattleDeployment.js";
@@ -320,6 +320,7 @@ export function App() {
   const [manualSaves, setManualSaves] = useState<readonly ManualSaveSummary[]>([]);
   const [selectedFactionId, setSelectedFactionId] = useState<FactionId>(recommendedFaction(defaultCampaign));
   const [seed, setSeed] = useState(809);
+  const [difficulty, setDifficulty] = useState<CampaignDifficulty>("normal");
   const [selectedCityId, setSelectedCityId] = useState<CityId>("city_xuchang" as CityId);
   const [selectedGeneralId, setSelectedGeneralId] = useState<GeneralId | null>(null);
   const [targetMode, setTargetMode] = useState<{ battle: string; actor: GeneralId; action: BattleTargetAction } | null>(null);
@@ -439,7 +440,7 @@ export function App() {
         allowReplacement: true,
       } as const;
       const validSeed = Number.isFinite(nextSeed) ? Math.max(0, Math.min(0xffff_ffff, Math.floor(nextSeed))) : 809;
-      const candidate = await createBrowserSession(campaign.scenario, campaign.source, validSeed, factionId, persistence);
+      const candidate = await createBrowserSession(campaign.scenario, campaign.source, validSeed, factionId, persistence, difficulty);
       const finish = async (): Promise<BrowserGameSession | null> => {
         const save = await persistBrowserSession(candidate);
         if (save.status === "saved") {
@@ -1071,9 +1072,9 @@ export function App() {
   };
 
   if (showTitle && !confirmNewGame && !isSaveDialogOpen) {
-    return <><CampaignTitle campaign={choosing} factionId={selectedFactionId} seed={seed}
+    return <><CampaignTitle campaign={choosing} factionId={selectedFactionId} seed={seed} difficulty={difficulty} onDifficulty={setDifficulty}
       busy={isLoading || isApplying} notice={titleNotice}
-      continueLabel={session === null ? null : `${campaignName(liveCampaign)} · ${session.state.factions[session.state.playerFactionId]?.name} · ${session.state.year}년 ${session.state.month}월`}
+      continueLabel={session === null ? null : `${campaignName(liveCampaign)} · ${session.state.factions[session.state.playerFactionId]?.name}${session.state.difficulty === undefined ? "" : ` · ${difficultyLabels[session.state.difficulty]}`} · ${session.state.year}년 ${session.state.month}월`}
       completedLabel={completedLabel} onReviewCompleted={() => { if (completedReplay !== null) void openAudit(completedReplay); }}
       slots={manualSaves} canSave={session !== null && saveStatus.kind === "saved" && canSaveManually(session)}
       onCampaign={(campaign) => { setChoosing(campaign); setSelectedFactionId(recommendedFaction(campaign)); }}
@@ -1926,6 +1927,13 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
       <div className="panel-kicker"><span className="kicker-icon">城</span><span>{city === undefined ? "도시 정보" : owner?.name ?? "도시 정보"}</span><span className={`state-pill ${cityActionStatus.state}`}>{cityActionStatus.label}</span></div>
       <div className="city-title-row"><div><h3>{city?.name ?? "도시를 선택하세요"}</h3><p>{city?.isSupplied ? "보급 연결 유지 중" : "보급 경로가 끊겼습니다"}</p></div>{city !== undefined && <span className="city-crest" style={{ backgroundColor: owner?.color }}>{city.name.slice(0, 1)}</span>}</div>
       {city !== undefined && <>
+        <div className="delegation-row">
+          <div><strong>내정 위임</strong><small>{state.campaignRules.strategyBriefing === undefined ? "턴 종료 시 정책별 행동 1회" : "결재 시 도시별 자동 행동 1회"}</small></div>
+          <select aria-label={`${city.name} 위임 정책`} value={city.delegationPolicy ?? "none"} disabled={!isPlayerCity} onChange={(event) => apply({ type: "setCityDelegation", cityId: city.id, policy: event.currentTarget.value === "none" ? null : event.currentTarget.value as "economy" | "military" | "balanced" })} data-testid="delegation-policy" data-state={city.delegationPolicy === null ? "manual" : "delegated"}>
+            <option value="none">직접 명령</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">{state.campaignRules.strategyBriefing === undefined ? "균형" : "책사 지침"}</option>
+          </select>
+        </div>
+
         {showCompactFrontlineChoices && marchFeature}
         <div className="city-stat-grid">
           <StatMeter label="개발" value={city.development} accent="cream" />
@@ -1954,13 +1962,6 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
           </div>
           {recruitableTroopCounts.length === 0 && <p className="muted-note" data-testid="recruitment-guidance">{recruitmentLimitReason(state, city, recruitableTroopCounts)}</p>}
           {!recruitCommandAvailable && <p className="muted-note command-reason" data-testid="recruit-unavailable-reason">{recruitUnavailableReason}</p>}
-        </div>
-
-        <div className="delegation-row">
-          <div><strong>내정 위임</strong><small>{state.campaignRules.strategyBriefing === undefined ? "턴 종료 시 정책별 행동 1회" : "결재 시 도시별 자동 행동 1회"}</small></div>
-          <select aria-label={`${city.name} 위임 정책`} value={city.delegationPolicy ?? "none"} disabled={!isPlayerCity} onChange={(event) => apply({ type: "setCityDelegation", cityId: city.id, policy: event.currentTarget.value === "none" ? null : event.currentTarget.value as "economy" | "military" | "balanced" })} data-testid="delegation-policy" data-state={city.delegationPolicy === null ? "manual" : "delegated"}>
-            <option value="none">직접 명령</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">{state.campaignRules.strategyBriefing === undefined ? "균형" : "책사 지침 따르기"}</option>
-          </select>
         </div>
 
         <div className="command-section compact-section">

@@ -81,6 +81,7 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
   let marches = progress.marches ?? (marched ? 1 : 0);
   const realm = state.campaignRules.strategy === "realm";
   const marchLimit = realm ? 2 : 1;
+  const sharedStrategy = state.campaignRules.strategyBriefing === "lookahead";
   for (; factionIndex < factionIds.length; factionIndex += 1) {
     const factionId = factionIds[factionIndex]!;
     const aiState = { ...state, activeFactionId: factionId };
@@ -92,7 +93,7 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
     for (const [index, cityId] of cityIds.entries()) {
       const eligible = realm && marches >= marchLimit ? legal.filter((command) => command.type !== "march") : legal;
       const action = chooseAiCityAction(aiState, factionId, cityId, eligible);
-      if (action === null || (action.type === "march" && marches >= marchLimit)) continue;
+      if (action === null || (action.type === "march" ? marches >= marchLimit : sharedStrategy)) continue;
       return {
         command: { type: "aiAction", factionId, command: flankOrders(aiState, action) },
         progress: {
@@ -100,6 +101,13 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
           marched: marched || action.type === "march", battleCommands: 0,
           ...(realm ? { marches: marches + Number(action.type === "march") } : {}),
         },
+      };
+    }
+    if (sharedStrategy) {
+      const policy = defaultStrategyPolicy(aiState, factionId);
+      if (policy !== null) return {
+        command: { type: "aiAction", factionId, command: { type: "approveStrategyPolicy", policy } },
+        progress: { ...progress, factionIndex, remainingCities: [], marched, marches, battleCommands: 0 },
       };
     }
     const diplomacy = chooseAiDiplomacyAction(aiState, factionId, legal);

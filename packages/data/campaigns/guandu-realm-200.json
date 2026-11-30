@@ -10,7 +10,7 @@
     "defeatCondition": "noOwnedCities",
     "strategy": "realm",
     "aiPressure": true,
-    "strategyBriefing": "directives"
+    "strategyBriefing": "lookahead"
   },
   "factions": [
     {"id": "fac_cao", "name": "조조군", "rulerGeneralId": "gen_caocao", "capitalCityId": "city_xuchang", "color": "#315C8C", "gold": 11200, "food": 36700},

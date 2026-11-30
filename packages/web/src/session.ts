@@ -6,10 +6,12 @@ import {
   nextRequestedAutoBattleCommand,
   type MonthProgress,
 } from "../../core/src/automation.js";
+import { campaignDifficulties } from "../../core/src/model.js";
 import { stepGame } from "../../core/src/game.js";
 import { createRng } from "../../core/src/rng.js";
 import { createInitialState } from "../../core/src/state.js";
 import type {
+  CampaignDifficulty,
   DomainEvent,
   FactionId,
   GameCommand,
@@ -127,9 +129,10 @@ export async function createBrowserSession(
     revision: 0,
     allowReplacement: false,
   },
+  difficulty?: CampaignDifficulty,
 ): Promise<BrowserGameSession> {
   const scenarioDigest = await digestScenario(scenarioSource);
-  const state = createInitialState(scenario, playerFactionId);
+  const state = createInitialState(scenario, playerFactionId, difficulty);
   const rng = createRng(seed);
   const replay: ReplayDocument = {
     formatVersion: 1,
@@ -137,6 +140,7 @@ export async function createBrowserSession(
     scenarioDigest,
     seed,
     activeFactionId: playerFactionId,
+    ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
     commands: [],
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -157,7 +161,7 @@ export async function restoreBrowserSession(
   try {
     const compact = persistence.formatVersion === 2 || replay.formatVersion === 2;
     if (!isReplayDocument(replay, compact) || replay.scenarioId !== scenario.id) return null;
-    const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence);
+    const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence, replay.difficulty);
     const scenarioMatches = replay.scenarioDigest === base.replay.scenarioDigest;
     const initial = scenarioMatches ? base.replay.snapshots[0]! : replay.snapshots[0];
     if (!isSnapshot(initial) || initial.afterCommandCount !== 0 || initial.state.scenarioId !== replay.scenarioId
@@ -819,6 +823,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && typeof replay.scenarioDigest === "string"
     && typeof replay.seed === "number"
     && typeof replay.activeFactionId === "string"
+    && (replay.difficulty === undefined || campaignDifficulties.includes(replay.difficulty))
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)

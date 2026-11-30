@@ -1,4 +1,5 @@
 import type {
+  CampaignDifficulty,
   DomainError,
   DomainEvent,
   GameCommand,
@@ -35,6 +36,7 @@ export interface ReplayDocument {
   readonly scenarioDigest: string;
   readonly seed: number;
   readonly activeFactionId: FactionId;
+  readonly difficulty?: CampaignDifficulty;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];
