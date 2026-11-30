@@ -31,11 +31,15 @@ const worldMap = mapLayout.extend({ version: z.literal(1), roads: z.array(road).
 const personnel = z.object({
   version: z.literal(1),
   traits: z.array(z.object({ id }).passthrough()),
-  generals: z.array(z.object({ id, hanzi: id, birthYear: number, lastYear: number.nullable().optional(), reference: id.optional() }).passthrough()),
+  generals: z.array(z.object({
+    id, hanzi: id, birthYear: number, lastYear: number.nullable().optional(), reference: id.optional(),
+    freeAppearances: z.record(id, z.object({ year: number.min(1).max(9999), month: number.min(1).max(12), homeCityId: id })).optional(),
+  }).passthrough()),
 });
 const briefing = z.object({ factionId: id, recommended: z.boolean(), goal: id, threat: id, suggestion: id });
 const placement = z.object({
   contentVersion: z.literal(1),
+  id,
   description: id,
   startYear: number,
   factions: z.array(z.object({ id, capitalCityId: id }).passthrough()).min(1),
@@ -92,6 +96,12 @@ function buildWorld(
   verifyCities(map, start.cities.map(({ id }) => id), files.map);
   const adjacencies = buildRoadGraph(map, files.map);
   const definitions = uniqueById(figures.generals, files.generals, "$.generals");
+  const placedIds = new Set(start.generals.map(({ id }) => id));
+  for (const { id, freeAppearances } of figures.generals) {
+    if (freeAppearances?.[start.id] !== undefined && !placedIds.has(id)) {
+      throw new Error(`${files.generals}: $.generals (${id}).freeAppearances.${start.id} needs a campaign placement.`);
+    }
+  }
   const cities = start.cities.map((city, index) => {
     const design = laidOutCities.get(city.id);
     if (design === undefined) throw new Error(`${files.placement}: $.cities[${index}].id is missing from the map.`);
@@ -103,7 +113,12 @@ function buildWorld(
       || (definition.lastYear != null && definition.lastYear < start.startYear)) {
       throw new Error(`${files.placement}: $.generals[${index}].id needs an eligible catalog figure.`);
     }
-    return { ...definition, ...item };
+    const appearance = definition.freeAppearances?.[start.id];
+    if (appearance !== undefined && (appearance.homeCityId !== item.cityId || !laidOutCities.has(appearance.homeCityId)
+      || (definition.lastYear != null && appearance.year > definition.lastYear))) {
+      throw new Error(`${files.generals}: $.generals (${item.id}).freeAppearances.${start.id} needs an eligible date and the neutral placement's home city.`);
+    }
+    return { ...definition, ...item, ...(appearance === undefined ? {} : { appearance }) };
   });
   const parsed = parseScenarioFile(files.placement, { ...start, cities, generals, traits: figures.traits });
   const layouts = files.battlefields === undefined ? null : decode(sources, files.battlefields, battlefieldSchema).layouts;

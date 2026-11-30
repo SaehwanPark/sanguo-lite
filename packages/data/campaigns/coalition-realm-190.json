@@ -10,7 +10,8 @@
     "defeatCondition": "noOwnedCities",
     "strategy": "realm",
     "aiPressure": true,
-    "strategyBriefing": "lookahead"
+    "strategyBriefing": "lookahead",
+    "recruitment": "envoys"
   },
   "factions": [
     {"id": "fac_dong", "name": "동탁군", "rulerGeneralId": "gen_dongzhuo", "capitalCityId": "city_luoyang", "color": "#915544", "gold": 12000, "food": 40000},

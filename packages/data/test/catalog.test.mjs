@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
 import { loadScenarioCatalog, GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
 import { assessStrategyPolicies } from "../../../dist/packages/core/src/strategy.js";
+import { listLegalCommands, previewGeneralRecruitment, stepGame } from "../../../dist/packages/core/src/game.js";
+import { nextInt } from "../../../dist/packages/core/src/rng.js";
 import { applyBrowserCommand, createBrowserSession, restoreBrowserSession } from "../../../dist/packages/web/src/session.js";
 
 test("the world map has 40 distinct playable positions and the same rules in the browser and MCP", async () => {
@@ -29,6 +31,58 @@ test("the world map has 40 distinct playable positions and the same rules in the
     assert.deepEqual(browser.state, tool.value.state);
   }
   const exported = manager.exportReplay(mcp.value.sessionId).value;
+  assert.deepEqual(browser.replay, exported.replay);
+  assert.equal(manager.auditReplay(exported.json).value.matches, true);
+});
+
+test("a scheduled free general appears and a chosen envoy and terms replay identically in browser and MCP", async () => {
+  const { scenario, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const manager = new GameSessionManager(await loadScenarioCatalog());
+  const created = manager.createSession(scenario.id, 2400, "fac_cao");
+  assert.equal(created.ok, true);
+  let browser = await createBrowserSession(scenario, source, 2400, "fac_cao");
+  const cityId = "city_chenliu";
+  const generalId = "gen_han_hao";
+  const envoyId = "gen_xiahouyuan";
+  const command = { type: "recruitGeneral", cityId, generalId, offer: { envoyId, terms: "honors" } };
+  assert.equal(browser.state.generals[generalId].isKnown, false);
+  assert.equal(previewGeneralRecruitment(browser.state, command).error.code, "general-not-recruitable");
+  assert.equal(stepGame(browser.state, { type: "searchGeneral", cityId }, browser.rng).error.code, "general-search-unavailable");
+
+  const advance = (action) => {
+    const local = applyBrowserCommand(browser, action);
+    const mcp = manager.applyCommand(created.value.sessionId, action);
+    assert.equal(local.ok, true, local.error);
+    assert.equal(mcp.ok, true, mcp.error);
+    browser = local.session;
+    assert.deepEqual(browser.state, mcp.value.state);
+    return local.events;
+  };
+  const monthEvents = advance({ type: "endTurn" });
+  assert.deepEqual(monthEvents.find((event) => event.type === "generalAppeared" && event.generalId === generalId),
+    { type: "generalAppeared", cityId, generalId });
+  while (browser.state.phase === "event") advance(listLegalCommands(browser.state, "fac_cao").at(-1));
+  assert.equal(browser.state.cities[cityId].delegationPolicy, "balanced");
+  const preview = previewGeneralRecruitment(browser.state, command);
+  const standard = previewGeneralRecruitment(browser.state, { ...command, offer: { envoyId, terms: "standard" } });
+  assert.equal(preview.ok, true);
+  assert.equal(preview.terms.gold, 600);
+  assert.ok(preview.successChance > standard.successChance);
+  const wrongEnvoy = { ...command, offer: { envoyId: "gen_caocao", terms: "honors" } };
+  assert.deepEqual(stepGame(browser.state, wrongEnvoy, browser.rng), { ok: false, error: { code: "invalid-recruitment-offer", cityId } });
+
+  const roll = nextInt(browser.rng, 1, 100);
+  const gold = browser.state.factions.fac_cao.gold;
+  const [result] = advance(command);
+  const success = roll.value <= preview.successChance;
+  assert.deepEqual(result, { type: success ? "generalRecruited" : "generalRecruitmentFailed",
+    cityId, factionId: "fac_cao", generalId, roll: roll.value, successChance: preview.successChance, goldSpent: 600, envoyId });
+  assert.deepEqual(browser.rng, roll.nextState);
+  assert.equal(browser.state.factions.fac_cao.gold, gold - 600);
+  assert.equal(browser.state.cities[cityId].actedThisTurn, true);
+  assert.equal(browser.state.generals[envoyId].actedThisTurn, true);
+  assert.equal(browser.state.generals[generalId].factionId, success ? "fac_cao" : null);
+  const exported = manager.exportReplay(created.value.sessionId).value;
   assert.deepEqual(browser.replay, exported.replay);
   assert.equal(manager.auditReplay(exported.json).value.matches, true);
 });

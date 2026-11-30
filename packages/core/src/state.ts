@@ -1,4 +1,8 @@
-import type { CampaignDifficulty, FactionId, GameState, ScenarioData } from "./model.js";
+import type { CampaignDifficulty, FactionId, GameState, General, ScenarioData } from "./model.js";
+
+export function isAppearanceDue(appearance: General["appearance"], date: { readonly year: number; readonly month: number }): boolean {
+  return appearance !== undefined && (appearance.year < date.year || appearance.year === date.year && appearance.month <= date.month);
+}
 
 export function createInitialState(scenario: ScenarioData, playerFactionId?: FactionId, difficulty: CampaignDifficulty = "normal"): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
@@ -33,7 +37,7 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     generals: Object.fromEntries(
       scenario.generals.map((general) => {
         const { isKnownAtStart, ...definition } = general;
-        return [general.id, { ...definition, isKnown: isKnownAtStart, actedThisTurn: false }];
+        return [general.id, { ...definition, isKnown: isKnownAtStart || isAppearanceDue(definition.appearance, { year: scenario.startYear, month: scenario.startMonth }), actedThisTurn: false }];
       }),
     ),
     diplomacy: scenario.diplomacy.map((relation) => ({ ...relation })),

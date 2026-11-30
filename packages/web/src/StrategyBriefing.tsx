@@ -1,15 +1,17 @@
 import { useMemo, useState } from "preact/hooks";
 import { defaultStrategyPolicy, planStrategyPolicy } from "../../core/src/automation.js";
 import { assessStrategyPolicies } from "../../core/src/strategy.js";
-import { strategyPolicies, type GameCommand, type GameState, type StrategyPolicy } from "../../core/src/model.js";
-import { campaignAdvisor, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
+import { strategyPolicies, type GameCommand, type GameState, type General, type StrategyPolicy } from "../../core/src/model.js";
+import { appearedThisMonth, campaignAdvisor, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
 
 const number = new Intl.NumberFormat("ko-KR");
 
-export function StrategyBriefing({ state, disabled, apply }: {
+export function StrategyBriefing({ state, disabled, apply, recruits, onRecruit }: {
   state: GameState;
   disabled: boolean;
   apply: (command: GameCommand) => void;
+  recruits: readonly General[];
+  onRecruit: (general: General) => void;
 }) {
   const faction = state.factions[state.playerFactionId]!;
   const approved = faction.approvedStrategyMonth === state.year * 12 + state.month;
@@ -37,9 +39,20 @@ export function StrategyBriefing({ state, disabled, apply }: {
     ...(faction.gold > resources.gold ? [`금 ${number.format(faction.gold - resources.gold)}`] : []),
     ...(faction.food > resources.food ? [`군량 ${number.format(faction.food - resources.food)}`] : []),
   ].join(" · ");
+  const arrivals = recruits.filter((general) => appearedThisMonth(state, general));
   return <section className="strategy-briefing" aria-label="책사 전략 브리핑" data-testid="strategy-briefing"
     data-state={approved ? "approved" : recommended === null ? "unavailable" : "ready"}>
     <div className="subsection-heading"><span>전략 브리핑</span><small>{advisor === undefined ? "책사" : `${advisor.name} · 지력 ${advisor.stats.intellect}`}</small></div>
+    {recruits.length > 0 && <details className="recruitment-briefing" data-testid="recruitment-briefing" data-state={arrivals.length > 0 ? "new" : "available"}>
+      <summary>{arrivals.length > 0
+        ? `${state.cities[arrivals[0]!.cityId]?.name} · ${arrivals[0]!.name} 출현${arrivals.length > 1 ? ` 외 ${arrivals.length - 1}명` : ""}`
+        : `영토 내 재야 인재 ${recruits.length}명`}</summary>
+      <div className="recruitment-links">
+        {recruits.map((general) => <button type="button" key={general.id} className="quiet-button" disabled={disabled}
+          data-testid={`briefing-recruit-${general.id}`} data-state={appearedThisMonth(state, general) ? "new" : "available"}
+          onClick={() => onRecruit(general)}>{state.cities[general.cityId]?.name} · {general.name}</button>)}
+      </div>
+    </details>}
     {approved ? <p>이번 달 지침을 집행했습니다.</p> : recommended === null ? <p>이번 달에 실행할 위임 명령이 없습니다.</p> : <>
       <div className="strategy-policies" role="group" aria-label="전략 지침">
         {plans.map(({ id, commands }) => <button key={id} type="button" className="quiet-button" disabled={disabled}

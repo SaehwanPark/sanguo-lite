@@ -14,7 +14,7 @@ import type {
   RngState,
   ScenarioData,
 } from "../../core/src/model.js";
-import { campaignDifficulties, strategyPolicies } from "../../core/src/model.js";
+import { campaignDifficulties, recruitmentTerms, strategyPolicies } from "../../core/src/model.js";
 import { compactReplay, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 
 export interface ScenarioAsset {
@@ -370,6 +370,8 @@ export type ReplayAuditResult =
 const approvalCommandSchema = z.object({
   type: z.literal("approveStrategyPolicy"), policy: z.enum(strategyPolicies),
 });
+export const recruitGeneralCommandSchema = z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1),
+  offer: z.object({ envoyId: z.string().min(1), terms: z.enum(recruitmentTerms) }).optional() });
 const factionActionCommandSchema = z.discriminatedUnion("type", [
   approvalCommandSchema,
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
@@ -381,7 +383,7 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("transportTroops"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
-  z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
+  recruitGeneralCommandSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),
@@ -401,7 +403,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("transportTroops"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
-  z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
+  recruitGeneralCommandSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),

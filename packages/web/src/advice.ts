@@ -28,6 +28,17 @@ export function campaignAdvisor(state: GameState) {
   return strategyAdvisor(state, state.playerFactionId);
 }
 
+export function availableFreeGenerals(state: GameState) {
+  return state.campaignRules.recruitment !== "envoys" ? [] : Object.values(state.generals)
+    .filter((general) => general.factionId === null && general.isKnown && state.cities[general.cityId]?.factionId === state.playerFactionId)
+    .sort((left, right) => Number(appearedThisMonth(state, right)) - Number(appearedThisMonth(state, left))
+      || left.cityId.localeCompare(right.cityId) || left.name.localeCompare(right.name, "ko"));
+}
+
+export function appearedThisMonth(state: GameState, general: GameState["generals"][string]): boolean {
+  return general.appearance?.year === state.year && general.appearance.month === state.month;
+}
+
 function estimateRange(minimum: number, maximum: number, intellect: number, unit: string): string {
   const format = new Intl.NumberFormat("ko-KR");
   const step = intellect >= 90 ? 1 : unit === "%" ? 10 : maximum >= 500 ? 100 : 25;

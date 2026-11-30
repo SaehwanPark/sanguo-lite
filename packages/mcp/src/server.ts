@@ -3,7 +3,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { gunzipSync, gzipSync } from "node:zlib";
 import * as z from "zod/v4";
 import { campaignDifficulties, strategyPolicies, type GameCommand } from "../../core/src/model.js";
-import { GameSessionManager, loadScenarioCatalog } from "./session-manager.js";
+import { GameSessionManager, loadScenarioCatalog, recruitGeneralCommandSchema } from "./session-manager.js";
 
 const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("approveStrategyPolicy"), policy: z.enum(strategyPolicies) }),
@@ -19,7 +19,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("transportTroops"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
-  z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
+  recruitGeneralCommandSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),

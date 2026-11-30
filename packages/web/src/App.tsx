@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { BattleId, CampaignDifficulty, City, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
+import type { BattleId, CampaignDifficulty, City, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import { coordinateKey, hexDistance } from "../../core/src/battle-map.js";
 import {
   listBattleTargets,
@@ -14,7 +14,7 @@ import {
 } from "../../core/src/game.js";
 import { compactReplay, type ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
-import { campaignAdvisor, cityAdvice, tacticalAdvice, type Advice } from "./advice.js";
+import { appearedThisMonth, availableFreeGenerals, campaignAdvisor, cityAdvice, tacticalAdvice, type Advice } from "./advice.js";
 import { findVulnerableFronts } from "./frontline.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignName, defaultCampaign, recommendedFaction } from "./campaigns.js";
@@ -25,6 +25,7 @@ import { CampaignHelp } from "./CampaignHelp.js";
 import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
 import { StrategyBriefing } from "./StrategyBriefing.js";
+import { RecruitmentPanel } from "./RecruitmentPanel.js";
 import { BattleDeployment, battlefieldLabels } from "./BattleDeployment.js";
 import { battleTerrainDetails, battleTerrainName, battleUnitStatus, FireMark, TerrainMark } from "./BattleMarkers.js";
 import {
@@ -256,7 +257,9 @@ function labelForEvent(type: string): string {
     delegationChanged: "위임 변경",
     strategyPolicyApproved: "전략 지침 결재",
     generalDiscovered: "장수 발견",
+    generalAppeared: "재야 인재 출현",
     generalRecruited: "장수 등용",
+    generalRecruitmentFailed: "장수 등용 실패",
     diplomacySucceeded: "외교 성립",
     diplomacyFailed: "외교 결렬",
     allianceCancelled: "동맹 해제",
@@ -638,6 +641,14 @@ export function App() {
   })) ?? [];
   const monthOutcome = replay === undefined ? null : latestMonthOutcome(replay);
   const event = state === null ? undefined : eventDetail(state);
+  const availableRecruits = useMemo(() => state === null ? [] : availableFreeGenerals(state), [state]);
+  const cityRecruits = availableRecruits.filter((general) => general.cityId === selectedCity?.id);
+  const openRecruitment = (general: General) => {
+    setSelectedCityId(general.cityId);
+    setSelectedGeneralId(general.id);
+    setViewMode("people");
+    window.requestAnimationFrame(() => searchCityRef.current?.focus());
+  };
   const pendingMapCity = eventMapCity(event);
   const mapHighlights = new Map<CityId, MapImpact>(pendingMapCity !== undefined
     ? [[pendingMapCity, "event"]]
@@ -1189,14 +1200,16 @@ export function App() {
               : visibleBattle
                 ? <BattleMap key={state.battle?.id} targetAction={targetAction} onApplyTarget={apply} onCancelTarget={() => setTargetMode(null)} advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} fire={visibleFire} state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={(id) => { setTargetMode(null); setSelectedGeneralId(id); }} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
                 : viewMode === "map" || state.phase === "event"
-                ? <StrategicMap highlights={mapHighlights} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
+                ? <StrategicMap highlights={mapHighlights} recruits={availableRecruits} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
                   : viewMode === "people"
-                    ? <PeopleView state={state} playerFactionId={state.playerFactionId} selectedGeneralId={selectedGeneralId} onSelectCity={setSelectedCityId} onSelectGeneral={setSelectedGeneralId} onJumpToCommands={() => searchCityRef.current?.focus()} commandsRef={generalCommandsRef} />
+                    ? <PeopleView state={state} playerFactionId={state.playerFactionId} selectedGeneralId={selectedGeneralId} onSelectCity={setSelectedCityId} onSelectGeneral={setSelectedGeneralId}
+                        canJumpToCommands={state.campaignRules.recruitment === undefined || availableRecruits.some(({ id }) => id === selectedGeneralId)}
+                        onJumpToCommands={() => searchCityRef.current?.focus()} commandsRef={generalCommandsRef} />
                     : viewMode === "fronts"
                       ? <RealmFronts state={state} replay={replay} selected={selectedCity?.id} onCity={setSelectedCityId} onApply={apply}
                           busy={isApplying || monthClosePending || saveStatus.kind === "conflict"} />
                       : <div className="diplomacy-map-layout">
-                          <StrategicMap highlights={mapHighlights} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state}
+                          <StrategicMap highlights={mapHighlights} recruits={availableRecruits} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state}
                             selectedCityId={selectedCity?.id}
                             onSelect={(id) => {
                               setSelectedCityId(id);
@@ -1226,6 +1239,7 @@ export function App() {
             <span><i className="legend-morale" />부대 사기</span>
           </div> : (
             <div className="map-legend" aria-label="지도 범례">
+              {availableRecruits.length > 0 && <span className="legend-entry"><b className="legend-recruit">人</b>재야 인재</span>}
               {scenario.factions.map((faction) => <span className="legend-entry"><i style={{ backgroundColor: faction.color }} />{faction.name}</span>)}
               <span className="legend-entry"><i className="legend-action" />행동 가능</span>
               <span className="legend-entry"><i className="legend-done" />행동 완료</span>
@@ -1236,7 +1250,7 @@ export function App() {
 
         <aside className="context-panel panel" aria-label="명령과 선택 정보" data-testid="context-panel">
           {pageMode === "game" && state?.phase === "strategy" && state.campaignRules.strategyBriefing !== undefined
-            && !monthClosePending && <StrategyBriefing key={`${state.scenarioId}:${state.playerFactionId}:${state.year}:${state.month}`} state={state} disabled={isApplying || saveStatus.kind === "conflict"} apply={apply} />}
+            && !monthClosePending && <StrategyBriefing key={`${state.scenarioId}:${state.playerFactionId}:${state.year}:${state.month}`} state={state} disabled={isApplying || saveStatus.kind === "conflict"} apply={apply} recruits={availableRecruits} onRecruit={openRecruitment} />}
           {pageMode === "audit" && activeReplay !== null
             ? <AuditInspector replay={activeReplay} step={replayStep} />
             : monthClosePending
@@ -1255,12 +1269,15 @@ export function App() {
                   ? <BattleDeployment key={state.battle.id} state={state} apply={apply} />
                   : <BattleInspector targetAction={targetAction} onTargetMode={(actor, action) => setTargetMode(action === null || state.battle === null ? null : { battle: state.battle.id, actor, action })} advice={currentBattleAdvice} advisor={battleAdvisor} state={state} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
                 : viewMode === "people"
-                  ? <PeopleInspector state={state} cityId={selectedCity?.id} generalId={selectedGeneralId} legal={legalCommands} apply={apply} onSelectCity={setSelectedCityId} searchCityRef={searchCityRef} />
+                  ? <PeopleInspector state={state} cityId={selectedCity?.id} generalId={selectedGeneralId} legal={legalCommands} apply={apply}
+                      disabled={isApplying || saveStatus.kind === "conflict"} onSelectCity={setSelectedCityId} searchCityRef={searchCityRef} />
                   : viewMode === "diplomacy"
                     ? <DiplomacyInspector state={state} targetFactionId={selectedTargetFactionId} legal={legalCommands} apply={apply} />
                     : <CityInspector
                         state={state}
                         cityId={selectedCity?.id}
+                        recruits={cityRecruits}
+                        onRecruit={openRecruitment}
                         onSelectCity={setSelectedCityId}
                         firstCommand={firstCommand}
                         remainingDirectCityCount={liveManualActionCities.length}
@@ -1434,8 +1451,9 @@ const mapImpactBadges: Record<MapImpact, { glyph: string; label: string }> = {
   battle: { glyph: "戰", label: "전투" },
 };
 
-function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSelect, highlights }: {
+function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSelect, highlights, recruits }: {
   highlights: ReadonlyMap<CityId, MapImpact>;
+  recruits: readonly General[];
   campaign: CampaignAsset;
   state: GameState;
   activeFactionId: FactionId;
@@ -1523,14 +1541,18 @@ function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSele
           const impact = highlights.get(city.id);
           const badge = impact === undefined ? undefined : mapImpactBadges[impact];
           const active = city.factionId === activeFactionId;
+          const here = recruits.filter((general) => general.cityId === city.id);
+          const arrivals = here.some((general) => appearedThisMonth(state, general));
+          const recruitmentState = arrivals ? "new" : here.length > 0 ? "available" : undefined;
           const actionAvailable = legal.some((command) => cityActionCityId(command) === city.id);
           const status = city.actedThisTurn ? "acted" : city.delegationPolicy !== null ? "delegated" : actionAvailable ? "actionable" : "idle";
           const statusLabel = status === "acted" ? "이번 달 행동 완료" : status === "delegated" ? "위임, 월 마감 때 행동" : status === "actionable" ? "이번 달 행동 가능" : "지금 직접 행동할 수 없음";
           const capital = (state.campaignRules.strategy === "realm" ? faction?.capitalCityId : campaign.capitals[city.factionId]) === city.id;
           const radius = capital ? nodeRadius + 4 : nodeRadius;
           return <g key={city.id} className="city-node" transform={`translate(${position.x} ${position.y})`} role="button" tabindex={0} aria-pressed={selected}
-            aria-label={`${city.name}, ${faction?.name ?? "중립"}, ${active ? "현재 차례, " : ""}${capital ? "본거지, " : ""}${badge === undefined ? "" : `${badge.label}, `}${statusLabel}, 병력 ${formatNumber(city.troops)}`}
-            data-testid={`city-node-${city.id}`} data-state={status} data-emphasis={selected || impact !== undefined ? "highlighted" : active ? "active" : "dimmed"} data-impact={impact} onClick={() => onSelect(city.id)}
+            aria-label={`${city.name}, ${faction?.name ?? "중립"}, ${active ? "현재 차례, " : ""}${capital ? "본거지, " : ""}${badge === undefined ? "" : `${badge.label}, `}${here.length === 0 ? "" : `재야 인재 ${here.length}명, `}${statusLabel}, 병력 ${formatNumber(city.troops)}`}
+            data-testid={`city-node-${city.id}`} data-state={status} data-emphasis={selected || impact !== undefined || arrivals ? "highlighted" : active ? "active" : "dimmed"}
+            data-impact={impact} data-recruitment={recruitmentState} onClick={() => onSelect(city.id)}
             onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(city.id); } }}>
               <circle r={radius + 9} className="selected-ring" />
               <circle r={radius + 7} className="city-halo" fill={faction?.color ?? "#68746e"} />
@@ -1540,6 +1562,10 @@ function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSele
               {city.actedThisTurn && !capital && <path d="M-7 -1 L-2 5 L9 -8" className="acted-mark" />}
               {badge !== undefined && <g className="map-impact-badge" transform={`translate(${radius + 6} ${-radius - 6})`} aria-hidden="true" data-testid={`city-impact-${city.id}`} data-state={impact}>
                 <circle r="12" /><text y=".35em">{badge.glyph}</text>
+              </g>}
+              {recruitmentState !== undefined && <g className="map-impact-badge map-recruit-badge" transform={`translate(${-radius - 7} ${-radius - 7})`}
+                aria-hidden="true" data-testid={`city-recruits-${city.id}`} data-state={recruitmentState}>
+                <circle r="12" /><text y=".35em">人</text>
               </g>}
               <text y={radius + (campaign.world ? 25 : 22)} className="city-label">{city.name}</text>
               {(!campaign.world || selected) && <text y={radius + (campaign.world ? 46 : 39)} className="city-troops">{formatNumber(city.troops)}</text>}
@@ -1551,7 +1577,7 @@ function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSele
   );
 }
 
-function PeopleView({ state, playerFactionId, selectedGeneralId, onSelectCity, onSelectGeneral, onJumpToCommands, commandsRef }: { state: GameState; playerFactionId: FactionId; selectedGeneralId: GeneralId | null; onSelectCity: (cityId: CityId) => void; onSelectGeneral: (generalId: GeneralId) => void; onJumpToCommands: () => void; commandsRef: { current: HTMLButtonElement | null } }) {
+function PeopleView({ state, playerFactionId, selectedGeneralId, onSelectCity, onSelectGeneral, canJumpToCommands, onJumpToCommands, commandsRef }: { state: GameState; playerFactionId: FactionId; selectedGeneralId: GeneralId | null; onSelectCity: (cityId: CityId) => void; onSelectGeneral: (generalId: GeneralId) => void; canJumpToCommands: boolean; onJumpToCommands: () => void; commandsRef: { current: HTMLButtonElement | null } }) {
   const [query, setQuery] = useState("");
   const name = query.trim().toLocaleLowerCase("ko-KR");
   const roster = Object.values(state.generals).filter((general) => general.isKnown || general.factionId !== null);
@@ -1560,7 +1586,7 @@ function PeopleView({ state, playerFactionId, selectedGeneralId, onSelectCity, o
   return (
     <div className="people-view" data-testid="general-roster">
       <div className="roster-controls">
-        <button type="button" className="quiet-button" ref={commandsRef} onClick={onJumpToCommands} data-testid="jump-to-general-commands">장수 명령으로 이동</button>
+        {canJumpToCommands && <button type="button" className="quiet-button" ref={commandsRef} onClick={onJumpToCommands} data-testid="jump-to-general-commands">장수 명령으로 이동</button>}
         <label>장수 이름 <input type="search" value={query} onInput={(event) => setQuery(event.currentTarget.value)} data-testid="general-search" /></label>
         <span role="status">{generals.length} / {roster.length}명</span>
       </div>
@@ -1614,12 +1640,13 @@ function DiplomacyView({ state, playerFactionId, selectedFactionId, onSelectFact
   );
 }
 
-function PeopleInspector({ state, cityId, generalId, legal, apply, onSelectCity, searchCityRef }: {
+function PeopleInspector({ state, cityId, generalId, legal, apply, disabled, onSelectCity, searchCityRef }: {
   state: GameState;
   cityId: CityId | undefined;
   generalId: GeneralId | null;
   legal: readonly GameCommand[];
   apply: (command: GameCommand) => void;
+  disabled: boolean;
   onSelectCity: (cityId: CityId) => void;
   searchCityRef: { current: HTMLSelectElement | null };
 }) {
@@ -1661,12 +1688,13 @@ function PeopleInspector({ state, cityId, generalId, legal, apply, onSelectCity,
     : estimateGeneralRecruitmentSuccessChance(state, recruitCity.id, selectedGeneral.id);
   const playerFaction = state.factions[state.playerFactionId];
   const advisor = campaignAdvisor(state);
+  const envoyRecruitment = state.campaignRules.recruitment === "envoys";
 
   return (
     <div className="context-content people-inspector" data-testid="people-inspector">
       <div className="panel-kicker"><span className="kicker-icon">人</span><span>장수와 인재</span></div>
       <div className="inspector-title">
-        <span className="eyebrow">{selectedGeneral === undefined ? "인재 탐색" : "선택한 장수"}</span>
+        <span className="eyebrow">{selectedGeneral === undefined ? envoyRecruitment ? "장수 명부" : "인재 탐색" : "선택한 장수"}</span>
         <h3>{selectedGeneral?.name ?? "장수 명령"}</h3>
         <p>{selectedGeneral === undefined
           ? `${cityOwner?.name ?? "선택된 세력 없음"} · ${city?.name ?? "도시를 선택하세요"}`
@@ -1685,7 +1713,7 @@ function PeopleInspector({ state, cityId, generalId, legal, apply, onSelectCity,
         </section>
       )}
 
-      <section className="people-command-feature" aria-label="장수 탐색">
+      {!envoyRecruitment && <section className="people-command-feature" aria-label="장수 탐색">
         <div className="people-feature-heading"><div><span className="eyebrow">탐색 명령 도시</span><strong>{cityOwner?.name ?? "아군 도시를 선택하세요"} · {city?.name ?? "지도에서 선택"}</strong></div><span className="feature-cost">금 50</span></div>
         <label className="compact-select people-city-select"><span>탐색할 아군 도시</span><select ref={searchCityRef} aria-label="탐색할 아군 도시" value={city?.id ?? ""} disabled={playerCities.length === 0} onChange={(event) => onSelectCity(event.currentTarget.value as CityId)} data-testid="search-city">
           {playerCities.map((candidate) => {
@@ -1701,9 +1729,11 @@ function PeopleInspector({ state, cityId, generalId, legal, apply, onSelectCity,
           <strong>장수 탐색</strong><small>{searchChance === null ? "지금 탐색할 수 없음 · 금 50" : `예상 성공률 ${searchChance}% · 금 50`}</small>
         </button>
         {!searchCommandAvailable && <p className="muted-note command-reason" data-testid="search-unavailable-reason">{searchUnavailableReason(state, city, searcher)}</p>}
-      </section>
+      </section>}
 
-      {canRecruitSelectedGeneral && selectedGeneral !== undefined && recruitCity !== undefined && (
+      {envoyRecruitment && canRecruitSelectedGeneral && <RecruitmentPanel key={selectedGeneral.id} state={state}
+        candidate={selectedGeneral} disabled={disabled} onSubmit={apply} envoyRef={searchCityRef} />}
+      {!envoyRecruitment && canRecruitSelectedGeneral && selectedGeneral !== undefined && recruitCity !== undefined && (
         <section className="people-command-feature recruit-feature" aria-label="선택한 장수 등용">
           <div className="people-feature-heading"><div><span className="eyebrow">등용 명령 도시</span><strong>{playerFaction?.name ?? "아군"} · {recruitCity.name}</strong></div><span className="feature-cost">금 300</span></div>
           <div className="people-role-line"><span>등용 담당 장수</span><strong>{recruiter?.name ?? "배치된 아군 장수 없음"}{recruiter !== undefined && <small>매력 {recruiter.stats.charisma}</small>}</strong></div>
@@ -1806,10 +1836,12 @@ function AdvisorAdvice({ advisor, advice, onAction, testId }: {
   </div>;
 }
 
-function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDirectCityCount, nextActionCity, generalId, legal, recruitCount, onRecruitCount, apply, saveReplay, downloadReplay, savedReplay, openAudit }: {
+function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, firstCommand, remainingDirectCityCount, nextActionCity, generalId, legal, recruitCount, onRecruitCount, apply, saveReplay, downloadReplay, savedReplay, openAudit }: {
   state: GameState;
   cityId: CityId | undefined;
   onSelectCity: (cityId: CityId) => void;
+  recruits: readonly General[];
+  onRecruit: (general: General) => void;
   firstCommand: boolean;
   remainingDirectCityCount: number;
   nextActionCity: GameState["cities"][string] | undefined;
@@ -1984,6 +2016,12 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
       )}
       <div className="panel-kicker"><span className="kicker-icon">城</span><span>{city === undefined ? "도시 정보" : owner?.name ?? "도시 정보"}</span><span className={`state-pill ${cityActionStatus.state}`}>{cityActionStatus.label}</span></div>
       <div className="city-title-row"><div><h3>{city?.name ?? "도시를 선택하세요"}</h3><p>{city?.isSupplied ? "보급 연결 유지 중" : "보급 경로가 끊겼습니다"}</p></div>{city !== undefined && <span className="city-crest" style={{ backgroundColor: owner?.color }}>{city.name.slice(0, 1)}</span>}</div>
+      {recruits.length > 0 && <section className="city-recruitment" aria-label="이 도시의 재야 인재" data-testid="city-recruitment" data-state="available">
+        <div className="subsection-heading"><span>재야 인재</span></div>
+        <div className="recruitment-links">{recruits.map((general) => <button key={general.id} type="button" className="quiet-button"
+          data-testid={`city-recruit-${general.id}`} data-state={appearedThisMonth(state, general) ? "new" : "available"}
+          onClick={() => onRecruit(general)}>{general.name} 등용 조건 보기</button>)}</div>
+      </section>}
       {city !== undefined && <>
         <div className="delegation-row">
           <div><strong>내정 위임</strong><small>{state.campaignRules.strategyBriefing === undefined ? "턴 종료 시 정책별 행동 1회" : "결재 시 도시별 자동 행동 1회"}</small></div>
