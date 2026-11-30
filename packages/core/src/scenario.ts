@@ -60,10 +60,14 @@ export function parseScenario(input: unknown): ValidationResult<ScenarioData> {
 
 function parseCampaignRules(input: unknown, path: string, issues: SchemaIssue[]): CampaignRules {
   const value = recordAt(input, path, issues);
+  if (value.aiPressure !== undefined && value.aiPressure !== true) {
+    issues.push({ path: `${path}.aiPressure`, message: "Expected true for the expansion policy." });
+  }
   return {
     victoryCondition: enumAt(value.victoryCondition, `${path}.victoryCondition`, issues, ["controlAllCities"]),
     defeatCondition: enumAt(value.defeatCondition, `${path}.defeatCondition`, issues, ["noOwnedCities"]),
     ...(value.strategy === undefined ? {} : { strategy: enumAt(value.strategy, `${path}.strategy`, issues, ["realm"]) }),
+    ...(value.aiPressure === true ? { aiPressure: true as const } : {}),
   };
 }
 

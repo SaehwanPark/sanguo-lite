@@ -2,8 +2,13 @@ name: Release builds
 
 on:
   push:
-    branches: [codex/m12-release]
     tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packages/**
+      - scripts/smoke-cdp.mjs
+      - src-tauri/**
   workflow_dispatch:
 
 permissions:
@@ -60,6 +65,21 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npm run tauri:build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - name: Smoke test the production web build in Microsoft Edge
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $server = Start-Process python -ArgumentList @('-m','http.server','4176','--bind','127.0.0.1','--directory','dist/web') -PassThru
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
+          $profile = Join-Path $env:RUNNER_TEMP 'sanguo-edge'
+          try {
+            $browser = Start-Process $edge -ArgumentList @('--headless=new','--disable-background-networking','--remote-debugging-port=9224',"--user-data-dir=$profile",'http://127.0.0.1:4176/') -PassThru
+            node scripts/smoke-cdp.mjs 9224
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            if ($null -ne $browser) { Stop-Process -Id $browser.Id -ErrorAction SilentlyContinue }
+            Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
+          }
       - name: Run the Windows installer and smoke test the packaged WebView
         if: runner.os == 'Windows'
         shell: pwsh
