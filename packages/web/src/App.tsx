@@ -13,6 +13,7 @@ import {
 } from "../../core/src/game.js";
 import type { ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
+import { findVulnerableFronts } from "./frontline.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import scenarioJson from "../../data/scenarios/guandu-200.json" with { type: "json" };
 import scenarioSource from "../../data/scenarios/guandu-200.json?raw";
@@ -451,6 +452,9 @@ export function App() {
     ? 0
     : Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).length;
   const replay = session?.replay;
+  const vulnerableFronts = state !== null && replay !== undefined && pageMode === "game"
+    ? findVulnerableFronts(state, replay)
+    : [];
   const history = replay?.domainEvents.slice(-8).reverse().map((entry) => ({
     ...entry,
     sequence: replay.domainEvents.indexOf(entry) + 1,
@@ -844,7 +848,7 @@ export function App() {
       </main>
 
       <footer ref={historyContentRef} className="history-panel panel" aria-label="명령 결과 기록" data-testid="event-log">
-        <div className="history-heading">
+        <div className={`history-heading ${vulnerableFronts.length > 0 ? "has-frontline-risk" : ""}`}>
           <div>
             <p className="eyebrow">기록 · 시드 {session?.replay.seed ?? seed}</p>
             <h2>전황 기록</h2>
@@ -855,6 +859,12 @@ export function App() {
             <span>{monthOutcome.outcome}</span>
           </div>}
           <p className="notice-line" data-testid="action-notice">{notice}</p>
+          {vulnerableFronts[0] !== undefined && (
+            <button type="button" className="frontline-risk-link" onClick={() => { setViewMode("map"); setSelectedCityId(vulnerableFronts[0]!.cityId); }} data-testid="frontline-risk" data-state="possible-attack" aria-label={`${vulnerableFronts[0].cityName} 전선 확인. ${vulnerableFronts[0].threats[0]!.cityName}에서 ${formatNumber(vulnerableFronts[0].threats[0]!.troops)}명 출진 가능. 상대 공격은 확정되지 않았습니다.`}>
+              <strong>취약 전선 · {vulnerableFronts[0].cityName}</strong>
+              <small>{vulnerableFronts[0].threats[0]!.cityName} 출진 가능 {formatNumber(vulnerableFronts[0].threats[0]!.troops)} · 주둔 {formatNumber(vulnerableFronts[0].garrison)}</small>
+            </button>
+          )}
           <button className="quiet-button small" type="button" onClick={() => session && openAudit(session.replay)} disabled={!session} data-testid="open-replay">리플레이 보기</button>
         </div>
         <div className={`save-status-line save-status-${saveStatus.kind}`} role={saveStatus.kind === "saved" || saveStatus.kind === "new" ? "status" : "alert"} aria-live="polite" data-testid="save-status" data-state={saveStatus.kind}>
