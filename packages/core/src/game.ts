@@ -1267,7 +1267,8 @@ function negotiate(
     ok: true,
     nextState: {
       ...state,
-      factions: { ...state.factions, [faction.id]: updatedFaction },
+      factions: { ...state.factions, [faction.id]: state.campaignRules.aiPressure && expiresAtMonth !== null
+        ? { ...updatedFaction, truceReviewAfter: expiresAtMonth + 6 } : updatedFaction },
       diplomacy,
     },
     nextRng: random.nextState,

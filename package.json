@@ -1,6 +1,6 @@
 {
   "name": "sanguo-lite",
-  "version": "0.20.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "build:web": "vite build --config packages/web/vite.config.ts",
     "dev": "vite --config packages/web/vite.config.ts --host 127.0.0.1",
     "preview:web": "vite preview --config packages/web/vite.config.ts --host 127.0.0.1",
+    "audit:release": "npm run build && node scripts/audit-release.mjs",
     "audit:simulations": "npm run build && node scripts/audit-simulations.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",

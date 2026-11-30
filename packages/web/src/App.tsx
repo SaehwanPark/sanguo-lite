@@ -12,7 +12,7 @@ import {
   listLegalCommands,
   listRecruitableTroopCounts,
 } from "../../core/src/game.js";
-import type { ReplayDocument } from "../../core/src/replay.js";
+import { compactReplay, type ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
 import { findVulnerableFronts } from "./frontline.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
@@ -631,6 +631,14 @@ export function App() {
     let step = actions.next();
     let current = session;
     const events: DomainEvent[] = [];
+    let pendingSave: SavedGameRecord | null = null;
+
+    const showCommittedProgress = () => {
+      if (pendingSave === null) return;
+      setSession(current);
+      setSaveStatus({ kind: "saved", checkpoint: checkpointFromRecord(pendingSave) });
+      pendingSave = null;
+    };
 
     const run = async () => {
       if (isApplyingRef.current) return;
@@ -644,6 +652,7 @@ export function App() {
           const save = await persistBrowserSession(candidate);
           if (activeSessionIdRef.current !== candidate.persistence.sessionId) return;
           if (save.status === "conflict") {
+            showCommittedProgress();
             retrySaveRef.current = null;
             recoverySessionRef.current = candidate;
             saveConflictRef.current = true;
@@ -652,6 +661,7 @@ export function App() {
             return;
           }
           if (save.status === "failed") {
+            showCommittedProgress();
             retrySaveRef.current = () => void run();
             recoverySessionRef.current = candidate;
             setSaveStatus({ kind: "failed", reason: save.reason, lastSaved: save.lastSaved === null ? null : checkpointFromRecord(save.lastSaved) });
@@ -667,15 +677,16 @@ export function App() {
             persistence: { ...candidate.persistence, revision: save.record.revision, allowReplacement: false },
           };
           events.push(...boundary.events);
-          setSession(current);
-          setSaveStatus({ kind: "saved", checkpoint: checkpointFromRecord(save.record) });
+          pendingSave = save.record;
+          const instant = settingsRef.current.speed === "instant";
+          if (!instant || !boundary.automatic) showCommittedProgress();
           if (boundary.automatic) {
             if (!opponentsShown) {
               opponentsShown = true;
               audio.play("enemy-start");
             }
             const beat = describeTurnBeat(boundary.command, before, boundary.events);
-            setTurnBeat(beat);
+            if (!instant) setTurnBeat(beat);
             if (beat.sound !== null) {
               const key = `${beat.group}:${beat.factionId}:${beat.sound}`;
               if (!cues.has(key)) {
@@ -697,6 +708,7 @@ export function App() {
           }
           step = actions.next();
         }
+        showCommittedProgress();
         if (step.value !== null) audio.play("reject");
         else if (opponentsShown && !cues.has("event") && current.state.phase !== "ended") audio.play("enemy-end");
         showResult(current, events, step.value);
@@ -774,20 +786,28 @@ export function App() {
       || (session.state.phase === "strategy" && session.monthProgress?.defensePolicy === "automatic")) apply(null);
   }, [session]);
 
-  const openAudit = (replay: ReplayDocument) => {
-    if (!campaignCatalog.has(replay.scenarioId)) {
+  const openAudit = async (replay: ReplayDocument) => {
+    const campaign = campaignCatalog.get(replay.scenarioId);
+    if (campaign === undefined) {
       setNotice("현재 설치된 시나리오와 다른 리플레이입니다.");
       return;
     }
-    setReviewReplay(replay);
-    setReplayStep(Math.max(0, replay.snapshots.length - 1));
+    const review = replay.formatVersion === 1 ? replay
+      : (await restoreBrowserSession(campaign.scenario, campaign.source, replay))?.replay;
+    if (review === undefined) {
+      setNotice("리플레이 기록을 검증하지 못했습니다.");
+      return;
+    }
+    setReviewReplay(review);
+    setReplayStep(Math.max(0, review.snapshots.length - 1));
     setPageMode("audit");
   };
 
   const saveCurrentReplay = async () => {
     if (session === null) return false;
-    const didSave = await persistReplayDocument(session.replay);
-    setSavedReplay(didSave ? session.replay : await loadSavedReplayDocument());
+    const archive = compactReplay(session.replay);
+    const didSave = await persistReplayDocument(archive);
+    setSavedReplay(didSave ? archive : await loadSavedReplayDocument());
     setNotice(didSave ? "현재 명령 열을 이 기기에 저장했습니다." : "브라우저 저장 공간에 리플레이를 저장하지 못했습니다.");
     return didSave;
   };
@@ -796,7 +816,7 @@ export function App() {
     const recovery = recoverySessionRef.current;
     const replay = recovery?.replay ?? session?.replay;
     if (replay === undefined) return;
-    const payload = recovery === null ? replay : {
+    const payload = recovery === null ? compactReplay(replay) : {
       replay: recovery.replay, monthProgress: recovery.monthProgress,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });

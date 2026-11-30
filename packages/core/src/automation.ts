@@ -236,12 +236,26 @@ function chooseAiCityAction(
     return null;
   }
   const realm = state.campaignRules.strategy === "realm";
+  const expansion = state.campaignRules.aiPressure === true;
   const enemyCities = realm ? city.adjacentCityIds.flatMap((id) => {
     const enemy = state.cities[id];
     return enemy !== undefined && hostile(state, factionId, enemy.factionId) ? [enemy] : [];
   }) : [];
   const pressure = Math.max(0, ...enemyCities.map(({ troops }) => troops));
   const desiredReserve = realm && pressure > 0 ? Math.min(6_000, Math.max(1_000, Math.floor(pressure / 4))) : 0;
+  if (expansion && enemyCities.length === 0) {
+    const threatens = (id: CityId) => state.cities[id]?.adjacentCityIds.some((neighbor) =>
+      hostile(state, factionId, state.cities[neighbor]!.factionId)) ?? false;
+    const officers = Object.values(state.generals).filter((general) => general.cityId === cityId && general.factionId === factionId);
+    const transfer = officers.length >= 2 && legal.find((command) => command.type === "moveGeneral" && command.sourceCityId === cityId
+      && threatens(command.targetCityId) && !Object.values(state.generals).some((general) =>
+        general.cityId === command.targetCityId && general.factionId === factionId));
+    if (transfer) return transfer as Extract<FactionActionCommand, { type: "moveGeneral" }>;
+    const reinforce = city.troops >= 12_000 && legal.find((command) => command.type === "transportTroops"
+      && command.sourceCityId === cityId && command.count === 4_000 && threatens(command.targetCityId)
+      && state.cities[command.targetCityId]!.troops < 15_000);
+    if (reinforce) return reinforce as Extract<FactionActionCommand, { type: "transportTroops" }>;
+  }
   if (realm && pressure > city.troops * 1.3 && city.troops < 16_000) {
     const reserve = legal.find((action): action is Extract<FactionActionCommand, { type: "recruitTroops" }> =>
       action.type === "recruitTroops" && action.cityId === cityId && action.count === 2_000);
@@ -251,7 +265,7 @@ function chooseAiCityAction(
     command.type === "march" && command.sourceCityId === cityId)
     .filter((command) => {
       const target = state.cities[command.targetCityId];
-      return target !== undefined && command.troops >= target.troops * (realm ? 1.05 : 1)
+      return target !== undefined && command.troops >= target.troops * (expansion ? .73 : realm ? 1.05 : 1)
         && (!realm || (city.isSupplied && city.troops - command.troops >= desiredReserve));
     })
     .sort((left, right) => right.troops - left.troops
@@ -261,7 +275,7 @@ function chooseAiCityAction(
     return marches[0];
   }
 
-  if (city.troops < (realm && pressure === 0 ? 5_000 : 10_000)) {
+  if (city.troops < (realm && pressure === 0 ? (expansion ? 10_000 : 5_000) : expansion ? 16_000 : 10_000)) {
     const recruitment = legal.find((command): command is Extract<FactionActionCommand, { readonly type: "recruitTroops" }> =>
       command.type === "recruitTroops" && command.cityId === cityId && command.count === 1_000);
     if (recruitment !== undefined) {
@@ -315,8 +329,10 @@ function chooseAiDiplomacyAction(
     const enemies = [...borders].filter((neighbor) => hostile(state, factionId, neighbor))
       .sort((a, b) => troopCount(b) - troopCount(a) || a.localeCompare(b));
     if (enemies.length > 0) {
+      const expansion = state.campaignRules.aiPressure === true;
+      if (expansion && (state.factions[factionId]!.truceReviewAfter ?? 0) > state.year * 12 + state.month) return null;
       for (const enemy of enemies) {
-        if (troopCount(enemy) < strength * 2) continue;
+        if (troopCount(enemy) < strength * (expansion ? 2.75 : 2)) continue;
         const truce = legal.find((command): command is Extract<FactionActionCommand, { type: "negotiate" }> =>
           command.type === "negotiate" && command.objective === "truce" && command.targetFactionId === enemy);
         if (truce !== undefined) return truce;

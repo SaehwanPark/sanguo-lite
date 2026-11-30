@@ -154,7 +154,7 @@ export async function restoreBrowserSession(
   },
 ): Promise<BrowserGameSession | null> {
   try {
-    const compact = persistence.formatVersion === 2;
+    const compact = persistence.formatVersion === 2 || replay.formatVersion === 2;
     if (!isReplayDocument(replay, compact) || replay.scenarioId !== scenario.id) return null;
     const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence);
     const scenarioMatches = replay.scenarioDigest === base.replay.scenarioDigest;
@@ -179,7 +179,7 @@ export async function restoreBrowserSession(
     }
     if (!sameJson(domainEvents, replay.domainEvents) || !replay.snapshots.every((snapshot) =>
       snapshot !== null && sameJson(snapshot, snapshots[snapshot.afterCommandCount]))) return null;
-    const denseReplay = { ...replay, snapshots };
+    const denseReplay: ReplayDocument = { ...replay, formatVersion: 1, snapshots };
     const monthProgress = compact
       ? persistence.monthProgress ?? null
       : persistence.monthProgress ?? (state.phase === "strategy" || state.phase === "battle"
@@ -781,7 +781,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     return false;
   }
   const replay = value as Partial<ReplayDocument>;
-  return replay.formatVersion === 1
+  return (replay.formatVersion === 1 || replay.formatVersion === 2)
     && typeof replay.scenarioId === "string"
     && typeof replay.scenarioDigest === "string"
     && typeof replay.seed === "number"
@@ -789,8 +789,9 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)
-    && (compact
-      ? replay.snapshots.length === (replay.commands.length === 0 ? 1 : 2)
+    && (compact || replay.formatVersion === 2
+      ? replay.snapshots[0]?.afterCommandCount === 0 && replay.snapshots.at(-1)?.afterCommandCount === replay.commands.length
+        && replay.snapshots.every((snapshot, index) => index === 0 || snapshot.afterCommandCount > replay.snapshots![index - 1]!.afterCommandCount)
       : replay.snapshots.length === replay.commands.length + 1);
 }
 

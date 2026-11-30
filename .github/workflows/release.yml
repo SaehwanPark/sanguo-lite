@@ -1,0 +1,133 @@
+name: Release builds
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packages/**
+      - scripts/smoke-cdp.mjs
+      - src-tauri/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: dist/web
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          path: dist/web
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: windows-x64
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+            files: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          - os: macos-15
+            arch: macos-arm64
+            target: aarch64-apple-darwin
+            bundles: dmg
+            files: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run tauri:build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - name: Smoke test the production web build in Microsoft Edge
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $server = Start-Process python -ArgumentList @('-m','http.server','4176','--bind','127.0.0.1','--directory','dist/web') -PassThru
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
+          $profile = Join-Path $env:RUNNER_TEMP 'sanguo-edge'
+          try {
+            Invoke-WebRequest 'http://127.0.0.1:4176/' -MaximumRetryCount 5 -RetryIntervalSec 1 | Out-Null
+            $browser = Start-Process $edge -ArgumentList @('--headless=new','--disable-background-networking','--remote-debugging-port=9224',"--user-data-dir=$profile",'http://127.0.0.1:4176/') -PassThru
+            node scripts/smoke-cdp.mjs 9224
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            if ($null -ne $browser) { Stop-Process -Id $browser.Id -ErrorAction SilentlyContinue }
+            Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
+          }
+      - name: Run the Windows installer and smoke test the packaged WebView
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe | Select-Object -First 1
+          $installation = Join-Path $env:RUNNER_TEMP "sanguo-lite-smoke"
+          $install = Start-Process $installer.FullName -ArgumentList @("/S", "/D=$installation") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
+          $app = Get-ChildItem $installation -Filter sanguo-lite.exe -Recurse | Select-Object -First 1
+          if ($null -eq $app) { throw "Installed executable was not found" }
+          # Elevated WebView2 hosts read machine policy instead of environment overrides.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $policy -Force | Out-Null
+          New-ItemProperty -Path $policy -Name $app.Name -PropertyType String -Value '--remote-debugging-port=9222 --disable-background-networking --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=tauri.localhost' -Force | Out-Null
+          try {
+            $game = Start-Process $app.FullName -PassThru
+            node scripts/smoke-cdp.mjs 9222
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            if ($null -ne $game) {
+              $game.Refresh()
+              if ($game.HasExited) { Write-Host "Game process exited with $($game.ExitCode)" }
+              Stop-Process -Id $game.Id -ErrorAction SilentlyContinue
+            }
+            Remove-ItemProperty -Path $policy -Name $app.Name
+          }
+      - name: Check the macOS installer image
+        if: runner.os == 'macOS'
+        run: |
+          image=$(find src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -name '*.dmg' -print -quit)
+          hdiutil verify "$image"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.arch }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  pages:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [web, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

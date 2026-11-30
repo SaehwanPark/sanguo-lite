@@ -2,7 +2,7 @@
 
 ## 음악과 효과음
 
-음악과 효과음은 삼국지 라이트용으로 새로 작곡하고 합성했다. 기존 삼국지 게임의 음원이나 샘플을 사용하지 않았다. [음향 제작 소스](../scripts/generate-audio.py) · [배포용 음원](../packages/web/public/audio)
+음악과 효과음은 삼국지 라이트용으로 새로 작곡하고 합성했다. [음향 제작 소스](../scripts/generate-audio.py) · [배포용 음원](../packages/web/public/audio)
 
 | 곡과 음원 | 제작·출처 |
 | --- | --- |

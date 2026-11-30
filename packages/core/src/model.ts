@@ -19,6 +19,7 @@ export interface CampaignRules {
   readonly victoryCondition: "controlAllCities";
   readonly defeatCondition: "noOwnedCities";
   readonly strategy?: "realm";
+  readonly aiPressure?: true;
   readonly tactics?: TacticalRules;
 }
 
@@ -45,6 +46,7 @@ export interface Faction {
   readonly food: number;
   readonly delegatedCityIds: readonly CityId[];
   readonly diplomacyUsedThisTurn: boolean;
+  readonly truceReviewAfter?: number;
 }
 
 export type FactionDefinition = Omit<Faction, "delegatedCityIds" | "diplomacyUsedThisTurn">;

@@ -30,7 +30,7 @@ export interface ReplaySnapshot {
 }
 
 export interface ReplayDocument {
-  readonly formatVersion: 1;
+  readonly formatVersion: 1 | 2;
   readonly scenarioId: ScenarioId;
   readonly scenarioDigest: string;
   readonly seed: number;
@@ -38,4 +38,14 @@ export interface ReplayDocument {
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];
+}
+
+export function compactReplay(replay: ReplayDocument, interval = 200): ReplayDocument {
+  const last = replay.commands.length;
+  return {
+    ...replay,
+    formatVersion: 2,
+    snapshots: replay.snapshots.filter(({ afterCommandCount }) =>
+      afterCommandCount === 0 || afterCommandCount === last || afterCommandCount % interval === 0),
+  };
 }
