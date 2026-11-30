@@ -166,6 +166,8 @@ export interface BattleState {
 
 export type EventEffect =
   | { readonly type: "adjustFactionGold"; readonly factionId: FactionId; readonly delta: number }
+  | { readonly type: "adjustFactionFood"; readonly factionId: FactionId; readonly delta: number }
+  | { readonly type: "adjustCityMorale" | "adjustCityCommerce"; readonly cityId: CityId; readonly delta: number }
   | { readonly type: "adjustGeneralLoyalty"; readonly generalId: GeneralId; readonly delta: number };
 
 export interface EventChoice {
@@ -173,6 +175,8 @@ export interface EventChoice {
   readonly label: string;
   readonly hint: string;
   readonly effects: readonly EventEffect[];
+  readonly costsRequired?: true;
+  readonly resultText?: string;
 }
 
 export interface GameEvent {
@@ -519,6 +523,7 @@ export type DomainEvent =
       readonly type: "eventChoiceResolved";
       readonly eventId: EventId;
       readonly choiceId: string;
+      readonly resultText?: string;
     }
   | {
       readonly type: "citySupplyChanged";

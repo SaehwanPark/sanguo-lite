@@ -11,6 +11,7 @@ import type {
   DelegationPolicy,
   DomainError,
   DomainEvent,
+  EventChoice,
   FactionId,
   FactionActionCommand,
   General,
@@ -601,7 +602,22 @@ function listEventCommands(state: GameState, factionId: FactionId): GameCommand[
     return [];
   }
   const gameEvent = state.events.find((event) => event.id === state.pendingEventId);
-  return gameEvent?.choices.map((choice) => ({ type: "chooseEvent", choiceId: choice.id })) ?? [];
+  return gameEvent?.choices.filter((choice) => eventCostError(state, choice) === null)
+    .map((choice) => ({ type: "chooseEvent", choiceId: choice.id })) ?? [];
+}
+
+export function eventCostError(state: GameState, choice: EventChoice): DomainError | null {
+  if (!choice.costsRequired) return null;
+  for (const faction of Object.values(state.factions)) {
+    for (const resource of ["gold", "food"] as const) {
+      const required = choice.effects.reduce((amount, effect) => {
+        const spends = resource === "gold" ? effect.type === "adjustFactionGold" : effect.type === "adjustFactionFood";
+        return spends && "factionId" in effect && effect.factionId === faction.id ? amount + Math.max(0, -effect.delta) : amount;
+      }, 0);
+      if (required > faction[resource]) return { code: resource === "gold" ? "insufficient-gold" : "insufficient-food", required, available: faction[resource] };
+    }
+  }
+  return null;
 }
 
 function chooseEvent(state: GameState, choiceId: string, rng: RngState): StepGameResult {
@@ -614,24 +630,26 @@ function chooseEvent(state: GameState, choiceId: string, rng: RngState): StepGam
     return reject({ code: "event-choice-not-found", choiceId });
   }
 
-  let factions = state.factions;
-  let generals = state.generals;
+  const costError = eventCostError(state, choice);
+  if (costError !== null) return reject(costError);
+  let { factions, generals, cities } = state;
   for (const effect of choice.effects) {
-    if (effect.type === "adjustFactionGold") {
+    if (effect.type === "adjustFactionGold" || effect.type === "adjustFactionFood") {
       const faction = factions[effect.factionId];
+      const resource = effect.type === "adjustFactionGold" ? "gold" : "food";
       if (faction !== undefined) {
-        factions = {
-          ...factions,
-          [faction.id]: { ...faction, gold: Math.max(0, faction.gold + effect.delta) },
-        };
+        factions = { ...factions, [faction.id]: { ...faction, [resource]: Math.max(0, faction[resource] + effect.delta) } };
       }
-    } else {
+    } else if (effect.type === "adjustGeneralLoyalty") {
       const general = generals[effect.generalId];
       if (general !== undefined) {
-        generals = {
-          ...generals,
-          [general.id]: { ...general, loyalty: clamp(general.loyalty + effect.delta, 0, 100) },
-        };
+        generals = { ...generals, [general.id]: { ...general, loyalty: clamp(general.loyalty + effect.delta, 0, 100) } };
+      }
+    } else {
+      const city = cities[effect.cityId];
+      const stat = effect.type === "adjustCityMorale" ? "morale" : "commerce";
+      if (city !== undefined) {
+        cities = { ...cities, [city.id]: { ...city, [stat]: clamp(city[stat] + effect.delta, 0, 100) } };
       }
     }
   }
@@ -644,6 +662,7 @@ function chooseEvent(state: GameState, choiceId: string, rng: RngState): StepGam
     pendingEventId: null,
     resolvedEventIds,
     factions,
+    cities,
     generals,
   };
   const nextEvent = triggerNextEvent(resolved);
@@ -652,7 +671,8 @@ function chooseEvent(state: GameState, choiceId: string, rng: RngState): StepGam
     nextState: nextEvent.state,
     nextRng: rng,
     events: [
-      { type: "eventChoiceResolved", eventId: event.id, choiceId },
+      { type: "eventChoiceResolved", eventId: event.id, choiceId,
+        ...(choice.resultText === undefined ? {} : { resultText: choice.resultText }) },
       ...nextEvent.events,
     ],
   };

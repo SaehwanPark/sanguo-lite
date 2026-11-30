@@ -30,7 +30,7 @@ const worldMap = mapLayout.extend({ version: z.literal(1), roads: z.array(road).
 const personnel = z.object({
   version: z.literal(1),
   traits: z.array(z.object({ id }).passthrough()),
-  generals: z.array(z.object({ id, hanzi: id, birthYear: number }).passthrough()),
+  generals: z.array(z.object({ id, hanzi: id, birthYear: number, lastYear: number.nullable().optional(), reference: id.optional() }).passthrough()),
 });
 const briefing = z.object({ factionId: id, recommended: z.boolean(), goal: id, threat: id, suggestion: id });
 const placement = z.object({
@@ -41,6 +41,7 @@ const placement = z.object({
   cities: z.array(z.object({ id, factionId: id }).passthrough()),
   generals: z.array(z.object({ id, cityId: id, factionId: id.nullable() }).passthrough()),
   briefings: z.array(briefing).min(5),
+  epilogue: z.object({ victory: id, defeat: id }).optional(),
 }).passthrough();
 
 export interface CampaignAsset {
@@ -48,6 +49,7 @@ export interface CampaignAsset {
   readonly source: string;
   readonly world: boolean;
   readonly description: string;
+  readonly epilogue: { readonly victory: string; readonly defeat: string } | null;
   readonly map: z.infer<typeof mapLayout>;
   readonly roads: readonly z.infer<typeof road>[];
   readonly briefings: readonly (z.infer<typeof briefing> & { factionId: FactionId })[];
@@ -61,6 +63,7 @@ export function loadCampaignCatalog(legacySource: string, sources: Readonly<Reco
     source: legacySource,
     world: false,
     description: "중원 8도시에서 조조와 원소가 맞서는 국지전입니다.",
+    epilogue: null,
     map: decode(sources, "guandu-local-map.json", mapLayout),
     roads: [],
     briefings: [],
@@ -95,7 +98,8 @@ function buildWorld(
   });
   const generals = start.generals.map((item, index) => {
     const definition = definitions.get(item.id);
-    if (definition === undefined || definition.birthYear + 14 > start.startYear) {
+    if (definition === undefined || definition.birthYear + 14 > start.startYear
+      || (definition.lastYear != null && definition.lastYear < start.startYear)) {
       throw new Error(`${files.placement}: $.generals[${index}].id needs an eligible catalog figure.`);
     }
     return { ...definition, ...item };
@@ -143,6 +147,11 @@ function buildWorld(
       }
     }
   }
+  if (start.epilogue !== undefined && (definitions.size < 200 || scenario.generals.length < 120
+    || scenario.events.filter((event) => event.choices.length >= 2).length < 4
+    || scenario.events.some((event) => event.choices.length > 0 && !event.choices.some((choice) => !choice.costsRequired)))) {
+    throw new Error(`${files.placement}: the full campaign needs 120 figures and four choices with free alternatives.`);
+  }
   const briefings = start.briefings.map((item, index) => {
     const faction = scenario.factions.find(({ id }) => id === item.factionId);
     if (faction === undefined || start.briefings.findIndex(({ factionId }) => factionId === item.factionId) !== index) {
@@ -159,7 +168,7 @@ function buildWorld(
     source: JSON.stringify([sources[files.placement], sources[files.map], sources[files.generals],
       ...(files.battlefields === undefined ? [] : [sources[files.battlefields]]),
     ]),
-    world: true, description: start.description, map, roads: map.roads, briefings, capitals,
+    world: true, description: start.description, epilogue: start.epilogue ?? null, map, roads: map.roads, briefings, capitals,
   };
 }
 

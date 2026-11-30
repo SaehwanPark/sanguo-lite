@@ -17,6 +17,7 @@ import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDoma
 import { findVulnerableFronts } from "./frontline.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignName, defaultCampaign, recommendedFaction } from "./campaigns.js";
+import { CampaignHelp } from "./CampaignHelp.js";
 import { CampaignTitle } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
 import { BattleDeployment, battlefieldLabels } from "./BattleDeployment.js";
@@ -299,6 +300,7 @@ export function App() {
   const [session, setSession] = useState<BrowserGameSession | null>(null);
   const [choosing, setChoosing] = useState(defaultCampaign);
   const [showTitle, setShowTitle] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [titleNotice, setTitleNotice] = useState("");
   const [manualSaves, setManualSaves] = useState<readonly ManualSaveSummary[]>([]);
   const [selectedFactionId, setSelectedFactionId] = useState<FactionId>(recommendedFaction(defaultCampaign));
@@ -911,15 +913,17 @@ export function App() {
   }, [isEventDialogOpen]);
 
   if (showTitle && !confirmNewGame && !isSaveDialogOpen) {
-    return <CampaignTitle campaign={choosing} factionId={selectedFactionId} seed={seed}
+    return <><CampaignTitle campaign={choosing} factionId={selectedFactionId} seed={seed}
       busy={isLoading || isApplying} notice={titleNotice}
       continueLabel={session === null ? null : `${campaignName(liveCampaign)} · ${session.state.factions[session.state.playerFactionId]?.name} · ${session.state.year}년 ${session.state.month}월`}
       slots={manualSaves} canSave={session !== null && saveStatus.kind === "saved" && canSaveManually(session)}
       onCampaign={(campaign) => { setChoosing(campaign); setSelectedFactionId(recommendedFaction(campaign)); }}
-      onFaction={setSelectedFactionId} onSeed={setSeed} onStart={startNewGame}
+      onFaction={setSelectedFactionId} onSeed={setSeed} onStart={startNewGame} onHelp={() => setHelpOpen(true)}
       onContinue={() => { if (session !== null) activate(session, liveCampaign, true); }}
       onSave={(slot, name, revision) => void writeManualSlot(slot, name, revision)}
-      onLoad={(slot, revision) => void openManualSlot(slot, revision)} />;
+      onLoad={(slot, revision) => void openManualSlot(slot, revision)} />
+      {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
+    </>;
   }
 
   return (
@@ -943,6 +947,7 @@ export function App() {
         </div>
         <div className="top-controls">
           <span className="state-pill">{playerFaction?.name}</span>
+          <button type="button" className="quiet-button small" onClick={() => setHelpOpen(true)} data-testid="open-campaign-help">도움말</button>
           <button ref={newGameButton} className="quiet-button" type="button" onClick={showCampaignTitle} disabled={isLoading || isApplying} data-testid="open-title">타이틀·저장</button>
           <button ref={monthCloseButtonRef} className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading || isApplying || saveStatus.kind === "conflict"} onClick={() => apply(endTurnCommand, { manualPlayerDefense })} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? monthClosePending ? "resume" : "ready" : "disabled"}>
             <span className="turn-main">{monthClosePending ? "월 마감 이어가기" : "이번 달 마치기"} <span aria-hidden="true">↗</span></span>
@@ -1095,6 +1100,7 @@ export function App() {
       {isCampaignOutcomeOpen && state !== null && (
         <CampaignOutcomeDialog
           state={state}
+          replay={session?.replay}
           newGameButtonRef={campaignNewGameButton}
           isInactive={confirmNewGame || isSaveDialogOpen}
           replaySaved={savedReplay !== null && session !== null && savedReplay.seed === session.replay.seed && savedReplay.scenarioDigest === session.replay.scenarioDigest && savedReplay.commands.length === session.replay.commands.length}
@@ -1184,6 +1190,7 @@ export function App() {
           </section>
         </div>
       )}
+      {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
     </div>
   );
 }
@@ -2076,8 +2083,9 @@ function EventDialog({ state, title, narrative, choices, legal, apply, onOpenTit
   return <div className="dialog-backdrop" data-testid="event-modal" data-state="pending"><section ref={dialogRef} className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title" aria-describedby="event-description" tabIndex={-1} onKeyDown={trapChoiceFocus}><div className="dialog-ornament">令 · {state.year}년 {state.month}월</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative" id="event-description">{narrative}</p><div className="event-choices">{choices.map((choice, index) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button ref={index === 0 ? firstChoiceRef : null} type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{summarizeEventChoice(state, choice)}</small></span><span className="choice-arrow">→</span></button>; })}</div><div className="replace-actions"><button className="quiet-button" type="button" onClick={onOpenTitle} data-testid="event-open-title">타이틀·저장</button></div></section></div>;
 }
 
-function CampaignOutcomeDialog({ state, newGameButtonRef, isInactive, replaySaved, onNewGame, onReviewReplay, onSaveReplay, onDownloadReplay }: {
+function CampaignOutcomeDialog({ state, replay, newGameButtonRef, isInactive, replaySaved, onNewGame, onReviewReplay, onSaveReplay, onDownloadReplay }: {
   state: GameState;
+  replay: ReplayDocument | undefined;
   newGameButtonRef: { current: HTMLButtonElement | null };
   isInactive: boolean;
   replaySaved: boolean;
@@ -2119,24 +2127,38 @@ function CampaignOutcomeDialog({ state, newGameButtonRef, isInactive, replaySave
   const outcome = state.campaignOutcome;
   if (outcome === null) return null;
 
-  const scenario = (campaignCatalog.get(state.scenarioId) ?? defaultCampaign).scenario;
+  const campaign = campaignCatalog.get(state.scenarioId) ?? defaultCampaign;
+  const scenario = campaign.scenario;
   const cityName = state.cities[outcome.cityId]?.name ?? scenario.cities.find((city) => city.id === outcome.cityId)?.name ?? "알 수 없는 도시";
   const territoryCount = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).length;
   const elapsedMonths = Math.max(1, (outcome.year - scenario.startYear) * 12 + outcome.month - scenario.startMonth + 1);
   const isVictory = outcome.result === "victory";
   const title = isVictory ? "천하 통일" : "캠페인 패배";
+  const player = state.playerFactionId;
+  const events = replay?.domainEvents.map(({ event }) => event) ?? [];
+  const taken = events.filter((event) => event.type === "cityCaptured" && event.newFactionId === player).length;
+  const lost = events.filter((event) => event.type === "cityCaptured" && event.previousFactionId === player).length;
+  const wins = events.filter((event) => event.type === "battleResolved" && event.winnerFactionId === player).length;
+  const losses = events.filter((event) => event.type === "battleResolved" && event.loserFactionId === player).length;
+  const recruits = events.filter((event) => event.type === "generalRecruited" && event.factionId === player).length;
+  const epilogue = campaign.epilogue?.[outcome.result];
 
   return (
     <div className="dialog-backdrop campaign-outcome-backdrop" data-testid="campaign-outcome" data-state={outcome.result} aria-hidden={isInactive ? "true" : undefined} inert={isInactive}>
       <section ref={dialogRef} className={`event-dialog campaign-outcome-dialog ${outcome.result}`} role="dialog" aria-modal="true" aria-labelledby="campaign-outcome-title" aria-describedby="campaign-outcome-description" tabIndex={-1} onKeyDown={trapOutcomeFocus}>
         <span className="campaign-result-seal" aria-hidden="true">{isVictory ? "統" : "失"}</span>
-        <p className="eyebrow">{isVictory ? "승리 · 관도대전" : "패배 · 관도대전"}</p>
+        <p className="eyebrow">{isVictory ? "승리" : "패배"} · {campaignName(campaign)}</p>
         <h2 id="campaign-outcome-title">{title}</h2>
         <p className="event-narrative" id="campaign-outcome-description">{isVictory ? "모든 도시를 장악했습니다." : `마지막 영토 ${cityName}을 잃어 캠페인이 끝났습니다.`}</p>
+        {epilogue !== undefined && <p className="campaign-epilogue" data-testid="campaign-epilogue">{epilogue}</p>}
+        <CampaignOutcomeMap state={state} campaign={campaign} />
         <div className="campaign-outcome-details">
           <div><span>마지막 변동 도시</span><strong>{cityName}</strong></div>
           <div><span>플레이 기간</span><strong>{elapsedMonths}개월 · {outcome.year}년 {outcome.month}월</strong></div>
           <div><span>종료 시 영토</span><strong>{territoryCount} / {Object.keys(state.cities).length}</strong></div>
+          <div><span>도시 획득·상실</span><strong>{taken}곳 · {lost}곳</strong></div>
+          <div><span>전투 승패</span><strong>{wins}승 {losses}패</strong></div>
+          <div><span>합류 장수</span><strong>{recruits}명</strong></div>
         </div>
         <div className="campaign-outcome-actions">
           <button type="button" className="quiet-button" onClick={onReviewReplay} data-testid="review-completed-replay">완료된 판 리플레이 보기</button>
@@ -2145,10 +2167,32 @@ function CampaignOutcomeDialog({ state, newGameButtonRef, isInactive, replaySave
           <button ref={newGameButtonRef} className="turn-button campaign-new-game" type="button" onClick={onNewGame} data-testid="campaign-new-game">새 게임</button>
         </div>
         {replaySaveMessage !== "" && <p className="replay-save-message" role="status" aria-live="polite" data-testid="completed-replay-status">{replaySaveMessage}</p>}
-        <p className="dialog-footnote">새 게임 설정 전에 기록을 검토하거나 보관할 수 있습니다. 종료된 판에는 추가 전략 명령이나 세력 행동이 없습니다.</p>
+
       </section>
     </div>
   );
+}
+
+function CampaignOutcomeMap({ state, campaign }: { state: GameState; campaign: CampaignAsset }) {
+  const { width, height, cities } = campaign.map;
+  const positions = new Map(cities.map((city) => [city.id, city]));
+  const current = Object.values(state.cities);
+  return <svg className="campaign-outcome-map" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="최종 세력 지도" data-testid="campaign-outcome-map">
+    <rect width={width} height={height} fill="#152221" />
+    {current.flatMap((city) => city.adjacentCityIds.filter((id) => city.id < id).flatMap((id) => {
+      const start = positions.get(city.id), end = positions.get(id);
+      return start === undefined || end === undefined ? [] : [
+        <line key={`${city.id}-${id}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y} className="route-line" />,
+      ];
+    }))}
+    {current.map((city) => {
+      const position = positions.get(city.id);
+      const owner = state.factions[city.factionId];
+      return position === undefined ? null : <circle key={city.id} cx={position.x} cy={position.y} r={campaign.world ? 16 : 30} fill={owner?.color ?? "#7c8072"} stroke="#dbc599" stroke-width={city.id === state.campaignOutcome?.cityId ? 5 : 2}>
+        <title>{city.name} · {owner?.name}</title>
+      </circle>;
+    })}
+  </svg>;
 }
 
 function EventChoices({ state, legal, apply }: { state: GameState; legal: readonly GameCommand[]; apply: (command: GameCommand) => void }) {
