@@ -19,8 +19,8 @@ import { findVulnerableFronts } from "./frontline.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignName, defaultCampaign, recommendedFaction } from "./campaigns.js";
 import { PresentationOptions, SpeedPicker } from "./PresentationOptions.js";
-import { allottedTurnDelay, CampaignAudio, commandSound, describeTurnBeat, loadPresentationSettings, savePresentationSettings,
-  TurnPacer, type PresentationSettings, type TurnBeat } from "./presentation.js";
+import { allottedTurnDelay, CampaignAudio, commandSound, describeTurnBeat, eventMapCity, loadPresentationSettings, mapImpact, savePresentationSettings,
+  TurnPacer, type MapImpact, type PresentationSettings, type TurnBeat } from "./presentation.js";
 import { CampaignHelp } from "./CampaignHelp.js";
 import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
@@ -637,6 +637,13 @@ export function App() {
     date: replayEventDate(replay, entry),
   })) ?? [];
   const monthOutcome = replay === undefined ? null : latestMonthOutcome(replay);
+  const event = state === null ? undefined : eventDetail(state);
+  const pendingMapCity = eventMapCity(event);
+  const latestMapEvents = history.filter(({ commandIndex }) => commandIndex === (replay?.commands.length ?? 0) - 1);
+  const mapHighlights = new Map<CityId, MapImpact>(state === null ? [] : pendingMapCity !== undefined
+    ? [[pendingMapCity, "event"]]
+    : turnBeat !== null ? turnBeat.cityIds.map((id) => [id, "battle"] as const)
+    : latestMapEvents.flatMap(({ event }) => mapImpact(state, event)));
 
   const apply = (command: GameCommand | null, options: { readonly manualPlayerDefense?: boolean } = {}) => {
     if (session === null || pageMode === "audit" || saveConflictRef.current || isApplyingRef.current) return;
@@ -1046,7 +1053,6 @@ export function App() {
 
   const endTurnCommand: GameCommand = { type: "endTurn" };
   const canEndTurn = state?.phase === "strategy" && pageMode === "game";
-  const event = state === null ? undefined : eventDetail(state);
   const isEventDialogOpen = pageMode === "game" && state?.phase === "event" && event !== undefined;
   const displayedReplay = reviewReplay ?? session?.replay ?? null;
 
@@ -1174,14 +1180,23 @@ export function App() {
               ? <ReplayView replay={activeReplay} step={replayStep} onStep={setReplayStep} state={state} />
               : visibleBattle
                 ? <BattleMap key={state.battle?.id} targetAction={targetAction} onApplyTarget={apply} onCancelTarget={() => setTargetMode(null)} advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} fire={visibleFire} state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={(id) => { setTargetMode(null); setSelectedGeneralId(id); }} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
-                : viewMode === "map"
-                ? <StrategicMap highlight={turnBeat?.cityIds ?? []} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
+                : viewMode === "map" || state.phase === "event"
+                ? <StrategicMap highlights={mapHighlights} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
                   : viewMode === "people"
                     ? <PeopleView state={state} playerFactionId={state.playerFactionId} selectedGeneralId={selectedGeneralId} onSelectCity={setSelectedCityId} onSelectGeneral={setSelectedGeneralId} onJumpToCommands={() => searchCityRef.current?.focus()} commandsRef={generalCommandsRef} />
                     : viewMode === "fronts"
                       ? <RealmFronts state={state} replay={replay} selected={selectedCity?.id} onCity={setSelectedCityId} onApply={apply}
                           busy={isApplying || monthClosePending || saveStatus.kind === "conflict"} />
-                      : <DiplomacyView state={state} playerFactionId={state.playerFactionId} selectedFactionId={selectedTargetFactionId} onSelectFaction={setSelectedTargetFactionId} />}
+                      : <div className="diplomacy-map-layout">
+                          <StrategicMap highlights={mapHighlights} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state}
+                            selectedCityId={selectedCity?.factionId === selectedTargetFactionId ? selectedCity.id : state.factions[selectedTargetFactionId]?.capitalCityId ?? undefined}
+                            onSelect={(id) => {
+                              setSelectedCityId(id);
+                              const owner = state.cities[id]?.factionId;
+                              if (owner !== undefined && owner !== state.playerFactionId) setSelectedTargetFactionId(owner);
+                            }} />
+                          <DiplomacyView state={state} playerFactionId={state.playerFactionId} selectedFactionId={selectedTargetFactionId} onSelectFaction={setSelectedTargetFactionId} />
+                        </div>}
           </div>
           {pageMode === "audit" && displayedReplay !== null && (
             <div className="audit-stepper" data-testid="replay-stepper">
@@ -1295,7 +1310,7 @@ export function App() {
       </footer>
 
       {state?.phase === "event" && event !== undefined && pageMode === "game" && (
-        <EventDialog state={state} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} onOpenTitle={showCampaignTitle} />
+        <EventDialog state={state} cityName={pendingMapCity === undefined ? undefined : state.cities[pendingMapCity]?.name} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} onOpenTitle={showCampaignTitle} />
       )}
       {isCampaignOutcomeOpen && state !== null && (
         <CampaignOutcomeDialog
@@ -1401,10 +1416,17 @@ function LoadingState() {
   return <div className="loading-state"><span className="loading-orb" /><p>시나리오 상태를 불러오는 중</p></div>;
 }
 
-function StrategicMap({ campaign, state, selectedCityId, onSelect, highlight }: {
-  highlight: readonly CityId[];
+const mapImpactBadges: Record<MapImpact, { glyph: string; label: string }> = {
+  event: { glyph: "!", label: "사건" },
+  diplomacy: { glyph: "交", label: "교섭" },
+  battle: { glyph: "戰", label: "전투" },
+};
+
+function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSelect, highlights }: {
+  highlights: ReadonlyMap<CityId, MapImpact>;
   campaign: CampaignAsset;
   state: GameState;
+  activeFactionId: FactionId;
   selectedCityId: CityId | undefined;
   onSelect: (cityId: CityId) => void;
 }) {
@@ -1424,7 +1446,7 @@ function StrategicMap({ campaign, state, selectedCityId, onSelect, highlight }: 
   ].some((label) => label?.toLocaleLowerCase("ko").includes(filter)))
     .sort((left, right) => left.name.localeCompare(right.name, "ko"));
   const nodeRadius = campaign.world ? 13 : 26;
-  const focus = positions.get(selectedCityId ?? "");
+  const focus = positions.get((state.phase === "event" ? highlights.keys().next().value ?? selectedCityId : selectedCityId) ?? "");
   const viewWidth = width / zoom;
   const viewHeight = height / zoom;
   const viewLeft = Math.max(0, Math.min(width - viewWidth, (focus?.x ?? width / 2) - viewWidth / 2));
@@ -1450,7 +1472,7 @@ function StrategicMap({ campaign, state, selectedCityId, onSelect, highlight }: 
           <span>{cities.length}도시 · {roads.length}연결로</span>
         </div>
         : <div className="map-caption"><span>허창에서 관도까지</span><span>도시 {cities.length} · 연결로 {roads.length}</span></div>}
-      <svg className="strategic-map" viewBox={`${viewLeft} ${viewTop} ${viewWidth} ${viewHeight}`} role="img" aria-label={`${campaignName(campaign)} 전략 지도`}>
+      <svg className="strategic-map" viewBox={`${viewLeft} ${viewTop} ${viewWidth} ${viewHeight}`} role="group" aria-label={`${campaignName(campaign)} 전략 지도`}>
         <defs>
           <pattern id="map-dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#8f927e" opacity="0.16" /></pattern>
           <linearGradient id="map-wash" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#c2ab80" stop-opacity="0.10" /><stop offset="1" stop-color="#283d42" stop-opacity="0.08" /></linearGradient>
@@ -1486,21 +1508,27 @@ function StrategicMap({ campaign, state, selectedCityId, onSelect, highlight }: 
           if (position === undefined) return null;
           const faction = state.factions[city.factionId];
           const selected = city.id === selectedCityId;
+          const impact = highlights.get(city.id);
+          const badge = impact === undefined ? undefined : mapImpactBadges[impact];
+          const active = city.factionId === activeFactionId;
           const actionAvailable = legal.some((command) => cityActionCityId(command) === city.id);
           const status = city.actedThisTurn ? "acted" : city.delegationPolicy !== null ? "delegated" : actionAvailable ? "actionable" : "idle";
           const statusLabel = status === "acted" ? "이번 달 행동 완료" : status === "delegated" ? "위임, 월 마감 때 행동" : status === "actionable" ? "이번 달 행동 가능" : "지금 직접 행동할 수 없음";
           const capital = (state.campaignRules.strategy === "realm" ? faction?.capitalCityId : campaign.capitals[city.factionId]) === city.id;
           const radius = capital ? nodeRadius + 4 : nodeRadius;
-          return <g key={city.id} className={`city-node ${selected ? "is-selected" : ""} ${highlight.includes(city.id) ? "turn-highlight" : ""}`} transform={`translate(${position.x} ${position.y})`} role="button" tabIndex={0} aria-pressed={selected}
-            aria-label={`${city.name}, ${faction?.name ?? "중립"}, ${capital ? "본거지, " : ""}${selected ? "선택됨, " : ""}${statusLabel}, 병력 ${formatNumber(city.troops)}`}
-            data-testid={`city-node-${city.id}`} data-state={status} onClick={() => onSelect(city.id)}
+          return <g key={city.id} className="city-node" transform={`translate(${position.x} ${position.y})`} role="button" tabIndex={0} aria-pressed={selected}
+            aria-label={`${city.name}, ${faction?.name ?? "중립"}, ${active ? "현재 차례, " : ""}${capital ? "본거지, " : ""}${badge === undefined ? "" : `${badge.label}, `}${statusLabel}, 병력 ${formatNumber(city.troops)}`}
+            data-testid={`city-node-${city.id}`} data-state={status} data-emphasis={selected || impact !== undefined ? "highlighted" : active ? "active" : "dimmed"} data-impact={impact} onClick={() => onSelect(city.id)}
             onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(city.id); } }}>
-              {selected && <circle r={radius + 14} className="selected-ring" />}
+              <circle r={radius + 9} className="selected-ring" />
               <circle r={radius + 7} className="city-halo" fill={faction?.color ?? "#68746e"} />
               <circle r={radius} className="city-core" fill={faction?.color ?? "#68746e"} />
               <circle r={radius - 4} className="city-inner" />
               {capital && <text className="capital-mark" text-anchor="middle" y="4">城</text>}
               {city.actedThisTurn && !capital && <path d="M-7 -1 L-2 5 L9 -8" className="acted-mark" />}
+              {badge !== undefined && <g className="map-impact-badge" transform={`translate(${radius + 6} ${-radius - 6})`} aria-hidden="true" data-testid={`city-impact-${city.id}`} data-state={impact}>
+                <circle r="12" /><text y=".35em">{badge.glyph}</text>
+              </g>}
               <text y={radius + (campaign.world ? 25 : 22)} className="city-label">{city.name}</text>
               {(!campaign.world || selected) && <text y={radius + (campaign.world ? 46 : 39)} className="city-troops">{formatNumber(city.troops)}</text>}
             </g>;
@@ -2159,6 +2187,8 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
           const isFire = fireHex === key;
           const candidate = targets.find(({ position }) => coordinateKey(position) === key);
           const isRecommended = isMove && advice?.command?.type === "moveBattleUnit" && coordinateKey(advice.command.destination) === key;
+          const isFocused = isFire || isRecommended || inspectedHex === key;
+          const isAvailable = isMove || candidate !== undefined || isObjective || isStronghold;
           const terrainName = battleTerrainName(tile.terrain, fortified);
           const terrainDetail = battleTerrainDetails(tile.terrain, fortified);
           const siteName = isObjective ? "거점" : isStronghold ? "수비 성" : null;
@@ -2172,6 +2202,7 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
             data-testid={`hex-${tile.position.q}-${tile.position.r}`} data-terrain={tile.terrain}
             data-effect={isFire ? "fire" : undefined} data-recommended={isRecommended || undefined}
             data-state={candidate !== undefined ? "target-available" : isMove ? "move-available" : occupied ? "occupied" : tile.terrain}
+            data-emphasis={isFocused ? "highlighted" : isAvailable ? "active" : "dimmed"}
             onMouseEnter={() => { setHoveredHex(key); setHoverTarget(candidate?.generalId ?? null); }}
             onMouseLeave={() => { setHoveredHex(null); setHoverTarget(null); }} onFocus={() => inspectFocusedHex(key)} onBlur={() => setFocusedHex(null)}
             onClick={activateHex} onKeyDown={(event) => { if (isMove && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); activateHex(); } }}>
@@ -2194,14 +2225,17 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
           const allegiance = friendly ? "아군" : "적군";
           const status = battleUnitStatus(unit, battle.round);
           const lowMorale = unit.morale < 35;
+          const impacted = highlight.includes(unit.generalId);
+          const ready = friendly && isActivePlayer && battle.formation?.control !== "pending" && status.state === "ready";
           const interaction = canTarget ? "지정 가능" : isActor ? "행동 부대" : isTarget ? "선택한 적" : "";
           const key = coordinateKey(unit.position);
           const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === key)?.terrain ?? "plain";
-          return <g key={unit.generalId} className={`battle-unit ${friendly ? "friendly" : "hostile"} ${isActor ? "selected" : ""} ${isTarget ? "targeted" : ""} ${canTarget ? "target-available" : ""} ${highlight.includes(unit.generalId) ? "turn-highlight" : ""}`}
+          return <g key={unit.generalId} className={`battle-unit ${friendly ? "friendly" : "hostile"} ${isActor ? "selected" : ""} ${isTarget ? "targeted" : ""} ${canTarget ? "target-available" : ""} ${impacted ? "turn-highlight" : ""}`}
             transform={`translate(${center.x} ${center.y})`} role="button" tabindex={0}
             aria-label={[general?.name ?? "장수", allegiance, status.label, interaction, battleTerrainName(terrain, fortified), `병력 ${formatNumber(unit.troops)}명`, `사기 ${unit.morale}`, lowMorale ? "낮은 사기" : null].filter(Boolean).join(", ")}
             data-testid={`battle-unit-${unit.generalId}`} data-unit-status={status.state} data-morale={lowMorale ? "low" : "steady"}
             data-state={canTarget ? "target-available" : isActor ? "actor" : isTarget ? "target" : status.state}
+            data-emphasis={isActor || isTarget || impacted || inspectedHex === key ? "highlighted" : ready || canTarget ? "active" : "dimmed"}
             onMouseEnter={() => { setHoveredHex(key); setHoverTarget(canTarget ? unit.generalId : null); }} onMouseLeave={() => { setHoveredHex(null); setHoverTarget(null); }}
             onFocus={() => { inspectFocusedHex(key); setHoverTarget(canTarget ? unit.generalId : null); }} onBlur={() => { setFocusedHex(null); setHoverTarget(null); }}
             onClick={(event) => { event.stopPropagation(); chooseUnit(unit.generalId); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseUnit(unit.generalId); } }}>
@@ -2327,7 +2361,7 @@ function BattleInspector({ advice, advisor, state, selectedGeneralId, selectedTa
   );
 }
 
-function EventDialog({ state, title, narrative, choices, legal, apply, onOpenTitle }: { state: GameState; title: string; narrative: string; choices: GameState["events"][number]["choices"]; legal: readonly GameCommand[]; apply: (command: GameCommand) => void; onOpenTitle: () => void }) {
+function EventDialog({ state, cityName, title, narrative, choices, legal, apply, onOpenTitle }: { state: GameState; cityName: string | undefined; title: string; narrative: string; choices: GameState["events"][number]["choices"]; legal: readonly GameCommand[]; apply: (command: GameCommand) => void; onOpenTitle: () => void }) {
   const dialogRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const focus = window.requestAnimationFrame(() => {
@@ -2352,7 +2386,7 @@ function EventDialog({ state, title, narrative, choices, legal, apply, onOpenTit
     }
   };
 
-  return <div className="dialog-backdrop" data-testid="event-modal" data-state="pending"><section ref={dialogRef} className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title" aria-describedby="event-description" tabIndex={-1} onKeyDown={trapChoiceFocus}><div className="dialog-ornament">令 · {state.year}년 {state.month}월</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative" id="event-description">{narrative}</p><div className="event-choices">{choices.map((choice) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{summarizeEventChoice(state, choice)}</small></span><span className="choice-arrow">→</span></button>; })}</div><div className="replace-actions"><button className="quiet-button" type="button" onClick={onOpenTitle} data-testid="event-open-title">타이틀·저장</button></div></section></div>;
+  return <div className={cityName === undefined ? "dialog-backdrop" : "dialog-backdrop city-event-backdrop"} data-testid="event-modal" data-state="pending"><section ref={dialogRef} className="event-dialog" role="dialog" aria-modal="true" aria-labelledby="event-title" aria-describedby="event-description" tabIndex={-1} onKeyDown={trapChoiceFocus}><div className="dialog-ornament">令 · {state.year}년 {state.month}월{cityName === undefined ? "" : ` · ${cityName}`}</div><p className="eyebrow">군주의 결정</p><h2 id="event-title">{title}</h2><p className="event-narrative" id="event-description">{narrative}</p><div className="event-choices">{choices.map((choice) => { const command: GameCommand = { type: "chooseEvent", choiceId: choice.id }; const enabled = commandIsAvailable(legal, command); return <button type="button" className="event-choice" disabled={!enabled} onClick={() => apply(command)} data-testid={`event-choice-${choice.id}`} data-state={enabled ? "ready" : "disabled"}><span className="choice-mark">{choice.id.endsWith("gold") ? "金" : "策"}</span><span><strong>{choice.label}</strong><small>{summarizeEventChoice(state, choice)}</small></span><span className="choice-arrow">→</span></button>; })}</div><div className="replace-actions"><button className="quiet-button" type="button" onClick={onOpenTitle} data-testid="event-open-title">타이틀·저장</button></div></section></div>;
 }
 
 function CampaignOutcomeDialog({ state, replay, newGameButtonRef, isInactive, replaySaved, onNewGame, onReviewReplay, onDownloadReplay }: {

@@ -254,6 +254,33 @@ export interface TurnBeat {
   readonly generalIds: readonly GeneralId[];
 }
 
+export type MapImpact = "event" | "diplomacy" | "battle";
+
+export function eventMapCity(event: GameState["events"][number] | undefined): CityId | undefined {
+  return event?.trigger.requiredCityOwner?.cityId ?? event?.trigger.requiredGeneralInCity?.cityId;
+}
+
+export function mapImpact(state: GameState, event: DomainEvent): readonly (readonly [CityId, MapImpact])[] {
+  switch (event.type) {
+    case "eventTriggered":
+    case "eventChoiceResolved": {
+      const cityId = eventMapCity(state.events.find(({ id }) => id === event.eventId));
+      return cityId === undefined ? [] : [[cityId, "event"]];
+    }
+    case "diplomacyFailed":
+    case "diplomacySucceeded":
+    case "allianceCancelled":
+    case "hostilityDeclared":
+      return [state.factions[event.factionId]?.capitalCityId, state.factions[event.targetFactionId]?.capitalCityId]
+        .flatMap((id) => id == null ? [] : [[id, "diplomacy"] as const]);
+    case "battleStarted":
+    case "battleResolved":
+      return [[event.targetCityId, "battle"]];
+    default:
+      return [];
+  }
+}
+
 export function commandSound(command: GameCommand): Sound {
   if (command.type === "moveBattleUnit") return "move";
   if (command.type === "attackBattleUnit" || command.type === "shootBattleUnit" || command.type === "useBattleTactic") return "attack";
