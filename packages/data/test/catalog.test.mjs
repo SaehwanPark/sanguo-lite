@@ -3,7 +3,8 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
 import { loadScenarioCatalog, GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
-import { applyBrowserCommand, createBrowserSession } from "../../../dist/packages/web/src/session.js";
+import { assessStrategyPolicies } from "../../../dist/packages/core/src/strategy.js";
+import { applyBrowserCommand, createBrowserSession, restoreBrowserSession } from "../../../dist/packages/web/src/session.js";
 
 test("the world map has 40 distinct playable positions and the same rules in the browser and MCP", async () => {
   const catalog = await readCampaignCatalog();
@@ -161,4 +162,26 @@ test("a non-player capture can remove an opponent while the player continues", a
   assert.equal(advanced.value.state.factions.fac_cao.capitalCityId, null);
   assert.ok(advanced.value.replay.domainEvents.some(({ event }) => event.type === "factionEliminated" && event.factionId === "fac_cao"));
   assert.ok(manager.auditReplay(manager.exportReplay(sessionId).value.json).value.matches);
+});
+
+test("hard campaigns use shared AI assessments and restore the same browser and MCP replay", async () => {
+  const { scenario, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const manager = new GameSessionManager(await loadScenarioCatalog());
+  const created = manager.createSession(scenario.id, 809, "fac_cao", "hard").value;
+  const browser = await createBrowserSession(scenario, source, 809, "fac_cao", undefined, "hard");
+  assert.deepEqual(browser.state, created.state);
+  const result = applyBrowserCommand(browser, { type: "endTurn" }, { manualPlayerDefense: false });
+  assert.equal(result.ok, true, result.error);
+  const replay = result.session.replay;
+  const index = replay.commands.findIndex(({ command }) => command.type === "aiAction" && command.command.type === "approveStrategyPolicy");
+  assert.ok(index > 0);
+  const { factionId, command } = replay.commands[index].command;
+  assert.equal(assessStrategyPolicies(replay.snapshots[index].state, factionId)[0].policy, command.policy);
+  assert.equal(manager.applyCommand(created.sessionId, { type: "endTurn" }).ok, true);
+  const exported = manager.exportReplay(created.sessionId).value;
+  assert.deepEqual(exported.replay, replay);
+  assert.equal(manager.auditReplay(exported.json).value.matches, true);
+  const restored = await restoreBrowserSession(scenario, source, replay);
+  assert.equal(restored.state.difficulty, "hard");
+  assert.deepEqual(restored.state, result.session.state);
 });

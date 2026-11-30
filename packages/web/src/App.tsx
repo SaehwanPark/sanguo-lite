@@ -1930,7 +1930,7 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
         <div className="delegation-row">
           <div><strong>내정 위임</strong><small>{state.campaignRules.strategyBriefing === undefined ? "턴 종료 시 정책별 행동 1회" : "결재 시 도시별 자동 행동 1회"}</small></div>
           <select aria-label={`${city.name} 위임 정책`} value={city.delegationPolicy ?? "none"} disabled={!isPlayerCity} onChange={(event) => apply({ type: "setCityDelegation", cityId: city.id, policy: event.currentTarget.value === "none" ? null : event.currentTarget.value as "economy" | "military" | "balanced" })} data-testid="delegation-policy" data-state={city.delegationPolicy === null ? "manual" : "delegated"}>
-            <option value="none">직접 명령</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">{state.campaignRules.strategyBriefing === undefined ? "균형" : "책사 지침 따르기"}</option>
+            <option value="none">직접 명령</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">{state.campaignRules.strategyBriefing === undefined ? "균형" : "책사 지침"}</option>
           </select>
         </div>
 

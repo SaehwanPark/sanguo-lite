@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadScenarioCatalog } from "../../../dist/packages/mcp/src/session-manager.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
+import { assessStrategyPolicies } from "../../../dist/packages/core/src/strategy.js";
 import { listLegalCommands } from "../../../dist/packages/core/src/game.js";
-import { campaignAdvisor, cityAdvice, tacticalAdvice } from "../../../dist/packages/web/src/advice.js";
+import { campaignAdvisor, cityAdvice, describeStrategyForecast, tacticalAdvice } from "../../../dist/packages/web/src/advice.js";
 
 const { scenario } = (await loadScenarioCatalog()).get("scen_guandu_realm_200");
 const initial = createInitialState(scenario, "fac_cao");
@@ -37,4 +38,12 @@ test("battle advice does not suggest moving or attacking with an unavailable uni
   assert.equal(basic.action, "고무로 사기 회복");
   assert.equal(basic.action, precise.action);
   assert.match(precise.detail, /사기 \+20/);
+});
+
+test("the forecast shown to the player names the horizon and strongest opposing faction", () => {
+  const option = assessStrategyPolicies(initial, initial.playerFactionId)[0];
+  const explanation = describeStrategyForecast(initial, option);
+  assert.match(explanation, new RegExp(`${option.forecast.depth}개월 뒤`));
+  assert.match(explanation, /대응 반영/);
+  assert.equal(explanation.split("\n").length, 1);
 });
