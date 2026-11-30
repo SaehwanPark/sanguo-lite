@@ -1,0 +1,104 @@
+name: Release builds
+
+on:
+  push:
+    branches: [codex/m12-release]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: dist/web
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          path: dist/web
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: windows-x64
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+            files: src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          - os: macos-15
+            arch: macos-arm64
+            target: aarch64-apple-darwin
+            bundles: dmg
+            files: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run tauri:build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - name: Run the Windows installer and smoke test the packaged WebView
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe | Select-Object -First 1
+          $installation = Join-Path $env:RUNNER_TEMP "sanguo-lite-smoke"
+          $install = Start-Process $installer.FullName -ArgumentList @("/S", "/D=$installation") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
+          $app = Get-ChildItem $installation -Filter sanguo-lite.exe -Recurse | Select-Object -First 1
+          if ($null -eq $app) { throw "Installed executable was not found" }
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --disable-background-networking --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE tauri.localhost, EXCLUDE localhost"'
+          $game = Start-Process $app.FullName -PassThru
+          try {
+            node scripts/smoke-cdp.mjs 9222
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Stop-Process -Id $game.Id -ErrorAction SilentlyContinue
+          }
+      - name: Check the macOS installer image
+        if: runner.os == 'macOS'
+        run: |
+          image=$(find src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -name '*.dmg' -print -quit)
+          hdiutil verify "$image"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.arch }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  pages:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [web, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

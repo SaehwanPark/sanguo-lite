@@ -13,12 +13,18 @@ import type {
   RngState,
   ScenarioData,
 } from "../../core/src/model.js";
-import type { ReplayCommand, ReplayDocument, ReplayEvent, ReplayOutcome, ReplaySnapshot } from "../../core/src/replay.js";
+import { compactReplay, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 
 export interface ScenarioAsset {
   readonly scenario: ScenarioData;
   readonly digest: string;
 }
+
+type SessionReplay = Omit<ReplayDocument, "commands" | "domainEvents" | "snapshots"> & {
+  commands: ReplayCommand[];
+  domainEvents: ReplayEvent[];
+  snapshots: ReplaySnapshot[];
+};
 
 interface GameSession {
   readonly id: string;
@@ -26,7 +32,7 @@ interface GameSession {
   readonly scenarioDigest: string;
   state: GameState;
   rng: RngState;
-  replay: ReplayDocument;
+  replay: SessionReplay;
   monthProgress: MonthProgress | null;
 }
 
@@ -85,7 +91,7 @@ export class GameSessionManager {
     const state = createInitialState(asset.scenario, factionId);
     const rng = createRng(seed);
     const sessionId = `session-${this.nextSessionNumber++}`;
-    const replay: ReplayDocument = {
+    const replay: SessionReplay = {
       formatVersion: 1,
       scenarioId: asset.scenario.id,
       scenarioDigest: asset.digest,
@@ -179,30 +185,14 @@ export class GameSessionManager {
     const commandIndex = session.replay.commands.length;
     const result = stepGame(session.state, command, session.rng);
     const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
-    const commands: ReplayCommand[] = [
-      ...session.replay.commands,
-      { index: commandIndex, command, outcome },
-    ];
-    let events: ReplayEvent[] = [...session.replay.domainEvents];
-
+    session.replay.commands.push({ index: commandIndex, command, outcome });
     if (result.ok) {
       session.state = result.nextState;
       if (session.state.phase === "ended") session.monthProgress = null;
       session.rng = result.nextRng;
-      events = [...events, ...result.events.map((event) => ({ commandIndex, event }))];
+      session.replay.domainEvents.push(...result.events.map((event) => ({ commandIndex, event })));
     }
-
-    const snapshot: ReplaySnapshot = {
-      afterCommandCount: commandIndex + 1,
-      state: session.state,
-      rng: session.rng,
-    };
-    session.replay = {
-      ...session.replay,
-      commands,
-      domainEvents: events,
-      snapshots: [...session.replay.snapshots, snapshot],
-    };
+    session.replay.snapshots.push({ afterCommandCount: commandIndex + 1, state: session.state, rng: session.rng });
     return { commandIndex, outcome, state: session.state, events: result.ok ? result.events : [] };
   }
 
@@ -259,16 +249,17 @@ export class GameSessionManager {
     const current = this.sessions.get(sessionId)!;
     return {
       ok: true,
-      value: { turnsAdvanced, state: current.state, replay: current.replay },
+      value: { turnsAdvanced, state: current.state, replay: copyReplay(current.replay) },
     };
   }
 
-  public exportReplay(sessionId: string): ServiceResult<{ readonly replay: ReplayDocument; readonly json: string }> {
+  public exportReplay(sessionId: string, format: "full" | "compact" = "full"): ServiceResult<{ readonly replay: ReplayDocument; readonly json: string }> {
     const session = this.sessions.get(sessionId);
     if (session === undefined) {
       return { ok: false, error: `Unknown session '${sessionId}'.` };
     }
-    return { ok: true, value: { replay: session.replay, json: JSON.stringify(session.replay, null, 2) } };
+    const replay = format === "compact" ? copyReplay(compactReplay(session.replay)) : copyReplay(session.replay);
+    return { ok: true, value: { replay, json: JSON.stringify(replay) } };
   }
 
   public auditReplay(input: string): ServiceResult<ReplayAuditResult> {
@@ -284,9 +275,6 @@ export class GameSessionManager {
       return { ok: false, error: `Replay schema is invalid: ${parsed.error.issues.map((issue) => issue.path.join(".") || "$").join(", ")}` };
     }
     const replay = parsed.data as unknown as ReplayDocument;
-    if (replay.formatVersion !== 1) {
-      return { ok: false, error: `Unsupported replay format version '${replay.formatVersion}'.` };
-    }
 
     const asset = this.catalog.get(replay.scenarioId);
     if (asset === undefined) {
@@ -308,7 +296,7 @@ export class GameSessionManager {
     if (initialMismatch !== null) {
       return { ok: true, value: { matches: false, mismatch: { kind: "snapshot", afterCommandCount: 0, detail: initialMismatch } } };
     }
-    if (replay.snapshots.length !== replay.commands.length + 1) {
+    if (replay.formatVersion === 1 && replay.snapshots.length !== replay.commands.length + 1) {
       return {
         ok: true,
         value: {
@@ -318,6 +306,11 @@ export class GameSessionManager {
       };
     }
 
+    if (replay.formatVersion === 2 && (replay.snapshots.at(-1)?.afterCommandCount !== replay.commands.length
+      || replay.snapshots.some((check, index) => index > 0 && check.afterCommandCount <= replay.snapshots[index - 1]!.afterCommandCount))) {
+      return { ok: false, error: "Compact replay checkpoints must be strictly ordered through the last command." };
+    }
+    const checkpoints = new Map(replay.snapshots.map((snapshot) => [snapshot.afterCommandCount, snapshot]));
     const reproducedEvents: ReplayEvent[] = [];
     for (const [index, recorded] of replay.commands.entries()) {
       if (recorded.index !== index) {
@@ -337,9 +330,9 @@ export class GameSessionManager {
         reproducedEvents.push(...result.events.map((event) => ({ commandIndex: index, event })));
       }
 
-      const expectedSnapshot = replay.snapshots[index + 1];
+      const expectedSnapshot = replay.formatVersion === 1 ? replay.snapshots[index + 1] : checkpoints.get(index + 1);
       const actualSnapshot = { afterCommandCount: index + 1, state, rng };
-      const snapshotMismatch = compareSnapshot(expectedSnapshot, actualSnapshot);
+      const snapshotMismatch = replay.formatVersion === 2 && expectedSnapshot === undefined ? null : compareSnapshot(expectedSnapshot, actualSnapshot);
       if (snapshotMismatch !== null) {
         return {
           ok: true,
@@ -360,6 +353,10 @@ export class GameSessionManager {
       value: { matches: true, commandsReplayed: replay.commands.length, finalState: state, finalRng: rng },
     };
   }
+}
+
+function copyReplay(replay: ReplayDocument): ReplayDocument {
+  return { ...replay, commands: [...replay.commands], domainEvents: [...replay.domainEvents], snapshots: [...replay.snapshots] };
 }
 
 export type ReplayAuditResult =
@@ -411,7 +408,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("endTurn") }),
 ]);
 const replaySchema = z.object({
-  formatVersion: z.literal(1),
+  formatVersion: z.union([z.literal(1), z.literal(2)]),
   scenarioId: z.string().min(1),
   scenarioDigest: z.string().regex(/^[0-9a-f]{64}$/),
   seed: z.number().int().min(0).max(0xffff_ffff),

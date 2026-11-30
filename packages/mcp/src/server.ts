@@ -126,10 +126,10 @@ function createGameServer(manager: GameSessionManager): McpServer {
     "export_replay",
     {
       description: "Export a replay containing the scenario digest, seed, commands, domain events, and snapshots. Large replays can use gzip-base64 transfer.",
-      inputSchema: z.object({ sessionId: z.string().min(1), compression: z.enum(["json", "gzip-base64"]).optional() }),
+      inputSchema: z.object({ sessionId: z.string().min(1), compression: z.enum(["json", "gzip-base64"]).optional(), format: z.enum(["full", "compact"]).optional() }),
     },
-    async ({ sessionId, compression }) => {
-      const result = manager.exportReplay(sessionId);
+    async ({ sessionId, compression, format }) => {
+      const result = manager.exportReplay(sessionId, format);
       if (!result.ok || compression !== "gzip-base64") {
         return serviceResult(result);
       }
