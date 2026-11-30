@@ -27,6 +27,7 @@ export interface CampaignRules {
   readonly strategy?: "realm";
   readonly aiPressure?: true;
   readonly strategyBriefing?: "directives" | "lookahead";
+  readonly recruitment?: "envoys";
   readonly tactics?: TacticalRules;
 }
 
@@ -87,6 +88,7 @@ export interface General {
   readonly loyalty: number;
   readonly isKnown: boolean;
   readonly actedThisTurn: boolean;
+  readonly appearance?: { readonly year: number; readonly month: number };
 }
 
 export type GeneralDefinition = Omit<General, "actedThisTurn" | "isKnown"> & { readonly isKnownAtStart: boolean };
@@ -249,6 +251,14 @@ export interface RngState {
 }
 
 export type StrategyPolicyCommand = { readonly type: "approveStrategyPolicy"; readonly policy: StrategyPolicy };
+export const recruitmentTerms = ["standard", "honors"] as const;
+export type RecruitmentTerms = typeof recruitmentTerms[number];
+export type RecruitGeneralCommand = {
+  readonly type: "recruitGeneral";
+  readonly cityId: CityId;
+  readonly generalId: GeneralId;
+  readonly offer?: { readonly envoyId: GeneralId; readonly terms: RecruitmentTerms };
+};
 
 export type GameCommand =
   | StrategyPolicyCommand
@@ -264,7 +274,7 @@ export type GameCommand =
   | { readonly type: "transportTroops"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly count: number }
   | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
   | { readonly type: "searchGeneral"; readonly cityId: CityId }
-  | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
+  | RecruitGeneralCommand
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[] }
@@ -290,7 +300,7 @@ export type FactionActionCommand =
   | { readonly type: "transportTroops"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly count: number }
   | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
   | { readonly type: "searchGeneral"; readonly cityId: CityId }
-  | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
+  | RecruitGeneralCommand
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[] };
@@ -319,6 +329,8 @@ export type DomainError =
   | { readonly code: "general-not-recruitable"; readonly generalId: GeneralId }
   | { readonly code: "no-general-recruiter"; readonly cityId: CityId }
   | { readonly code: "diplomacy-already-used"; readonly factionId: FactionId }
+  | { readonly code: "invalid-recruitment-offer"; readonly cityId: CityId }
+  | { readonly code: "general-search-unavailable"; readonly cityId: CityId }
   | { readonly code: "invalid-ai-faction"; readonly factionId: FactionId }
   | { readonly code: "delegated-action-unavailable"; readonly cityId: CityId }
   | { readonly code: "diplomacy-objective-unavailable"; readonly factionId: FactionId; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
@@ -420,6 +432,11 @@ export type DomainEvent =
       readonly goldSpent: number;
     }
   | {
+      readonly type: "generalAppeared";
+      readonly cityId: CityId;
+      readonly generalId: GeneralId;
+    }
+  | {
       readonly type: "generalRecruitmentFailed";
       readonly cityId: CityId;
       readonly factionId: FactionId;
@@ -427,6 +444,7 @@ export type DomainEvent =
       readonly roll: number;
       readonly successChance: number;
       readonly goldSpent: number;
+      readonly envoyId?: GeneralId;
     }
   | {
       readonly type: "generalRecruited";
@@ -436,6 +454,7 @@ export type DomainEvent =
       readonly roll: number;
       readonly successChance: number;
       readonly goldSpent: number;
+      readonly envoyId?: GeneralId;
     }
   | {
       readonly type: "diplomacyFailed";

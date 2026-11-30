@@ -71,6 +71,7 @@ function parseCampaignRules(input: unknown, path: string, issues: SchemaIssue[])
     ...(value.strategyBriefing === undefined ? {} : {
       strategyBriefing: enumAt(value.strategyBriefing, `${path}.strategyBriefing`, issues, ["directives", "lookahead"]),
     }),
+    ...(value.recruitment === undefined ? {} : { recruitment: enumAt(value.recruitment, `${path}.recruitment`, issues, ["envoys"]) }),
   };
 }
 
@@ -112,6 +113,7 @@ function parseGeneral(input: unknown, path: string, issues: SchemaIssue[]): Gene
   const isKnownAtStart = value.isKnownAtStart === undefined
     ? factionId !== null
     : booleanAt(value.isKnownAtStart, `${path}.isKnownAtStart`, issues);
+  const appearance = value.appearance === undefined ? undefined : recordAt(value.appearance, `${path}.appearance`, issues);
   return {
     id: idAt<"GeneralId">(value.id, `${path}.id`, issues),
     name: stringAt(value.name, `${path}.name`, issues),
@@ -126,6 +128,10 @@ function parseGeneral(input: unknown, path: string, issues: SchemaIssue[]): Gene
     factionId,
     loyalty: integerAt(value.loyalty, `${path}.loyalty`, issues, 0, 100),
     isKnownAtStart,
+    ...(appearance === undefined ? {} : { appearance: {
+      year: integerAt(appearance.year, `${path}.appearance.year`, issues, 1, 9999),
+      month: integerAt(appearance.month, `${path}.appearance.month`, issues, 1, 12),
+    } }),
   };
 }
 
@@ -267,6 +273,13 @@ function validateReferences(scenario: ScenarioData, issues: SchemaIssue[]): void
     }
     if (general.traitId !== null && !traits.has(general.traitId)) {
       issues.push({ path: `$.generals[${index}].traitId`, message: `Unknown trait '${general.traitId}'.` });
+    }
+    const hiddenFree = general.factionId === null && !general.isKnownAtStart;
+    if (general.appearance !== undefined && (!hiddenFree || general.appearance.year < general.birthYear + 14
+      || scenario.campaignRules.recruitment !== "envoys")) {
+      issues.push({ path: `$.generals[${index}].appearance`, message: "An appearance needs envoy recruitment and an initially hidden eligible free general." });
+    } else if (scenario.campaignRules.recruitment === "envoys" && hiddenFree && general.appearance === undefined) {
+      issues.push({ path: `$.generals[${index}].appearance`, message: "A hidden free general needs an appearance month." });
     }
   }
 
