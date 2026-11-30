@@ -631,6 +631,14 @@ export function App() {
     let step = actions.next();
     let current = session;
     const events: DomainEvent[] = [];
+    let pendingSave: SavedGameRecord | null = null;
+
+    const showCommittedProgress = () => {
+      if (pendingSave === null) return;
+      setSession(current);
+      setSaveStatus({ kind: "saved", checkpoint: checkpointFromRecord(pendingSave) });
+      pendingSave = null;
+    };
 
     const run = async () => {
       if (isApplyingRef.current) return;
@@ -644,6 +652,7 @@ export function App() {
           const save = await persistBrowserSession(candidate);
           if (activeSessionIdRef.current !== candidate.persistence.sessionId) return;
           if (save.status === "conflict") {
+            showCommittedProgress();
             retrySaveRef.current = null;
             recoverySessionRef.current = candidate;
             saveConflictRef.current = true;
@@ -652,6 +661,7 @@ export function App() {
             return;
           }
           if (save.status === "failed") {
+            showCommittedProgress();
             retrySaveRef.current = () => void run();
             recoverySessionRef.current = candidate;
             setSaveStatus({ kind: "failed", reason: save.reason, lastSaved: save.lastSaved === null ? null : checkpointFromRecord(save.lastSaved) });
@@ -667,15 +677,16 @@ export function App() {
             persistence: { ...candidate.persistence, revision: save.record.revision, allowReplacement: false },
           };
           events.push(...boundary.events);
-          setSession(current);
-          setSaveStatus({ kind: "saved", checkpoint: checkpointFromRecord(save.record) });
+          pendingSave = save.record;
+          const instant = settingsRef.current.speed === "instant";
+          if (!instant || !boundary.automatic) showCommittedProgress();
           if (boundary.automatic) {
             if (!opponentsShown) {
               opponentsShown = true;
               audio.play("enemy-start");
             }
             const beat = describeTurnBeat(boundary.command, before, boundary.events);
-            setTurnBeat(beat);
+            if (!instant) setTurnBeat(beat);
             if (beat.sound !== null) {
               const key = `${beat.group}:${beat.factionId}:${beat.sound}`;
               if (!cues.has(key)) {
@@ -697,6 +708,7 @@ export function App() {
           }
           step = actions.next();
         }
+        showCommittedProgress();
         if (step.value !== null) audio.play("reject");
         else if (opponentsShown && !cues.has("event") && current.state.phase !== "ended") audio.play("enemy-end");
         showResult(current, events, step.value);
