@@ -277,11 +277,19 @@ function eventDetail(state: GameState) {
   return state.events.find((candidate) => candidate.id === state.pendingEventId);
 }
 
-function MonthCloseResumeNotice({ onResume }: { onResume: () => void }) {
+function MonthCloseResumeNotice({ onResume, manualDefenseEnabled, onToggleManualDefense }: {
+  onResume: () => void;
+  manualDefenseEnabled: boolean;
+  onToggleManualDefense: (enabled: boolean) => void;
+}) {
   return <div className="context-content month-close-resume" data-testid="month-close-resume">
     <span className="eyebrow">전투 개입 완료</span>
     <h3>월 마감을 이어가세요</h3>
     <p>방어전 결과가 기록되었습니다. 남은 상대 행동과 월간 결산을 진행하려면 월 마감 버튼을 다시 누르세요.</p>
+    <label className="manual-defense-toggle month-resume-defense-toggle">
+      <input type="checkbox" checked={manualDefenseEnabled} onChange={(event) => onToggleManualDefense(event.currentTarget.checked)} />
+      <span>남은 수비전도 직접 지휘</span>
+    </label>
     <button type="button" className="turn-button" onClick={onResume} data-testid="resume-month-close">월 마감 이어가기</button>
   </div>;
 }
@@ -856,7 +864,11 @@ export function App() {
           {pageMode === "audit" && activeReplay !== null
             ? <AuditInspector replay={activeReplay} step={replayStep} />
             : monthClosePending
-              ? <MonthCloseResumeNotice onResume={() => apply(endTurnCommand, { manualPlayerDefense })} />
+              ? <MonthCloseResumeNotice
+                  onResume={() => apply(endTurnCommand, { manualPlayerDefense })}
+                  manualDefenseEnabled={manualPlayerDefense}
+                  onToggleManualDefense={setManualPlayerDefense}
+                />
             : state === null || isLoading
               ? <LoadingState />
               : state.phase === "event"
