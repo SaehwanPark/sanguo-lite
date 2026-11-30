@@ -2041,6 +2041,20 @@ function retreatCity(state: GameState, battle: BattleState): City | undefined {
     .map((id) => state.cities[id]).find((city) => city?.factionId === battle.defenderFactionId);
 }
 
+export function estimateFormationRetreat(state: GameState, factionId: FactionId): {
+  readonly destinationCityId: CityId; readonly survivors: number; readonly casualties: number;
+} | null {
+  const battle = state.battle;
+  if (battle?.formation === undefined) return null;
+  const attacker = factionId === battle.attackerFactionId;
+  const destination = attacker ? state.cities[battle.sourceCityId] : retreatCity(state, battle);
+  if (destination === undefined) return null;
+  const troops = Object.values(battle.units).filter((unit) => unit.factionId === factionId)
+    .reduce((sum, unit) => sum + unit.troops, 0);
+  const survivors = Math.min(troops - Math.ceil(troops / 10), Math.max(0, MAX_CITY_TROOPS - destination.troops));
+  return { destinationCityId: destination.id, survivors, casualties: troops - survivors };
+}
+
 function finishFormationBattle(
   state: GameState, rng: RngState, preceding: readonly DomainEvent[], battle: BattleState, attackerWins: boolean,
   cause: Extract<DomainEvent, { type: "battleResolved" }>["cause"],
@@ -2059,11 +2073,10 @@ function finishFormationBattle(
   let attackers = total(attackerFactionId);
   let defenders = total(defenderFactionId);
   if (cause === "retreat") {
-    const raw = total(losingFaction);
-    const casualties = Math.ceil(raw / 10);
-    if (attackerWins) defenders -= casualties;
-    else attackers -= casualties;
-    events.push({ type: "battleRetreated", battleId: battle.id, factionId: losingFaction, survivors: raw - casualties, casualties });
+    const estimate = estimateFormationRetreat(state, losingFaction)!;
+    if (attackerWins) defenders = estimate.survivors;
+    else attackers = estimate.survivors;
+    events.push({ type: "battleRetreated", battleId: battle.id, factionId: losingFaction, ...estimate });
   }
 
   if (attackerWins) {

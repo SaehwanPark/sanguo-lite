@@ -4,6 +4,7 @@ import {
   estimateBattleAttackCasualties,
   estimateBattleFireCasualties,
   estimateBattleTacticSuccessChance,
+  estimateFormationRetreat,
   estimateCityImprovementIncomeChange,
   estimateDiplomacySuccessChance,
   estimateGeneralRecruitmentSuccessChance,
@@ -341,7 +342,8 @@ export function App() {
     activeSessionIdRef.current = restored.persistence.sessionId;
     resumeOnLoad.current = play;
     setSession(restored);
-    setManualPlayerDefense(restored.monthProgress?.defensePolicy === "player");
+    setManualPlayerDefense(restored.monthProgress === null
+      ? restored.state.campaignRules.tactics !== undefined : restored.monthProgress.defensePolicy === "player");
     saveConflictRef.current = false;
     const factionId = restored.state.playerFactionId;
     setSelectedTargetFactionId(restored.scenario.factions.find((faction) => faction.id !== factionId)?.id ?? factionId);
@@ -623,7 +625,7 @@ export function App() {
         && session.state.battle?.defenderFactionId === session.state.playerFactionId
         && result.session.state.phase === "strategy"
         && result.events.some((item) => item.type === "battleResolved");
-      if (monthAdvanced) {
+      if (monthAdvanced && committed.state.campaignRules.tactics === undefined) {
         setManualPlayerDefense(false);
       }
       const resultNotice = pausedForManualDefense
@@ -1064,7 +1066,7 @@ export function App() {
               </button>
               <label className="manual-defense-toggle" data-testid="manual-defense-toggle">
                 <input type="checkbox" checked={manualPlayerDefense} onChange={(event) => setManualPlayerDefense(event.currentTarget.checked)} />
-                <span>수비전 직접 지휘</span>
+                <span>{state?.campaignRules.tactics === undefined ? "수비전 직접 지휘" : "수비전 처리 방식 확인"}</span>
               </label>
             </div>
           )}
@@ -1877,11 +1879,11 @@ function BattleMap({ state, playerColor, selectedGeneralId, selectedTargetGenera
 
   return (
     <div className="battle-map-wrap" data-testid="battle-map" data-state={isActivePlayer ? "player-turn" : "opponent-turn"}>
-      <div className="battle-map-meta"><div><span className="battle-round">{String(battle.round).padStart(2, "0")}</span><span><small>ROUND</small><strong>{battle.formation === undefined ? "전술 라운드" : `${battlefieldLabels[battle.formation.kind]} · ${battle.round}/12 라운드`}</strong></span></div><div className="battle-frontline"><span>{state.cities[battle.sourceCityId]?.name ?? "출진지"}</span><i /><span>{state.cities[battle.targetCityId]?.name ?? "전장"}</span></div><span className={`state-pill ${isActivePlayer ? "ready" : "muted"}`}>{isActivePlayer ? "아군 차례" : "상대 차례"}</span></div>
+      <div className="battle-map-meta"><div><span className="battle-round">{String(battle.round).padStart(2, "0")}</span><span><small>ROUND</small><strong>{battle.formation === undefined ? "전술 라운드" : `${battlefieldLabels[battle.formation.kind]} · ${battle.round}/12`}</strong></span></div><div className="battle-frontline"><span>{state.cities[battle.sourceCityId]?.name ?? "출진지"}</span><i /><span>{state.cities[battle.targetCityId]?.name ?? "전장"}</span></div><span className={`state-pill ${isActivePlayer ? "ready" : "muted"}`}>{isActivePlayer ? "아군 차례" : "상대 차례"}</span></div>
       <div className="battle-action-guidance" role="status" aria-live="polite" data-testid="battle-action-guidance">{guidance}</div>
       <svg className="battle-svg" viewBox={battle.formation === undefined ? "0 0 930 460" : "0 0 1135 575"} role="group" aria-label="전술 헥스 전장" data-testid="hex-map">
         <defs><pattern id="battle-grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M 22 0 L 0 0 0 22" fill="none" stroke="#cfbd9a" strokeOpacity=".05" strokeWidth="1" /></pattern></defs>
-        <rect x="0" y="0" width="930" height="460" fill="url(#battle-grid)" />
+        <rect width={battle.formation === undefined ? 930 : 1135} height={battle.formation === undefined ? 460 : 575} fill="url(#battle-grid)" />
         {battle.formation === undefined && <path d="M260 0 C300 125 230 240 305 460" className="battle-river" />}
         {battle.tiles.map((tile) => {
           const center = axialCenter(tile.position);
@@ -1947,12 +1949,12 @@ function BattleInspector({ state, selectedGeneralId, selectedTargetGeneralId, on
   const rally = unit === undefined ? null : { type: "useBattleTactic" as const, generalId: unit.generalId, tactic: "rally" as const };
   const wait = unit === undefined ? null : { type: "waitBattleUnit" as const, generalId: unit.generalId };
   const active = battle.activeFactionId === state.playerFactionId;
-  const retreatForce = battle.formation === undefined ? battle.units[battle.attackerGeneralId]?.troops ?? 0
-    : Object.values(battle.units).filter((candidate) => candidate.factionId === state.playerFactionId)
-      .reduce((sum, candidate) => sum + candidate.troops, 0);
-  const retreatCasualties = Math.ceil(retreatForce / 10);
-  const retreatSurvivors = retreatForce - retreatCasualties;
-  const retreatPreview = `${formatNumber(retreatSurvivors)}명 귀환 · ${formatNumber(retreatCasualties)}명 손실`;
+  const retreatEstimate = estimateFormationRetreat(state, state.playerFactionId);
+  const retreatForce = battle.units[battle.attackerGeneralId]?.troops ?? 0;
+  const retreatCasualties = retreatEstimate?.casualties ?? Math.ceil(retreatForce / 10);
+  const retreatSurvivors = retreatEstimate?.survivors ?? retreatForce - retreatCasualties;
+  const retreatDestination = retreatEstimate === null ? "" : `${state.cities[retreatEstimate.destinationCityId]?.name ?? ""}로 `;
+  const retreatPreview = `${retreatDestination}${formatNumber(retreatSurvivors)}명 귀환 · ${formatNumber(retreatCasualties)}명 손실`;
   const distance = unit === undefined || target === undefined ? null : battleDistance(unit.position, target.position);
   const fireChance = unit === undefined || target === undefined ? null : estimateBattleTacticSuccessChance(state, unit.generalId, target.generalId, "fire");
   const confuseChance = unit === undefined || target === undefined ? null : estimateBattleTacticSuccessChance(state, unit.generalId, target.generalId, "confuse");

@@ -155,7 +155,8 @@ export function summarizeDomainEvent(
   }
   if (event.type === "battleRetreated") {
     const battle = stateBefore?.battle?.id === event.battleId ? stateBefore.battle : undefined;
-    const returnRoute = battle === undefined ? "" : ` · ${cityName(battle.sourceCityId)} 귀환`;
+    const returnedTo = event.destinationCityId ?? battle?.sourceCityId;
+    const returnRoute = returnedTo === undefined ? "" : ` · ${cityName(returnedTo)} 귀환`;
     return `${factionName(event.factionId)} · ${battle === undefined ? "전장" : cityName(battle.targetCityId)} 퇴각${returnRoute} · ${formatNumber(event.survivors)}명 생존 · ${formatNumber(event.casualties)}명 손실`;
   }
   if (event.type === "battleResolved") {

@@ -42,6 +42,7 @@ export function BattleDeployment({ state, apply }: { state: GameState; apply: (c
           </li>)}</ul>
       </div>
     </div>
+    <p className="muted-note">{battle.initialAttackerTroops > battle.initialDefenderTroops ? "공격군 병력 우세" : battle.initialAttackerTroops === battle.initialDefenderTroops ? "양군 병력 대등" : "수비군 병력 우세"} · {kind === "fortress" ? "성채는 공격 피해를 줄입니다." : kind === "crossing" ? "강에서는 이동 비용이 늘어납니다." : kind === "mountain" ? "산지에서는 이동이 느리고 엄폐가 유리합니다." : "이동으로 거점을 선점할 수 있습니다."}</p>
     <p className="muted-note">{playerDefends ? "출전 장수에게 수비 병력을 균등 배분합니다." : "전장 전투와 주둔 병력 손실은 점령 후에도 반영됩니다."} 자동 해결 시 같은 전장 규칙으로 양측이 지휘합니다.</p>
     <div className="replace-actions">
       <button className="turn-button" type="button" disabled={defenders.length === 0} onClick={() => send("manual")} data-testid="battle-manual">직접 지휘</button>

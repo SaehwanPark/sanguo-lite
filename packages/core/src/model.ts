@@ -540,6 +540,7 @@ export type DomainEvent =
       readonly battleId: BattleId;
       readonly factionId: FactionId;
       readonly survivors: number;
+      readonly destinationCityId?: CityId;
       readonly casualties: number;
     }
   | {
