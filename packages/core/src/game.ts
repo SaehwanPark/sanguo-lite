@@ -170,6 +170,51 @@ export function estimateBattleFireCasualties(
   };
 }
 
+export type BattleTargetAction = "attackBattleUnit" | "shootBattleUnit" | "fire" | "confuse";
+type DamageRange = { readonly minimum: number; readonly maximum: number };
+
+/** Lists legal enemy targets and their outcomes without consuming the battle RNG. */
+export function listBattleTargets(state: GameState, generalId: GeneralId, action: BattleTargetAction) {
+  const context = getActiveBattleUnit(state, generalId);
+  if ("result" in context) return [];
+  const { battle, unit } = context;
+  return Object.values(battle.units)
+    .filter((target) => battleTargetError(battle, unit, target.generalId, action) === null)
+    .sort((left, right) => left.generalId.localeCompare(right.generalId))
+    .map((target) => {
+      const targetGeneralId = target.generalId;
+      if (action === "fire" || action === "confuse") {
+        return {
+          generalId: targetGeneralId, position: target.position,
+          command: { type: "useBattleTactic", generalId, tactic: action, targetGeneralId } as const,
+          successChance: estimateBattleTacticSuccessChance(state, generalId, targetGeneralId, action)!,
+          casualties: action === "fire" ? estimateBattleFireCasualties(state, generalId, targetGeneralId) : null,
+          counterCasualties: null,
+        };
+      }
+      const casualties = estimateBattleAttackCasualties(state, generalId, targetGeneralId, action === "shootBattleUnit")!;
+      const counterCasualties: DamageRange | null = action !== "attackBattleUnit" || battle.formation?.stronghold === undefined ? null : {
+        minimum: battleCounterCasualties(state, battle, unit, target, casualties.maximum),
+        maximum: battleCounterCasualties(state, battle, unit, target, casualties.minimum),
+      };
+      return {
+        generalId: targetGeneralId, position: target.position,
+        command: { type: action, attackerGeneralId: generalId, targetGeneralId } as const,
+        successChance: 100, casualties, counterCasualties,
+      };
+    });
+}
+
+function battleTargetError(battle: BattleState, unit: BattleUnit, targetGeneralId: GeneralId, action: BattleTargetAction): DomainError | null {
+  const target = battle.units[targetGeneralId];
+  if (target === undefined || target.factionId === unit.factionId || target.troops <= 0 || target.morale <= 0) {
+    return { code: "battle-unit-not-found", generalId: targetGeneralId };
+  }
+  const range = action === "attackBattleUnit" ? 1 : action === "confuse" ? 3 : 2;
+  return (action === "shootBattleUnit" && battle.formation === undefined) || hexDistance(unit.position, target.position) > range
+    ? { code: "battle-target-out-of-range", generalId: targetGeneralId } : null;
+}
+
 export function listDelegatedActions(state: GameState): readonly GameCommand[] {
   if (state.phase !== "strategy" || state.activeFactionId !== state.playerFactionId) {
     return [];
@@ -210,20 +255,16 @@ function listBattleCommands(state: GameState, factionId: FactionId): GameCommand
     }
     commands.push({ type: "waitBattleUnit", generalId: unit.generalId });
     for (const target of units) {
-      if (target.factionId === factionId || target.troops <= 0 || target.morale <= 0) {
-        continue;
-      }
-      const distance = hexDistance(unit.position, target.position);
-      if (distance <= 1) {
+      if (battleTargetError(battle, unit, target.generalId, "attackBattleUnit") === null) {
         commands.push({ type: "attackBattleUnit", attackerGeneralId: unit.generalId, targetGeneralId: target.generalId });
       }
-      if (distance <= 2 && battle.formation !== undefined) {
+      if (battleTargetError(battle, unit, target.generalId, "shootBattleUnit") === null) {
         commands.push({ type: "shootBattleUnit", attackerGeneralId: unit.generalId, targetGeneralId: target.generalId });
       }
-      if (distance <= 2) {
+      if (battleTargetError(battle, unit, target.generalId, "fire") === null) {
         commands.push({ type: "useBattleTactic", generalId: unit.generalId, tactic: "fire", targetGeneralId: target.generalId });
       }
-      if (distance <= 3) {
+      if (battleTargetError(battle, unit, target.generalId, "confuse") === null) {
         commands.push({ type: "useBattleTactic", generalId: unit.generalId, tactic: "confuse", targetGeneralId: target.generalId });
       }
     }
@@ -280,7 +321,7 @@ function reachableBattlePositions(battle: BattleState, unit: BattleUnit, movemen
       if (tile === undefined || occupied.has(key)) {
         continue;
       }
-      const nextCost = currentCost + movementCost(tile.terrain);
+      const nextCost = currentCost + movementCost(tile.terrain, battle.formation?.stronghold !== undefined);
       if (nextCost > movementBudget || nextCost >= (costs.get(key) ?? Number.POSITIVE_INFINITY)) {
         continue;
       }
@@ -294,7 +335,8 @@ function reachableBattlePositions(battle: BattleState, unit: BattleUnit, movemen
     .sort((left, right) => left.r - right.r || left.q - right.q);
 }
 
-function movementCost(terrain: BattleTerrain): number {
+function movementCost(terrain: BattleTerrain, fortified: boolean): number {
+  if (terrain === "hill" && fortified) return Number.POSITIVE_INFINITY;
   return terrain === "forest" || terrain === "hill" || terrain === "river" ? 2 : 1;
 }
 
@@ -1448,7 +1490,8 @@ function march(
     activeFactionId: faction.id,
     attackerGeneralId: general.id,
     defenderGeneralId: defender.id,
-    ...(layout === undefined ? {} : { formation: { kind, objective: layout.objective, control: "pending" as const, attackerHeld: false } }),
+    ...(layout === undefined ? {} : { formation: { kind, objective: layout.objective, control: "pending" as const, attackerHeld: false,
+      ...(layout.stronghold === undefined ? {} : { stronghold: layout.stronghold }) } }),
     ...(defendingGeneral === undefined ? { garrisonDefender: true as const } : {}),
     initialAttackerTroops: troops,
     initialDefenderTroops: targetCity.troops,
@@ -1667,25 +1710,23 @@ function attackBattleUnit(
     return context.result;
   }
   const { battle, unit: attacker } = context;
-  const target = battle.units[targetGeneralId];
-  if (target === undefined || target.factionId === attacker.factionId || target.troops <= 0 || target.morale <= 0) {
-    return reject({ code: "battle-unit-not-found", generalId: targetGeneralId });
-  }
-  const distance = hexDistance(attacker.position, target.position);
-  if (ranged ? battle.formation === undefined || distance > 2 : distance > 1) {
-    return reject({ code: "battle-target-out-of-range", generalId: targetGeneralId });
-  }
+  const targetError = battleTargetError(battle, attacker, targetGeneralId, ranged ? "shootBattleUnit" : "attackBattleUnit");
+  if (targetError !== null) return reject(targetError);
+  const target = battle.units[targetGeneralId]!;
 
   const attackerGeneral = state.generals[attackerGeneralId]!;
   const roll = nextInt(rng, 80, 120);
   const targetTerrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
   const casualties = calculateBattleAttackCasualties(attacker.troops, attackerGeneral.stats.might, target.troops, targetTerrain, roll.value, ranged);
   const moraleLoss = Math.max(1, Math.ceil(casualties / 250));
+  const counterCasualties = ranged ? 0 : battleCounterCasualties(state, battle, attacker, target, casualties);
+  const counterMoraleLoss = Math.ceil(counterCasualties / 250);
   const updatedBattle: BattleState = {
     ...battle,
     units: {
       ...battle.units,
-      [attackerGeneralId]: { ...attacker, actedThisRound: true },
+      [attackerGeneralId]: { ...attacker, actedThisRound: true,
+        troops: attacker.troops - counterCasualties, morale: Math.max(0, attacker.morale - counterMoraleLoss) },
       [targetGeneralId]: {
         ...target,
         troops: target.troops - casualties,
@@ -1702,6 +1743,7 @@ function attackBattleUnit(
     moraleLoss,
     roll: roll.value,
     ...(ranged ? { ranged: true as const } : {}),
+    ...(counterCasualties === 0 ? {} : { counterCasualties, counterMoraleLoss }),
   };
   const nextState = { ...state, battle: updatedBattle };
   return resolveRoutedBattle(nextState, roll.nextState, [event]) ?? {
@@ -1710,6 +1752,15 @@ function attackBattleUnit(
     nextRng: roll.nextState,
     events: [event],
   };
+}
+
+function battleCounterCasualties(state: GameState, battle: BattleState, attacker: BattleUnit, target: BattleUnit, casualties: number): number {
+  const survivors = target.troops - casualties;
+  if (battle.formation?.stronghold === undefined || survivors <= 0 || target.morale <= Math.ceil(casualties / 250)
+    || target.confusedUntilRound === battle.round) return 0;
+  const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(attacker.position))?.terrain ?? "plain";
+  const might = state.generals[target.generalId]!.stats.might;
+  return Math.min(attacker.troops, Math.floor(survivors * (50 + might) / 1_000 * .35 * terrainDefense(terrain)));
 }
 
 function terrainDefense(terrain: BattleTerrain): number {
@@ -1814,15 +1865,9 @@ function useBattleTactic(
   if (targetGeneralId === undefined) {
     return reject({ code: "battle-tactic-target-required", tactic });
   }
-  const target = battle.units[targetGeneralId];
-  if (target === undefined || target.factionId === unit.factionId || target.troops <= 0 || target.morale <= 0) {
-    return reject({ code: "battle-unit-not-found", generalId: targetGeneralId });
-  }
-  const distance = hexDistance(unit.position, target.position);
-  const maximumRange = tactic === "fire" ? 2 : 3;
-  if (distance > maximumRange) {
-    return reject({ code: "battle-target-out-of-range", generalId: targetGeneralId });
-  }
+  const targetError = battleTargetError(battle, unit, targetGeneralId, tactic);
+  if (targetError !== null) return reject(targetError);
+  const target = battle.units[targetGeneralId]!;
 
   const targetGeneral = state.generals[targetGeneralId]!;
   const tacticsBonus = traitBonus(state, general, "tactics");
@@ -1914,6 +1959,9 @@ function endBattleTurn(state: GameState, rng: RngState): StepGameResult {
   const round = battle.round + 1;
   const units = Object.fromEntries(Object.entries(battle.units).map(([id, unit]) => [id, {
     ...unit,
+    morale: formation?.stronghold !== undefined && unit.factionId === battle.defenderFactionId
+      && unit.troops > 0 && unit.morale > 0 && coordinateKey(unit.position) === coordinateKey(formation.stronghold)
+      ? Math.min(100, unit.morale + 5) : unit.morale,
     actedThisRound: false,
     confusedUntilRound: unit.confusedUntilRound !== null && unit.confusedUntilRound < round ? null : unit.confusedUntilRound,
   }]));

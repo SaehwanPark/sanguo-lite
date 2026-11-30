@@ -111,6 +111,7 @@ export type BattleControl = "manual" | "automatic";
 export interface BattlefieldLayout {
   readonly kind: BattlefieldKind;
   readonly objective: HexCoordinate;
+  readonly stronghold?: HexCoordinate;
   readonly attacker: readonly HexCoordinate[];
   readonly defender: readonly HexCoordinate[];
   readonly terrain: readonly (HexCoordinate & { readonly terrain: BattleTerrain })[];
@@ -129,6 +130,7 @@ export interface BattleAssignment {
 export interface FormationBattle {
   readonly kind: BattlefieldKind;
   readonly objective: HexCoordinate;
+  readonly stronghold?: HexCoordinate;
   readonly control: "pending" | BattleControl;
   readonly attackerHeld: boolean;
 }
@@ -485,6 +487,8 @@ export type DomainEvent =
       readonly moraleLoss: number;
       readonly roll: number;
       readonly ranged?: true;
+      readonly counterCasualties?: number;
+      readonly counterMoraleLoss?: number;
     }
   | {
       readonly type: "battleTacticResolved";
