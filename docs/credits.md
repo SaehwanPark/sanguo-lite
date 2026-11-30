@@ -13,7 +13,7 @@
 
 작업 WAV와 번들 MP3는 `python3 scripts/generate-audio.py --masters /tmp/sanguo-wav --assets packages/web/public/audio`로 재생성한다. Python 3와 FFmpeg의 MP3 인코더가 필요하다. 제작 소스와 배포 자산은 저장소에 포함된다.
 
-로컬 빌드에 아래 두 트랙을 넣으면 내정·외교·타이틀과 전투에 각각 사용한다. 각 파일을 원본 이름으로 `packages/web/src/audio-local/`에 복사한 뒤 `npm run dev` 또는 `npm run build:web`를 실행한다. 공개 소스 체크아웃에서는 기본 합성 음원을 사용한다. 외부 음악에는 [Pixabay 콘텐츠 라이선스](https://pixabay.com/service/terms/#license)가 적용된다.
+로컬 빌드에 아래 두 트랙을 넣으면 내정·외교·타이틀과 전투에 각각 사용한다. 저장소 루트에서 `npm run music:setup`을 실행하면 각 Pixabay 곡 페이지를 열고, 내려받은 MP3 경로를 물어본 뒤 `packages/web/src/audio-local/`에 필요한 이름으로 복사한다. 페이지에서 **Free download**를 직접 눌러 파일을 받은 다음 터미널에 파일 경로를 붙여 넣으면 된다. 기존 파일을 바꾸려면 `npm run music:setup -- --force`를 사용한다. 설치 후 `npm run dev` 또는 `npm run build:web`를 실행한다. 공개 소스 체크아웃에서는 기본 합성 음원을 사용한다. 외부 음악에는 [Pixabay 콘텐츠 라이선스](https://pixabay.com/service/terms/#license)가 적용된다.
 
 | 장면 | 외부 트랙 |
 | --- | --- |
