@@ -27,182 +27,146 @@ export type AutomaticActionsPlan =
       readonly error: DomainError;
     };
 
+export interface MonthProgress {
+  readonly aiPolicy: AiPolicy;
+  readonly defensePolicy: DefensePolicy;
+  readonly factionIndex: number;
+  readonly remainingCities: readonly CityId[] | null;
+  readonly marched: boolean;
+  readonly battleCommands: number;
+}
+
+export function beginMonthClose(aiPolicy: AiPolicy, defensePolicy: DefensePolicy): MonthProgress {
+  return { aiPolicy, defensePolicy, factionIndex: 0, remainingCities: null, marched: false, battleCommands: 0 };
+}
+
+interface MonthCommand {
+  readonly command: GameCommand;
+  readonly progress: MonthProgress | null;
+}
+
+/** Selects the next command at a committed boundary. Null means play stops for player input or an ending. */
+export function nextMonthCommand(state: GameState, progress: MonthProgress): MonthCommand | null {
+  if (state.phase === "battle" && state.battle !== null) {
+    const { defenderFactionId } = state.battle;
+    if (progress.defensePolicy === "player" && defenderFactionId === state.playerFactionId) {
+      const command = nextOpponentBattleCommand(state);
+      return command === null ? null : { command, progress };
+    }
+    const command = nextAutomatedBattleCommand(state, progress.battleCommands);
+    return command === null ? null : {
+      command,
+      progress: { ...progress, battleCommands: progress.battleCommands + 1 },
+    };
+  }
+  if (state.phase !== "strategy") return null;
+
+  const delegated = listDelegatedActions(state)[0];
+  if (progress.factionIndex === 0 && progress.remainingCities === null && delegated !== undefined) {
+    return { command: delegated, progress };
+  }
+  if (progress.aiPolicy === "passive") return { command: { type: "endTurn" }, progress: null };
+
+  const factionIds = Object.values(state.factions).map((faction) => faction.id)
+    .sort().filter((factionId) => factionId !== state.playerFactionId);
+  let { factionIndex, remainingCities, marched } = progress;
+  for (; factionIndex < factionIds.length; factionIndex += 1) {
+    const factionId = factionIds[factionIndex]!;
+    const aiState = { ...state, activeFactionId: factionId };
+    const legal = listLegalCommands(aiState, factionId);
+    const cityIds = remainingCities ?? Object.values(state.cities)
+      .filter((city) => city.factionId === factionId)
+      .map((city) => city.id)
+      .sort();
+    for (const [index, cityId] of cityIds.entries()) {
+      const action = chooseAiCityAction(aiState, factionId, cityId, legal);
+      if (action === null || (action.type === "march" && marched)) continue;
+      return {
+        command: { type: "aiAction", factionId, command: action },
+        progress: {
+          ...progress, factionIndex, remainingCities: cityIds.slice(index + 1),
+          marched: marched || action.type === "march", battleCommands: 0,
+        },
+      };
+    }
+    const diplomacy = chooseAiDiplomacyAction(aiState, factionId, legal);
+    remainingCities = null;
+    marched = false;
+    if (diplomacy !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: diplomacy },
+        progress: { ...progress, factionIndex: factionIndex + 1, remainingCities, marched, battleCommands: 0 },
+      };
+    }
+  }
+  return { command: { type: "endTurn" }, progress: null };
+}
+
+export function nextPlayerBattleCommand(state: GameState): GameCommand | null {
+  if (state.phase !== "battle" || state.battle?.activeFactionId !== state.playerFactionId) return null;
+  const legal = listLegalCommands(state, state.playerFactionId);
+  const hasActed = Object.values(state.battle.units)
+    .some((unit) => unit.factionId === state.playerFactionId && unit.actedThisRound);
+  return hasActed && !legal.some(isUnitBattleAction) ? { type: "endBattleTurn" } : null;
+}
+
+export function nextOpponentBattleCommand(state: GameState): GameCommand | null {
+  if (state.phase !== "battle" || state.battle === null) return null;
+  const factionId = state.battle.activeFactionId;
+  if (factionId === state.playerFactionId) return null;
+  const legal = listLegalCommands(state, factionId);
+  const hasActed = Object.values(state.battle.units).some((unit) => unit.factionId === factionId && unit.actedThisRound);
+  return hasActed ? { type: "endBattleTurn" } : chooseAutomaticBattleCommand(state, factionId, legal, 0);
+}
+
+function isUnitBattleAction(command: GameCommand): boolean {
+  return command.type === "moveBattleUnit" || command.type === "waitBattleUnit"
+    || command.type === "attackBattleUnit" || command.type === "useBattleTactic";
+}
+
+function nextAutomatedBattleCommand(state: GameState, index: number): GameCommand | null {
+  if (state.phase !== "battle" || state.battle === null) return null;
+  const { activeFactionId, attackerFactionId } = state.battle;
+  if (index >= MAX_AUTOMATED_BATTLE_COMMANDS) {
+    return activeFactionId === attackerFactionId ? { type: "retreatBattle" } : { type: "endBattleTurn" };
+  }
+  return chooseAutomaticBattleCommand(state, activeFactionId, listLegalCommands(state, activeFactionId), index);
+}
+
 export function planAutomaticActions(
   initialState: GameState,
   initialRng: RngState,
   aiPolicy: AiPolicy = "auto",
   defensePolicy: DefensePolicy = "automatic",
 ): AutomaticActionsPlan {
-  let state = initialState;
-  let rng = initialRng;
-  const commands: GameCommand[] = [];
-  let failure: Extract<AutomaticActionsPlan, { readonly ok: false }> | null = null;
-
-  const apply = (command: GameCommand): boolean => {
-    const result = stepGame(state, command, rng);
-    if (!result.ok) {
-      failure = { ok: false, command, error: result.error };
-      return false;
-    }
-    commands.push(command);
-    state = result.nextState;
-    rng = result.nextRng;
-    return true;
-  };
-  const getState = (): GameState => state;
-
-  while (state.phase === "strategy") {
-    const command = listDelegatedActions(state)[0];
-    if (command === undefined) {
-      break;
-    }
-    if (!apply(command)) {
-      return failure!;
-    }
-  }
-
-  if (aiPolicy === "auto") {
-    const factionIds = Object.keys(state.factions).sort()
-      .filter((factionId) => factionId !== state.playerFactionId);
-    for (const factionId of factionIds) {
-      const cityIds = Object.values(state.cities)
-        .filter((city) => city.factionId === factionId)
-        .map((city) => city.id)
-        .sort();
-      let marchedThisTurn = false;
-      for (const cityId of cityIds) {
-        if (state.phase !== "strategy") {
-          break;
-        }
-        const aiState = { ...state, activeFactionId: factionId as FactionId };
-        const legal = listLegalCommands(aiState, factionId as FactionId);
-        const action = chooseAiCityAction(aiState, factionId as FactionId, cityId, legal);
-        if (action?.type === "march" && marchedThisTurn) {
-          continue;
-        }
-        if (action === null) {
-          continue;
-        }
-        const command: GameCommand = { type: "aiAction", factionId: factionId as FactionId, command: action };
-        if (!apply(command)) {
-          return failure!;
-        }
-        if (action.type === "march") {
-          marchedThisTurn = true;
-        }
-        if (getState().phase === "battle") {
-          const battle = state.battle;
-          const intervene = defensePolicy === "player"
-            && battle?.defenderFactionId === initialState.playerFactionId;
-          const battlePlan = intervene
-            ? planAutomaticBattleTurn(state, rng)
-            : planAutomaticBattleActions(state, rng);
-          if (!battlePlan.ok) {
-            return battlePlan;
-          }
-          commands.push(...battlePlan.commands);
-          state = battlePlan.nextState;
-          rng = battlePlan.nextRng;
-        }
-      }
-
-      if (state.phase !== "strategy") {
-        break;
-      }
-      const aiState = { ...state, activeFactionId: factionId as FactionId };
-      const legal = listLegalCommands(aiState, factionId as FactionId);
-      const diplomacy = chooseAiDiplomacyAction(aiState, factionId as FactionId, legal);
-      if (diplomacy !== null) {
-        const command: GameCommand = { type: "aiAction", factionId: factionId as FactionId, command: diplomacy };
-        if (!apply(command)) {
-          return failure!;
-        }
-      }
-    }
-  }
-
-  return { ok: true, commands, nextState: state, nextRng: rng };
+  let progress = beginMonthClose(aiPolicy, defensePolicy);
+  return planCommands(initialState, initialRng, (state) => {
+    const next = nextMonthCommand(state, progress);
+    if (next === null || next.progress === null) return null;
+    progress = next.progress;
+    return next.command;
+  });
 }
 
 export function planAutomaticBattleActions(initialState: GameState, initialRng: RngState): AutomaticActionsPlan {
-  let state = initialState;
-  let rng = initialRng;
-  const commands: GameCommand[] = [];
-  let failure: Extract<AutomaticActionsPlan, { readonly ok: false }> | null = null;
-
-  const apply = (command: GameCommand): boolean => {
-    const result = stepGame(state, command, rng);
-    if (!result.ok) {
-      failure = { ok: false, command, error: result.error };
-      return false;
-    }
-    commands.push(command);
-    state = result.nextState;
-    rng = result.nextRng;
-    return true;
-  };
-
-  for (let index = 0; index < MAX_AUTOMATED_BATTLE_COMMANDS; index += 1) {
-    if (state.phase !== "battle" || state.battle === null) {
-      return { ok: true, commands, nextState: state, nextRng: rng };
-    }
-    const factionId = state.battle.activeFactionId;
-    const legal = listLegalCommands(state, factionId);
-    const command = chooseAutomaticBattleCommand(state, factionId, legal, index);
-    if (!apply(command)) {
-      return failure!;
-    }
-  }
-
-  if (state.phase === "battle" && state.battle !== null) {
-    let factionId = state.battle.activeFactionId;
-    const attackerFactionId = state.battle.attackerFactionId;
-    if (factionId !== attackerFactionId) {
-      if (!apply({ type: "endBattleTurn" })) {
-        return failure!;
-      }
-      factionId = state.battle?.activeFactionId ?? factionId;
-    }
-    if (factionId === attackerFactionId && !apply({ type: "retreatBattle" })) {
-      return failure!;
-    }
-  }
-  return { ok: true, commands, nextState: state, nextRng: rng };
+  let index = 0;
+  return planCommands(initialState, initialRng, (state) => nextAutomatedBattleCommand(state, index++));
 }
 
-export function planAutomaticBattleTurn(initialState: GameState, initialRng: RngState): AutomaticActionsPlan {
-  const battle = initialState.battle;
-  if (initialState.phase !== "battle" || battle === null) {
-    return { ok: true, commands: [], nextState: initialState, nextRng: initialRng };
-  }
-
+function planCommands(
+  initialState: GameState,
+  initialRng: RngState,
+  nextCommand: (state: GameState) => GameCommand | null,
+): AutomaticActionsPlan {
   let state = initialState;
   let rng = initialRng;
-  const factionId = battle.activeFactionId;
   const commands: GameCommand[] = [];
-  const apply = (command: GameCommand): DomainError | null => {
+  for (let command = nextCommand(state); command !== null; command = nextCommand(state)) {
     const result = stepGame(state, command, rng);
-    if (!result.ok) {
-      return result.error;
-    }
+    if (!result.ok) return { ok: false, command, error: result.error };
     commands.push(command);
     state = result.nextState;
     rng = result.nextRng;
-    return null;
-  };
-
-  const legal = listLegalCommands(state, factionId);
-  const action = chooseAutomaticBattleCommand(state, factionId, legal, 0);
-  const actionError = apply(action);
-  if (actionError !== null) {
-    return { ok: false, command: action, error: actionError };
-  }
-  if (state.phase === "battle" && state.battle?.activeFactionId === factionId) {
-    const endTurn: GameCommand = { type: "endBattleTurn" };
-    const endTurnError = apply(endTurn);
-    if (endTurnError !== null) {
-      return { ok: false, command: endTurn, error: endTurnError };
-    }
   }
   return { ok: true, commands, nextState: state, nextRng: rng };
 }

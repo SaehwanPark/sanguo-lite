@@ -352,3 +352,55 @@ test("waiting after the final friendly action automatically plays the opponent a
   assert.equal(waited.session.state.battle?.round, 2);
   await auditBrowserReplay(waited.session.replay);
 });
+
+test("direct defense resumes the exact remaining month in the browser and MCP", async () => {
+  const caseScenario = structuredClone(scenario);
+  caseScenario.events[0].choices = [{ id: "acknowledge", label: "보고 확인", hint: "계속", effects: [] }];
+  const source = JSON.stringify(caseScenario);
+  const manager = new GameSessionManager(new Map([[scenario.id, {
+    scenario: caseScenario, digest: createHash("sha256").update(source).digest("hex"),
+  }]]));
+  let browser = await createBrowserSession(caseScenario, source, 809, "fac_cao");
+  const created = manager.createSession(scenario.id, 809, "fac_cao");
+  assert.equal(created.ok, true);
+  const id = created.value.sessionId;
+  const run = (command, options) => {
+    const web = applyBrowserCommand(browser, command, options);
+    assert.equal(web.ok, true, web.error);
+    const mcp = manager.applyCommand(id, command, options);
+    assert.equal(mcp.ok, true, mcp.error);
+    browser = web.session;
+    assert.deepEqual(mcp.value.state, browser.state);
+    assert.deepEqual(manager.exportReplay(id).value.replay, browser.replay);
+  };
+  const reopen = async () => {
+    const persisted = JSON.parse(JSON.stringify({ ...browser.persistence, monthProgress: browser.monthProgress }));
+    const restored = await restoreBrowserSession(caseScenario, source, browser.replay, persisted);
+    assert.ok(restored);
+    assert.deepEqual(restored.monthProgress, browser.monthProgress);
+    browser = restored;
+  };
+
+  run({ type: "improveCityCommerce", cityId: "city_xuchang" });
+  run({ type: "transportTroops", sourceCityId: "city_chenliu", targetCityId: "city_xuchang", count: 3_000 });
+  run({ type: "endTurn" }, { manualPlayerDefense: true });
+  assert.equal(browser.state.battle.activeFactionId, browser.state.playerFactionId);
+  assert.equal(browser.monthProgress.marched, true);
+  await reopen();
+
+  for (let turn = 0; browser.state.phase === "battle" && turn < 40; turn += 1) {
+    run({ type: "waitBattleUnit", generalId: browser.state.battle.defenderGeneralId });
+  }
+  assert.equal(browser.state.phase, "strategy");
+  assert.equal(browser.state.month, 1);
+  await reopen();
+  run({ type: "endTurn" });
+  assert.equal(browser.state.month, 2);
+  assert.equal(browser.monthProgress, null);
+  assert.equal(browser.replay.commands.filter(({ command }) =>
+    command.type === "aiAction" && command.command.type === "march").length, 1);
+  assert.equal(browser.state.phase, "event");
+  await reopen();
+  run(listLegalCommands(browser.state, browser.state.playerFactionId)[0]);
+  assert.equal(manager.auditReplay(JSON.stringify(browser.replay)).value.matches, true);
+});

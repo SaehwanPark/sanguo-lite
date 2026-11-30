@@ -1,8 +1,11 @@
 import {
-  planAutomaticActions,
-  planAutomaticBattleTurn,
+  beginMonthClose,
+  nextMonthCommand,
+  nextOpponentBattleCommand,
+  nextPlayerBattleCommand,
+  type MonthProgress,
 } from "../../core/src/automation.js";
-import { listLegalCommands, stepGame } from "../../core/src/game.js";
+import { stepGame } from "../../core/src/game.js";
 import { createRng } from "../../core/src/rng.js";
 import { createInitialState } from "../../core/src/state.js";
 import type {
@@ -26,6 +29,7 @@ export interface BrowserSessionPersistence {
   readonly sessionId: string;
   readonly revision: number;
   readonly allowReplacement: boolean;
+  readonly monthProgress?: MonthProgress | null;
 }
 
 export interface BrowserGameSession {
@@ -34,6 +38,7 @@ export interface BrowserGameSession {
   readonly rng: RngState;
   readonly replay: ReplayDocument;
   readonly persistence: BrowserSessionPersistence;
+  readonly monthProgress: MonthProgress | null;
   readonly restoreMode: "new" | "replayed" | "checkpoint";
 }
 
@@ -43,6 +48,7 @@ export interface SavedGameRecord {
   readonly revision: number;
   readonly savedAt: string;
   readonly replay: ReplayDocument;
+  readonly monthProgress?: MonthProgress | null;
 }
 
 export type SavedGameLoadResult =
@@ -110,7 +116,7 @@ export async function createBrowserSession(
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
   };
-  return { scenario, state, rng, replay, persistence, restoreMode: "new" };
+  return { scenario, state, rng, replay, persistence, monthProgress: persistence.monthProgress ?? null, restoreMode: "new" };
 }
 
 export async function restoreBrowserSession(
@@ -150,173 +156,95 @@ export async function restoreBrowserSession(
   }
 }
 
+export interface BrowserCommandBoundary {
+  readonly session: BrowserGameSession;
+  readonly command: GameCommand;
+  readonly automatic: boolean;
+  readonly outcome: ReplayOutcome;
+  readonly events: readonly DomainEvent[];
+}
+
+/** The consumer commits each yielded result before advancing the iterator or publishing it. */
+export function* advanceBrowserCommand(
+  session: BrowserGameSession,
+  command: GameCommand | null,
+  options: { readonly manualPlayerDefense?: boolean } = {},
+): Generator<BrowserCommandBoundary, string | null> {
+  if (session.state.phase === "ended") return "캠페인이 종료되어 더 이상 명령을 실행할 수 없습니다.";
+  if (command?.type === "aiAction" || command?.type === "delegatedAction") return "자동 행동은 턴 종료 정책이 생성합니다.";
+
+  let current = session;
+  const monthClosing = (command?.type === "endTurn" || command === null) && current.state.phase === "strategy";
+  if (monthClosing) {
+    const defensePolicy = options.manualPlayerDefense === undefined
+      ? current.monthProgress?.defensePolicy ?? "automatic"
+      : options.manualPlayerDefense ? "player" : "automatic";
+    current = {
+      ...current,
+      monthProgress: { ...(current.monthProgress ?? beginMonthClose("auto", defensePolicy)), defensePolicy },
+    };
+  } else if (command !== null) {
+    if (current.monthProgress !== null && current.state.phase === "strategy") {
+      return "월 마감을 이어간 뒤 다른 전략 명령을 실행할 수 있습니다.";
+    }
+    const result = applyBoundary(current, command, false, current.monthProgress);
+    yield result;
+    if (!result.outcome.ok) return `명령이 거절되었습니다: ${result.outcome.error.code}`;
+    current = result.session;
+  }
+
+  const continueMonth = monthClosing || (command === null && session.monthProgress !== null
+    && session.monthProgress.defensePolicy === "automatic");
+  while (true) {
+    const progress = current.monthProgress;
+    const month = continueMonth && progress !== null ? nextMonthCommand(current.state, progress) : null;
+    const next = month?.command ?? (continueMonth ? null
+      : nextPlayerBattleCommand(current.state) ?? nextOpponentBattleCommand(current.state));
+    if (next === null) return null;
+    const result = applyBoundary(current, next, next.type !== "endTurn", month === null ? progress : month.progress);
+    if (!result.outcome.ok) return `자동 명령 '${next.type}'이 거절되었습니다: ${result.outcome.error.code}`;
+    yield result;
+    current = result.session;
+  }
+}
+
+function applyBoundary(
+  session: BrowserGameSession,
+  command: GameCommand,
+  automatic: boolean,
+  progress: MonthProgress | null,
+): BrowserCommandBoundary {
+  const recorded = appendCommand(session, command);
+  const nextProgress = recorded.session.state.phase === "ended" ? null : progress;
+  return {
+    ...recorded,
+    command,
+    automatic,
+    session: { ...recorded.session, monthProgress: nextProgress },
+  };
+}
+
 export function applyBrowserCommand(
   session: BrowserGameSession,
   command: GameCommand,
   options: { readonly manualPlayerDefense?: boolean } = {},
 ): BrowserApplyResult {
-  if (session.state.phase === "ended") {
-    return {
-      ok: false,
-      session,
-      error: "캠페인이 종료되어 더 이상 명령을 실행할 수 없습니다.",
-      events: [],
-      automaticCommands: [],
-    };
-  }
-  if (command.type === "aiAction" || command.type === "delegatedAction") {
-    return {
-      ok: false,
-      session,
-      error: "자동 행동은 턴 종료 정책이 생성합니다.",
-      events: [],
-      automaticCommands: [],
-    };
-  }
-
+  const actions = advanceBrowserCommand(session, command, options);
+  const automaticCommands: GameCommand[] = [];
+  const events: DomainEvent[] = [];
   let current = session;
-  let automaticCommands: GameCommand[] = [];
-  let events: DomainEvent[] = [];
-  if (command.type === "endTurn") {
-    const plan = planAutomaticActions(current.state, current.rng, "auto", options.manualPlayerDefense ? "player" : "automatic");
-    if (!plan.ok) {
-      return {
-        ok: false,
-        session,
-        error: `자동 진행을 완료하지 못했습니다 ('${plan.command.type}', ${plan.error.code}). 현재 판은 그대로 보존했습니다. 화면에서 가능한 명령을 확인해 진행을 이어가세요.`,
-        events: [],
-        automaticCommands,
-      };
+  let commandIndex = session.replay.commands.length;
+  for (let step = actions.next(); ; step = actions.next()) {
+    if (step.done) {
+      return step.value === null
+        ? { ok: true, session: current, commandIndex, outcome: { ok: true }, events, automaticCommands }
+        : { ok: false, session: current, error: step.value, events, automaticCommands };
     }
-    for (const automaticCommand of plan.commands) {
-      const recorded = appendCommand(current, automaticCommand);
-      current = recorded.session;
-      automaticCommands.push(automaticCommand);
-      events = [...events, ...recorded.events];
-      if (!recorded.outcome.ok) {
-        return {
-          ok: false,
-          session: current,
-          error: `자동 명령 '${automaticCommand.type}'이 거절되었습니다: ${recorded.outcome.error.code}`,
-          events,
-          automaticCommands,
-        };
-      }
-    }
-    if (current.state.phase === "ended") {
-      const lastCommandIndex = current.replay.commands.at(-1)?.index ?? current.replay.commands.length - 1;
-      return {
-        ok: true,
-        session: current,
-        commandIndex: lastCommandIndex,
-        outcome: { ok: true },
-        events,
-        automaticCommands,
-      };
-    }
-    if (options.manualPlayerDefense
-      && current.state.phase === "battle"
-      && current.state.battle?.defenderFactionId === current.state.playerFactionId
-      && current.state.battle.activeFactionId === current.state.playerFactionId) {
-      return {
-        ok: true,
-        session: current,
-        commandIndex: Math.max(0, current.replay.commands.length - 1),
-        outcome: { ok: true },
-        events,
-        automaticCommands,
-      };
-    }
+    current = step.value.session;
+    events.push(...step.value.events);
+    if (step.value.automatic) automaticCommands.push(step.value.command);
+    if (!step.value.automatic || command.type === "endTurn") commandIndex = current.replay.commands.length - 1;
   }
-
-  const commandIndex = current.replay.commands.length;
-  const recorded = appendCommand(current, command);
-  current = recorded.session;
-  events = [...events, ...recorded.events];
-  if (!recorded.outcome.ok) {
-    return {
-      ok: false,
-      session: current,
-      error: `명령이 거절되었습니다: ${recorded.outcome.error.code}`,
-      events,
-      automaticCommands,
-    };
-  }
-
-  const isPlayerBattleAction = command.type === "moveBattleUnit"
-    || command.type === "waitBattleUnit"
-    || command.type === "attackBattleUnit"
-    || command.type === "useBattleTactic";
-  let shouldRunOpponentTurn = command.type === "endBattleTurn";
-  if (recorded.outcome.ok && isPlayerBattleAction
-    && session.state.phase === "battle"
-    && session.state.battle?.activeFactionId === session.state.playerFactionId
-    && current.state.phase === "battle"
-    && current.state.battle?.activeFactionId === current.state.playerFactionId) {
-    const remainingActions = listLegalCommands(current.state, current.state.playerFactionId).some((candidate) =>
-      candidate.type === "moveBattleUnit"
-      || candidate.type === "waitBattleUnit"
-      || candidate.type === "attackBattleUnit"
-      || candidate.type === "useBattleTactic");
-    if (!remainingActions) {
-      const automaticEndTurn = appendCommand(current, { type: "endBattleTurn" });
-      current = automaticEndTurn.session;
-      automaticCommands.push({ type: "endBattleTurn" });
-      events = [...events, ...automaticEndTurn.events];
-      if (!automaticEndTurn.outcome.ok) {
-        return {
-          ok: false,
-          session: current,
-          error: `자동 전술 명령 'endBattleTurn'이 거절되었습니다: ${automaticEndTurn.outcome.error.code}`,
-          events,
-          automaticCommands,
-        };
-      }
-      shouldRunOpponentTurn = true;
-    }
-  }
-
-  if (shouldRunOpponentTurn) {
-    for (let turn = 0; turn < 2; turn += 1) {
-      if (current.state.phase !== "battle" || current.state.battle?.activeFactionId === current.state.playerFactionId) {
-        break;
-      }
-      const battlePlan = planAutomaticBattleTurn(current.state, current.rng);
-      if (!battlePlan.ok) {
-        return {
-          ok: false,
-          session: current,
-          error: `자동 전술 명령 '${battlePlan.command.type}'이 거절되었습니다: ${battlePlan.error.code}`,
-          events,
-          automaticCommands,
-        };
-      }
-      for (const automaticCommand of battlePlan.commands) {
-        const automaticResult = appendCommand(current, automaticCommand);
-        current = automaticResult.session;
-        automaticCommands.push(automaticCommand);
-        events = [...events, ...automaticResult.events];
-        if (!automaticResult.outcome.ok) {
-          return {
-            ok: false,
-            session: current,
-            error: `자동 전술 명령 '${automaticCommand.type}'이 거절되었습니다: ${automaticResult.outcome.error.code}`,
-            events,
-            automaticCommands,
-          };
-        }
-      }
-    }
-  }
-
-  return {
-    ok: true,
-    session: current,
-    commandIndex,
-    outcome: recorded.outcome,
-    events,
-    automaticCommands,
-  };
 }
 
 function appendCommand(
@@ -362,7 +290,9 @@ export async function loadSavedGameSession(): Promise<SavedGameLoadResult> {
       return {
         status: "ready",
         replay: stored.replay,
-        persistence: { sessionId: stored.sessionId, revision: stored.revision, allowReplacement: false },
+        persistence: {
+          sessionId: stored.sessionId, revision: stored.revision, allowReplacement: false, monthProgress: stored.monthProgress ?? null,
+        },
         savedAt: stored.savedAt,
         source: "indexeddb",
       };
@@ -438,6 +368,7 @@ async function persistBrowserSessionNow(session: BrowserGameSession): Promise<Pe
         revision,
         savedAt: new Date().toISOString(),
         replay: session.replay,
+        monthProgress: session.monthProgress,
       };
       sessions.put(record, CURRENT_GAME_KEY);
       transaction.oncomplete = () => {
