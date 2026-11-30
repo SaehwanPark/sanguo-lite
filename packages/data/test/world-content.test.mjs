@@ -22,9 +22,9 @@ test("three campaigns provide 15 opening paths, 120+ eligible people each, and a
     assert.ok(epilogue.victory && epilogue.defeat);
     for (const { factionId } of briefings) {
       const base = createInitialState(scenario, factionId);
-      const development = listLegalCommands(base, factionId).find((command) => command.type === "developCity");
-      assert.ok(development, factionId);
-      const first = stepGame(base, development, createRng(809));
+      const openingPolicy = listLegalCommands(base, factionId).find((command) => command.type === "approveStrategyPolicy");
+      assert.ok(openingPolicy, factionId);
+      const first = stepGame(base, openingPolicy, createRng(809));
       assert.equal(first.ok, true);
       const month = stepGame(first.nextState, { type: "endTurn" }, first.nextRng);
       assert.equal(month.ok, true);

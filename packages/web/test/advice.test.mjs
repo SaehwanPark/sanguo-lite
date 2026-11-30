@@ -14,7 +14,7 @@ test("the strategist is the most intelligent own officer and advice uses legal c
   assert.notEqual(advisor.id, initial.factions.fac_cao.rulerGeneralId);
   assert.ok(Object.values(initial.generals).filter((general) => general.factionId === advisor.factionId
     && general.id !== initial.factions.fac_cao.rulerGeneralId).every((general) => general.stats.intellect <= advisor.stats.intellect));
-  const city = { ...initial.cities.city_xuchang, commerce: 97 };
+  const city = { ...initial.cities.city_xuchang, commerce: 97, delegationPolicy: null };
   const state = { ...initial, cities: { ...initial.cities, [city.id]: city } };
   const legal = listLegalCommands(state, state.playerFactionId);
   const [basic, moderate, precise] = [69, 70, 90].map((intellect) => cityAdvice(state, city, legal, intellect));

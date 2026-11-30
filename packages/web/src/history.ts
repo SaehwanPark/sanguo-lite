@@ -1,3 +1,4 @@
+import { strategyPolicyLabels } from "./advice.js";
 import { eventCostError } from "../../core/src/game.js";
 import type { DomainEvent, EventChoice, EventEffect, GameState } from "../../core/src/model.js";
 import type { ReplayDocument, ReplayEvent } from "../../core/src/replay.js";
@@ -135,6 +136,7 @@ export function summarizeDomainEvent(
     ? "장수"
     : stateBefore?.generals[generalId]?.name ?? stateAfter?.generals[generalId]?.name ?? "장수";
 
+  if (event.type === "strategyPolicyApproved") return `${factionName(event.factionId)} · ${strategyPolicyLabels[event.policy]} · 명령 ${event.actionCount}건`;
   if (event.type === "generalMoved") return `${generalName(event.generalId)} · ${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)}`;
   if (event.type === "hostilityDeclared") return `${factionName(event.factionId)}이 ${factionName(event.targetFactionId)}에 선전포고했습니다.`;
   if (event.type === "capitalRelocated") return `${factionName(event.factionId)} 본거지 · ${cityName(event.previousCityId)} → ${cityName(event.cityId)}`;

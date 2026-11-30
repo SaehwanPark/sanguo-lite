@@ -161,7 +161,8 @@ function buildWorld(
       throw new Error(`${files.placement}: $.briefings[${index}].factionId must refer to a unique faction.`);
     }
     const commands = listLegalCommands(createInitialState(scenario, faction.id), faction.id);
-    if (!commands.some(({ type }) => type === "march") || !commands.some(({ type }) => type === "developCity")) {
+    const domestic = scenario.campaignRules.strategyBriefing === undefined ? "developCity" : "approveStrategyPolicy";
+    if (!commands.some(({ type }) => type === "march") || !commands.some(({ type }) => type === domestic)) {
       throw new Error(`${files.placement}: $.briefings[${index}] needs a legal opening march and domestic action.`);
     }
     return { ...item, factionId: faction.id };

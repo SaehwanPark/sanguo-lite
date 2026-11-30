@@ -68,6 +68,9 @@ function parseCampaignRules(input: unknown, path: string, issues: SchemaIssue[])
     defeatCondition: enumAt(value.defeatCondition, `${path}.defeatCondition`, issues, ["noOwnedCities"]),
     ...(value.strategy === undefined ? {} : { strategy: enumAt(value.strategy, `${path}.strategy`, issues, ["realm"]) }),
     ...(value.aiPressure === true ? { aiPressure: true as const } : {}),
+    ...(value.strategyBriefing === undefined ? {} : {
+      strategyBriefing: enumAt(value.strategyBriefing, `${path}.strategyBriefing`, issues, ["directives", "lookahead"]),
+    }),
   };
 }
 

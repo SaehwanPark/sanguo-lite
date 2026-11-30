@@ -9,7 +9,8 @@
     "victoryCondition": "controlAllCities",
     "defeatCondition": "noOwnedCities",
     "strategy": "realm",
-    "aiPressure": true
+    "aiPressure": true,
+    "strategyBriefing": "directives"
   },
   "factions": [
     {"id": "fac_cao", "name": "조조군", "rulerGeneralId": "gen_caocao", "capitalCityId": "city_ye", "color": "#315C8C", "gold": 21000, "food": 62000},

@@ -23,6 +23,7 @@ import { allottedTurnDelay, CampaignAudio, commandSound, describeTurnBeat, loadP
 import { CampaignHelp } from "./CampaignHelp.js";
 import { CampaignTitle } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
+import { StrategyBriefing } from "./StrategyBriefing.js";
 import { BattleDeployment, battlefieldLabels } from "./BattleDeployment.js";
 import {
   advanceBrowserCommand,
@@ -226,6 +227,7 @@ function labelForCommand(command: GameCommand): string {
     case "endBattleTurn": return "전술 턴 종료";
     case "retreatBattle": return "퇴각";
     case "chooseEvent": return "사건 선택";
+    case "approveStrategyPolicy": return "전략 지침 결재";
     case "delegatedAction": return "위임 행동";
     case "aiAction": return "세력 AI 행동";
     case "endTurn": return "월 마감";
@@ -245,6 +247,7 @@ function labelForEvent(type: string): string {
     troopsRecruited: "병력 모집",
     troopsTransported: "병력 수송",
     delegationChanged: "위임 변경",
+    strategyPolicyApproved: "전략 지침 결재",
     generalDiscovered: "장수 발견",
     generalRecruited: "장수 등용",
     diplomacySucceeded: "외교 성립",
@@ -570,7 +573,7 @@ export function App() {
     ? tacticalAdvice(state, currentBattleSelection.actor.generalId, currentBattleSelection.target?.generalId, legalCommands, battleAdvisor?.stats.intellect ?? 0)
     : null;
   const liveStrategyCommands = liveState?.phase === "strategy"
-    ? listLegalCommands(liveState, liveState.playerFactionId)
+    ? (state === liveState && pageMode !== "audit" ? legalCommands : listLegalCommands(liveState, liveState.playerFactionId))
     : [];
   const liveManualActionCities = liveState === null
     ? []
@@ -770,7 +773,8 @@ export function App() {
       } else if (finalState.phase === "strategy" && committed.monthProgress !== null) {
         resultNotice = `${battleResult ?? "수비전을 마쳤습니다."} · 월 마감 이어가기로 남은 상대 행동과 결산을 진행하세요.`;
       } else {
-        const lastEvent = events.at(-1);
+        const lastEvent = command?.type === "approveStrategyPolicy"
+          ? events.find(({ type }) => type === "strategyPolicyApproved") : events.at(-1);
         resultNotice = battleResult ?? (lastEvent !== undefined ? summarizeDomainEvent(lastEvent, finalState, session.state)
           : command === null ? "중단된 진행을 이어갔습니다." : `${labelForCommand(command)} 명령을 실행했습니다.`);
       }
@@ -1180,6 +1184,8 @@ export function App() {
         </section>
 
         <aside className="context-panel panel" aria-label="명령과 선택 정보" data-testid="context-panel">
+          {pageMode === "game" && state?.phase === "strategy" && state.campaignRules.strategyBriefing !== undefined
+            && !monthClosePending && <StrategyBriefing key={`${state.scenarioId}:${state.playerFactionId}:${state.year}:${state.month}`} state={state} disabled={isApplying || saveStatus.kind === "conflict"} apply={apply} />}
           {pageMode === "audit" && activeReplay !== null
             ? <AuditInspector replay={activeReplay} step={replayStep} />
             : monthClosePending
@@ -1909,7 +1915,7 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
 
   return (
     <div className="context-content" data-testid="city-inspector" data-state={cityActionStatus.state}>
-      {state.phase === "strategy" && (
+      {state.phase === "strategy" && (state.campaignRules.strategyBriefing === undefined || city?.delegationPolicy === null) && (
         <section className="month-guide" aria-label="이번 달 도시 행동" data-testid="month-guide" data-state={firstCommand ? "first-command" : "in-progress"}>
           <p className="direct-actions-count" data-testid="remaining-city-actions">직접 명령 가능 {remainingDirectCityCount}곳</p>
           <AdvisorAdvice advisor={advisor} advice={primaryAdvice}
@@ -1951,9 +1957,9 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
         </div>
 
         <div className="delegation-row">
-          <div><strong>내정 위임</strong><small>턴 종료 시 정책별 행동 1회</small></div>
+          <div><strong>내정 위임</strong><small>{state.campaignRules.strategyBriefing === undefined ? "턴 종료 시 정책별 행동 1회" : "결재 시 도시별 자동 행동 1회"}</small></div>
           <select aria-label={`${city.name} 위임 정책`} value={city.delegationPolicy ?? "none"} disabled={!isPlayerCity} onChange={(event) => apply({ type: "setCityDelegation", cityId: city.id, policy: event.currentTarget.value === "none" ? null : event.currentTarget.value as "economy" | "military" | "balanced" })} data-testid="delegation-policy" data-state={city.delegationPolicy === null ? "manual" : "delegated"}>
-            <option value="none">직접 명령</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">균형</option>
+            <option value="none">직접 명령</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">{state.campaignRules.strategyBriefing === undefined ? "균형" : "책사 지침 따르기"}</option>
           </select>
         </div>
 

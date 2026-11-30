@@ -12,6 +12,9 @@ export type BattleId = Brand<string, "BattleId">;
 
 export type RelationStatus = "allied" | "hostile" | "neutral";
 export type GamePhase = "strategy" | "battle" | "event" | "ended";
+export const strategyPolicies = ["stabilize", "arm", "muster"] as const;
+export type StrategyPolicy = typeof strategyPolicies[number];
+
 export type DelegationPolicy = "economy" | "military" | "balanced";
 export type CampaignResult = "victory" | "defeat";
 
@@ -20,6 +23,7 @@ export interface CampaignRules {
   readonly defeatCondition: "noOwnedCities";
   readonly strategy?: "realm";
   readonly aiPressure?: true;
+  readonly strategyBriefing?: "directives" | "lookahead";
   readonly tactics?: TacticalRules;
 }
 
@@ -45,6 +49,7 @@ export interface Faction {
   readonly gold: number;
   readonly food: number;
   readonly delegatedCityIds: readonly CityId[];
+  readonly approvedStrategyMonth?: number;
   readonly diplomacyUsedThisTurn: boolean;
   readonly truceReviewAfter?: number;
 }
@@ -239,7 +244,10 @@ export interface RngState {
   readonly cursor: number;
 }
 
+export type StrategyPolicyCommand = { readonly type: "approveStrategyPolicy"; readonly policy: StrategyPolicy };
+
 export type GameCommand =
+  | StrategyPolicyCommand
   | { readonly type: "setBattleControl"; readonly control: BattleControl; readonly defenders?: readonly GeneralId[] }
   | { readonly type: "shootBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
   | { readonly type: "setCitiesDelegation"; readonly cityIds: readonly CityId[]; readonly policy: DelegationPolicy | null }
@@ -283,6 +291,7 @@ export type FactionActionCommand =
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[] };
 
 export type DomainError =
+  | { readonly code: "strategy-policy-unavailable" }
   | { readonly code: "invalid-formation" }
   | { readonly code: "battle-deployment-pending" }
   | { readonly code: "realm-command-unavailable" }
@@ -329,6 +338,7 @@ export type DomainError =
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
 export type DomainEvent =
+  | { readonly type: "strategyPolicyApproved"; readonly factionId: FactionId; readonly policy: StrategyPolicy; readonly actionCount: number }
   | { readonly type: "battleDeploymentConfirmed"; readonly battleId: BattleId; readonly control: BattleControl }
   | { readonly type: "generalMoved"; readonly factionId: FactionId; readonly generalId: GeneralId; readonly sourceCityId: CityId; readonly targetCityId: CityId }
   | { readonly type: "hostilityDeclared"; readonly factionId: FactionId; readonly targetFactionId: FactionId }

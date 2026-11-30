@@ -8,6 +8,10 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     throw new RangeError("The active faction must exist in the scenario.");
   }
 
+  const delegatedCityIds = scenario.campaignRules.strategyBriefing === undefined ? [] : scenario.cities
+    .filter((city) => city.factionId === activeFactionId).map(({ id }) => id).sort();
+  const delegated = new Set(delegatedCityIds);
+
   return {
     scenarioId: scenario.id,
     year: scenario.startYear,
@@ -19,9 +23,9 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     campaignOutcome: null,
     battle: null,
     factions: Object.fromEntries(
-      scenario.factions.map((faction) => [faction.id, { ...faction, delegatedCityIds: [], diplomacyUsedThisTurn: false }]),
+      scenario.factions.map((faction) => [faction.id, { ...faction, delegatedCityIds: faction.id === activeFactionId ? delegatedCityIds : [], diplomacyUsedThisTurn: false }]),
     ),
-    cities: Object.fromEntries(scenario.cities.map((city) => [city.id, { ...city, delegationPolicy: null, actedThisTurn: false }])),
+    cities: Object.fromEntries(scenario.cities.map((city) => [city.id, { ...city, delegationPolicy: delegated.has(city.id) ? "balanced" : null, actedThisTurn: false }])),
     generals: Object.fromEntries(
       scenario.generals.map((general) => {
         const { isKnownAtStart, ...definition } = general;
