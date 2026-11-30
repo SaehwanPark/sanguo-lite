@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { CampaignDifficulty, City, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
-import { hexDistance } from "../../core/src/battle-map.js";
+import type { BattleId, CampaignDifficulty, City, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
+import { coordinateKey, hexDistance } from "../../core/src/battle-map.js";
 import {
   listBattleTargets,
   type BattleTargetAction,
@@ -26,6 +26,7 @@ import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
 import { StrategyBriefing } from "./StrategyBriefing.js";
 import { BattleDeployment, battlefieldLabels } from "./BattleDeployment.js";
+import { battleTerrainDetails, battleTerrainName, battleUnitStatus, FireMark, TerrainMark } from "./BattleMarkers.js";
 import {
   advanceBrowserCommand,
   canSaveManually,
@@ -76,7 +77,12 @@ function formatSavedAt(savedAt: string): string {
   return Number.isNaN(date.getTime()) ? "기존 저장" : new Intl.DateTimeFormat("ko-KR", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
-const terrainNames: Record<string, string> = { plain: "평지", forest: "숲", hill: "언덕", river: "강", fort: "성채" };
+interface FireImpact {
+  readonly sessionId: string;
+  readonly battleId: BattleId;
+  readonly position: HexCoordinate;
+  readonly casualties: number;
+}
 type ViewMode = "map" | "people" | "diplomacy" | "fronts";
 type PageMode = "game" | "audit";
 
@@ -273,15 +279,13 @@ function labelForEvent(type: string): string {
 }
 
 function axialCenter(position: HexCoordinate): { readonly x: number; readonly y: number } {
-  return { x: 85 + position.q * 110 + position.r * 54, y: 64 + position.r * 76 };
+  return { x: 52 + position.q * 88 + position.r * 44, y: 52 + position.r * 76 };
 }
 
-function hexPoints(center: { readonly x: number; readonly y: number }): string {
-  return Array.from({ length: 6 }, (_, index) => {
-    const angle = (Math.PI / 3) * index - Math.PI / 6;
-    return `${center.x + Math.cos(angle) * 43},${center.y + Math.sin(angle) * 43}`;
-  }).join(" ");
-}
+const hexPoints = Array.from({ length: 6 }, (_, index) => {
+  const angle = (Math.PI / 3) * index - Math.PI / 6;
+  return `${Math.cos(angle) * 49},${Math.sin(angle) * 49}`;
+}).join(" ");
 
 function eventDetail(state: GameState) {
   if (state.pendingEventId === null) return undefined;
@@ -316,6 +320,12 @@ export function App() {
   const [pacer] = useState(() => new TurnPacer());
   const settingsRef = useRef(settings);
   const [turnBeat, setTurnBeat] = useState<TurnBeat | null>(null);
+  const [fireImpact, setFireImpact] = useState<FireImpact | null>(null);
+  useEffect(() => {
+    if (fireImpact === null) return;
+    const timer = window.setTimeout(() => setFireImpact(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [fireImpact]);
   const [paused, setPaused] = useState(false);
   const [titleNotice, setTitleNotice] = useState("");
   const [manualSaves, setManualSaves] = useState<readonly ManualSaveSummary[]>([]);
@@ -561,6 +571,8 @@ export function App() {
   const state = (pageMode === "audit" ? reviewState : liveState) ?? liveState;
   const visibleBattle = state?.phase === "battle" && (state.battle?.attackerFactionId === state.playerFactionId
     || state.battle?.defenderFactionId === state.playerFactionId);
+  const visibleFire = fireImpact !== null && fireImpact.sessionId === session?.persistence.sessionId
+    && fireImpact.battleId === state?.battle?.id ? fireImpact : null;
   const selectedCity = state?.cities[selectedCityId] ?? (state === null ? undefined : Object.values(state.cities).find((city) => city.factionId === state.playerFactionId));
   const playerFaction = state?.factions[state.playerFactionId];
   const legalCommands = state === null || pageMode === "audit"
@@ -699,6 +711,11 @@ export function App() {
             persistence: { ...candidate.persistence, revision: save.record.revision, allowReplacement: false },
           };
           events.push(...boundary.events);
+          const fire = boundary.events.find((event) => event.type === "battleTacticResolved" && event.tactic === "fire" && event.success);
+          if (fire?.type === "battleTacticResolved" && fire.targetGeneralId !== null && before.battle?.id === current.state.battle?.id) {
+            const position = before.battle?.units[fire.targetGeneralId]?.position;
+            if (position !== undefined) setFireImpact({ sessionId: current.persistence.sessionId, battleId: fire.battleId, position, casualties: fire.casualties });
+          }
           pendingSave = save.record;
           const instant = settingsRef.current.speed === "instant";
           if (!instant || !boundary.automatic) showCommittedProgress();
@@ -1089,7 +1106,7 @@ export function App() {
   }
 
   return (
-    <div className="app-shell" data-testid="game-shell" data-state={state?.phase ?? "loading"} aria-busy={isApplying}>
+    <div className={`app-shell${pageMode === "game" && visibleBattle ? " battle-shell" : ""}`} data-testid="game-shell" data-state={state?.phase ?? "loading"} aria-busy={isApplying}>
       <header {...backgroundAccessibility} className="topbar">
         <div className="brand-block">
           <div className="brand-seal" aria-hidden="true">SL</div>
@@ -1156,7 +1173,7 @@ export function App() {
             {isLoading || state === null ? <LoadingState /> : pageMode === "audit" && activeReplay !== null
               ? <ReplayView replay={activeReplay} step={replayStep} onStep={setReplayStep} state={state} />
               : visibleBattle
-                ? <BattleMap key={state.battle?.id} targetAction={targetAction} onApplyTarget={apply} onCancelTarget={() => setTargetMode(null)} advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={(id) => { setTargetMode(null); setSelectedGeneralId(id); }} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
+                ? <BattleMap key={state.battle?.id} targetAction={targetAction} onApplyTarget={apply} onCancelTarget={() => setTargetMode(null)} advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} fire={visibleFire} state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={(id) => { setTargetMode(null); setSelectedGeneralId(id); }} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
                 : viewMode === "map"
                 ? <StrategicMap highlight={turnBeat?.cityIds ?? []} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
                   : viewMode === "people"
@@ -1175,14 +1192,19 @@ export function App() {
               <button type="button" className="quiet-button small" onClick={leaveAudit}>돌아가기</button>
             </div>
           )}
-          {pageMode === "game" && (
+          {pageMode === "game" && (visibleBattle ? <div className="map-legend battle-legend" aria-label="전술 지도 범례">
+            <span><i className="legend-move" />이동 가능</span><span><i className="legend-target" />지정 가능</span>
+            {state?.battle?.formation !== undefined && <span><i className="legend-objective" />점령 목표</span>}
+            {state?.battle?.formation?.stronghold !== undefined && <span><i className="legend-stronghold" />수비 성</span>}
+            <span><i className="legend-morale" />부대 사기</span>
+          </div> : (
             <div className="map-legend" aria-label="지도 범례">
               {scenario.factions.map((faction) => <span className="legend-entry"><i style={{ backgroundColor: faction.color }} />{faction.name}</span>)}
               <span className="legend-entry"><i className="legend-action" />행동 가능</span>
               <span className="legend-entry"><i className="legend-done" />행동 완료</span>
               <span className="legend-entry"><i className="legend-delegated" />위임</span>
             </div>
-          )}
+          ))}
         </section>
 
         <aside className="context-panel panel" aria-label="명령과 선택 정보" data-testid="context-panel">
@@ -2056,12 +2078,13 @@ function battleTargetActionOf(command: GameCommand): BattleTargetAction | null {
   return command.type === "useBattleTactic" && command.tactic !== "rally" ? command.tactic : null;
 }
 
-function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, onSelectHex, legal, highlight, targetAction, onApplyTarget, onCancelTarget }: {
+function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, onSelectHex, legal, highlight, fire, targetAction, onApplyTarget, onCancelTarget }: {
   targetAction: BattleTargetAction | null;
   onApplyTarget: (command: GameCommand) => void;
   onCancelTarget: () => void;
   advice: Advice | null;
   highlight: readonly GeneralId[];
+  fire: FireImpact | null;
   state: GameState;
   playerColor: string;
   selectedGeneralId: GeneralId | null;
@@ -2072,9 +2095,26 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
   legal: readonly GameCommand[];
 }) {
   const [hoverTarget, setHoverTarget] = useState<GeneralId | null>(null);
+  const [hoveredHex, setHoveredHex] = useState<string | null>(null);
+  const [focusedHex, setFocusedHex] = useState<string | null>(null);
   const battle = state.battle;
   if (battle === null) return <LoadingState />;
   const { units, actor, target } = battleSelection(state, selectedGeneralId, selectedTargetGeneralId, legal);
+  const unitsByHex = new Map(units.map((unit) => [coordinateKey(unit.position), unit]));
+  const objective = battle.formation === undefined ? null : coordinateKey(battle.formation.objective);
+  const stronghold = battle.formation?.stronghold === undefined ? null : coordinateKey(battle.formation.stronghold);
+  const fortified = stronghold !== null;
+  const objectiveUnit = objective === null ? undefined : unitsByHex.get(objective);
+  const objectiveStatus = objectiveUnit === undefined ? "비어 있음" : objectiveUnit.factionId === battle.attackerFactionId
+    ? "공격군 확보 중 · 수비 차례 종료까지 유지" : "수비군 점유";
+  const inspectedHex = hoveredHex ?? focusedHex ?? (actor === undefined ? null : coordinateKey(actor.position));
+  const inspectedTile = battle.tiles.find((tile) => coordinateKey(tile.position) === inspectedHex);
+  const inspectedUnit = inspectedHex === null ? undefined : unitsByHex.get(inspectedHex);
+  const fireHex = fire === null ? null : coordinateKey(fire.position);
+  const inspectFocusedHex = (key: string) => {
+    setHoveredHex(null);
+    setFocusedHex(key);
+  };
   const moves = actor === undefined || targetAction !== null ? [] : legal.filter((command): command is Extract<GameCommand, { type: "moveBattleUnit" }> => command.type === "moveBattleUnit" && command.generalId === actor.generalId);
   const targets = actor === undefined || targetAction === null ? [] : listBattleTargets(state, actor.generalId, targetAction);
   const preview = targets.find(({ generalId }) => generalId === hoverTarget);
@@ -2093,7 +2133,7 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
     : !isActivePlayer ? "상대 행동을 처리하고 있습니다."
     : targetAction !== null ? `${targetActionLabel} · 표시된 적 부대나 칸을 선택하세요`
     : advice === null ? "이번 라운드의 아군 행동을 마쳤습니다."
-    : `${actorName} · ${advice.action}${advice.command === undefined && moves.length > 0 ? " · Tab 후 Enter로 이동 칸 선택" : ""}`;
+    : `${actorName} · ${advice.action}`;
   const chooseUnit = (generalId: GeneralId) => {
     const unit = battle.units[generalId];
     if (unit?.factionId === state.playerFactionId) onSelectActor(generalId);
@@ -2108,25 +2148,39 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
     <div className="battle-map-wrap" data-testid="battle-map" data-state={isActivePlayer ? "player-turn" : "opponent-turn"} onKeyDown={(event) => { if (event.key === "Escape") onCancelTarget(); }}>
       <div className="battle-map-meta"><div><span className="battle-round">{String(battle.round).padStart(2, "0")}</span><span><small>ROUND</small><strong>{battle.formation === undefined ? "전술 라운드" : `${battlefieldLabels[battle.formation.kind]} · ${battle.round}/12`}</strong></span></div><div className="battle-frontline"><span>{state.cities[battle.sourceCityId]?.name ?? "출진지"}</span><i /><span>{state.cities[battle.targetCityId]?.name ?? "전장"}</span></div><span className={`state-pill ${isActivePlayer ? "ready" : "muted"}`}>{isActivePlayer ? "아군 차례" : "상대 차례"}</span></div>
       <div className="battle-action-guidance" role="status" aria-live="polite" data-testid="battle-action-guidance">{previewText ?? guidance}{targetAction !== null && <button className="quiet-button" type="button" onClick={onCancelTarget}>대상 지정 취소</button>}</div>
-      <svg className="battle-svg" viewBox={battle.formation === undefined ? "0 0 930 460" : "0 0 1135 575"} role="group" aria-label="전술 헥스 전장" data-testid="hex-map">
-        <defs><pattern id="battle-grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M 22 0 L 0 0 0 22" fill="none" stroke="#cfbd9a" strokeOpacity=".05" strokeWidth="1" /></pattern></defs>
-        <rect width={battle.formation === undefined ? 930 : 1135} height={battle.formation === undefined ? 460 : 575} fill="url(#battle-grid)" />
-        {battle.formation === undefined && <path d="M260 0 C300 125 230 240 305 460" className="battle-river" />}
+      <svg className="battle-svg" viewBox={battle.formation === undefined ? "0 0 630 408" : "0 0 892 560"} role="group" aria-label="전술 헥스 전장" data-testid="hex-map">
         {battle.tiles.map((tile) => {
           const center = axialCenter(tile.position);
-          const isMove = moves.some((move) => move.destination.q === tile.position.q && move.destination.r === tile.position.r);
-          const occupied = units.some((unit) => unit.position.q === tile.position.q && unit.position.r === tile.position.r);
-          const isObjective = battle.formation?.objective.q === tile.position.q && battle.formation.objective.r === tile.position.r;
-          const candidate = targets.find(({ position }) => position.q === tile.position.q && position.r === tile.position.r);
-          const isStronghold = battle.formation?.stronghold?.q === tile.position.q && battle.formation.stronghold.r === tile.position.r;
-          const moveLabel = `${terrainNames[tile.terrain]} 좌표 ${tile.position.q}, ${tile.position.r}`;
+          const key = coordinateKey(tile.position);
+          const isMove = moves.some((move) => coordinateKey(move.destination) === key);
+          const occupied = unitsByHex.has(key);
+          const isObjective = objective === key;
+          const isStronghold = stronghold === key;
+          const isFire = fireHex === key;
+          const candidate = targets.find(({ position }) => coordinateKey(position) === key);
+          const isRecommended = isMove && advice?.command?.type === "moveBattleUnit" && coordinateKey(advice.command.destination) === key;
+          const terrainName = battleTerrainName(tile.terrain, fortified);
+          const terrainDetail = battleTerrainDetails(tile.terrain, fortified);
+          const siteName = isObjective ? "거점" : isStronghold ? "수비 성" : null;
+          const moveLabel = [siteName, terrainName, `좌표 ${tile.position.q}, ${tile.position.r}`, terrainDetail, isFire ? "화계 피격" : null].filter(Boolean).join(" · ");
           const activateHex = () => {
             if (candidate !== undefined) chooseUnit(candidate.generalId);
             else if (isMove && actor !== undefined) onSelectHex(actor.generalId, tile.position);
           };
-          return <g key={`${tile.position.q},${tile.position.r}`} className={`hex-tile terrain-${tile.terrain} ${isMove ? "reachable" : ""} ${candidate !== undefined ? "target-available" : ""} ${isObjective ? "battle-objective" : ""} ${isStronghold ? "battle-stronghold" : ""}`} role={isMove ? "button" : undefined} tabindex={isMove ? 0 : -1} aria-label={isMove ? `${moveLabel}로 이동` : undefined} aria-disabled={!isMove && candidate === undefined} data-testid={`hex-${tile.position.q}-${tile.position.r}`} data-state={candidate !== undefined ? "target-available" : isMove ? "move-available" : occupied ? "occupied" : tile.terrain} onMouseEnter={() => setHoverTarget(candidate?.generalId ?? null)} onMouseLeave={() => setHoverTarget(null)} onClick={activateHex} onKeyDown={(event) => { if (isMove && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); activateHex(); } }}>
-              <polygon points={hexPoints(center)} />
-              <text x={center.x} y={center.y + 4}>{isObjective ? "점령 목표" : isStronghold ? "수비 성" : tile.terrain === "hill" && battle.formation?.stronghold !== undefined ? "산지" : terrainNames[tile.terrain]}</text>
+          return <g key={key} transform={`translate(${center.x} ${center.y})`} className={`hex-tile terrain-${tile.terrain} ${isMove ? "reachable" : ""} ${candidate !== undefined ? "target-available" : ""} ${isObjective ? "battle-objective" : ""} ${isStronghold ? "battle-stronghold" : ""}`}
+            role={isMove ? "button" : undefined} tabindex={isMove ? 0 : undefined} aria-label={isMove ? `이동 · ${moveLabel}` : undefined}
+            data-testid={`hex-${tile.position.q}-${tile.position.r}`} data-terrain={tile.terrain}
+            data-effect={isFire ? "fire" : undefined} data-recommended={isRecommended || undefined}
+            data-state={candidate !== undefined ? "target-available" : isMove ? "move-available" : occupied ? "occupied" : tile.terrain}
+            onMouseEnter={() => { setHoveredHex(key); setHoverTarget(candidate?.generalId ?? null); }}
+            onMouseLeave={() => { setHoveredHex(null); setHoverTarget(null); }} onFocus={() => inspectFocusedHex(key)} onBlur={() => setFocusedHex(null)}
+            onClick={activateHex} onKeyDown={(event) => { if (isMove && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); activateHex(); } }}>
+              <title>{moveLabel}</title>
+              <polygon points={hexPoints} className="hex-ground" />
+              <polygon points={hexPoints} className="hex-outline" />
+              {!occupied && <TerrainMark terrain={tile.terrain} />}
+              {isRecommended && <path className="hex-recommended" d="M-7-24l7-7 7 7M0-31v13" aria-hidden="true" />}
+              <text className="hex-label" y={occupied ? 34 : 19}>{siteName !== null ? `${siteName} · ${terrainName}` : terrainName}</text>
             </g>;
         })}
         {units.map((unit) => {
@@ -2136,19 +2190,46 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
           const isActor = actor?.generalId === unit.generalId;
           const canTarget = targets.some(({ generalId }) => generalId === unit.generalId);
           const isTarget = target?.generalId === unit.generalId;
-          const unitStatus = canTarget ? "지정 가능" : isActor ? "현재 아군 행동 부대" : isTarget ? "공격 대상 열람" : unit.factionId === state.playerFactionId ? "아군 부대 선택" : "적군 대상 선택";
-          return <g key={unit.generalId} className={`battle-unit ${unit.factionId === state.playerFactionId ? "friendly" : "hostile"} ${isActor ? "selected" : ""} ${isTarget ? "targeted" : ""} ${canTarget ? "target-available" : ""} ${highlight.includes(unit.generalId) ? "turn-highlight" : ""}`} transform={`translate(${center.x} ${center.y})`} role="button" tabindex={0} aria-label={`${general?.name ?? "장수"}, ${unitStatus}, 병력 ${formatNumber(unit.troops)}명, 사기 ${unit.morale}`} data-testid={`battle-unit-${unit.generalId}`} data-state={canTarget ? "target-available" : isActor ? "actor" : isTarget ? "target" : unit.actedThisRound ? "acted" : "ready"} onMouseEnter={() => setHoverTarget(canTarget ? unit.generalId : null)} onMouseLeave={() => setHoverTarget(null)} onFocus={() => setHoverTarget(canTarget ? unit.generalId : null)} onBlur={() => setHoverTarget(null)} onClick={(event) => { event.stopPropagation(); chooseUnit(unit.generalId); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseUnit(unit.generalId); } }}>
-              <circle r="32" className="unit-selection-ring" />
-              <circle r="25" fill={faction?.color ?? playerColor} className="unit-token" />
-              <text className="unit-name" y="-2">{general?.name.slice(0, 2) ?? "軍"}</text>
-              <text className="unit-count" y="44">{Math.round(unit.troops / 1000)}k{battle.formation?.stronghold?.q === unit.position.q
-                && battle.formation.stronghold.r === unit.position.r ? " · 수비 성" : ""}</text>
-              <rect x="-26" y="-40" width="52" height="5" rx="2" className="morale-track" />
-              <rect x="-26" y="-40" width={`${52 * unit.morale / 100}`} height="5" rx="2" className="morale-fill" />
+          const friendly = unit.factionId === state.playerFactionId;
+          const allegiance = friendly ? "아군" : "적군";
+          const status = battleUnitStatus(unit, battle.round);
+          const lowMorale = unit.morale < 35;
+          const interaction = canTarget ? "지정 가능" : isActor ? "행동 부대" : isTarget ? "선택한 적" : "";
+          const key = coordinateKey(unit.position);
+          const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === key)?.terrain ?? "plain";
+          return <g key={unit.generalId} className={`battle-unit ${friendly ? "friendly" : "hostile"} ${isActor ? "selected" : ""} ${isTarget ? "targeted" : ""} ${canTarget ? "target-available" : ""} ${highlight.includes(unit.generalId) ? "turn-highlight" : ""}`}
+            transform={`translate(${center.x} ${center.y})`} role="button" tabindex={0}
+            aria-label={[general?.name ?? "장수", allegiance, status.label, interaction, battleTerrainName(terrain, fortified), `병력 ${formatNumber(unit.troops)}명`, `사기 ${unit.morale}`, lowMorale ? "낮은 사기" : null].filter(Boolean).join(", ")}
+            data-testid={`battle-unit-${unit.generalId}`} data-unit-status={status.state} data-morale={lowMorale ? "low" : "steady"}
+            data-state={canTarget ? "target-available" : isActor ? "actor" : isTarget ? "target" : status.state}
+            onMouseEnter={() => { setHoveredHex(key); setHoverTarget(canTarget ? unit.generalId : null); }} onMouseLeave={() => { setHoveredHex(null); setHoverTarget(null); }}
+            onFocus={() => { inspectFocusedHex(key); setHoverTarget(canTarget ? unit.generalId : null); }} onBlur={() => { setFocusedHex(null); setHoverTarget(null); }}
+            onClick={(event) => { event.stopPropagation(); chooseUnit(unit.generalId); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseUnit(unit.generalId); } }}>
+              <rect className="unit-selection-ring" x="-35" y="-39" width="70" height="62" rx={friendly ? 11 : 4} />
+              <rect className="unit-token" x="-31" y="-35" width="62" height="54" rx={friendly ? 8 : 2} />
+              <path className="unit-banner" d="M-22-35h44" stroke={faction?.color ?? playerColor} />
+              <text className="unit-status" y="-20">{allegiance}·{status.label}</text>
+              <text className="unit-name" y="-3">{general?.name ?? "수비대"}</text>
+              <text className="unit-count" y="12">{formatNumber(unit.troops)}</text>
+              <rect x="-24" y="15" width="48" height="4" rx="2" className="morale-track" />
+              <rect x="-24" y="15" width={48 * unit.morale / 100} height="4" rx="2" className="morale-fill" />
             </g>;
         })}
+        {fire !== null && <FireMark center={axialCenter(fire.position)} />}
       </svg>
-      <div className="battle-map-caption"><span><i className="terrain-dot forest" />{battle.formation?.stronghold === undefined ? "숲·언덕·강은 이동 비용과 피해가 다릅니다." : "숲은 방어에 유리하고 화계에 취약 · 강은 이동 2 · 산지는 통과 불가 · 수비 성은 라운드마다 사기 +5"}</span><span>{targetAction === null ? `${moves.length}개 이동 칸` : `${targets.length}개 지정 가능`}</span></div>
+      <div className="battle-map-caption">
+        <div data-testid="battle-terrain-details">
+          {inspectedTile !== undefined && <><strong>{battleTerrainName(inspectedTile.terrain, fortified)}</strong> · {battleTerrainDetails(inspectedTile.terrain, fortified)}
+            {stronghold === inspectedHex && " · 수비군 사기 +5/라운드"}
+            {inspectedUnit !== undefined && ` · ${state.generals[inspectedUnit.generalId]?.name ?? "부대"} ${battleUnitStatus(inspectedUnit, battle.round).detail} · 사기 ${inspectedUnit.morale}`}
+          </>}
+          {fire !== null && <span className="battle-fire-readout" role="status">화계 피격 · {formatNumber(fire.casualties)}명 손실</span>}
+        </div>
+        <div className="battle-map-summary">
+          {objective !== null && <span data-testid="battle-objective-status">점령 목표 · {objectiveStatus}</span>}
+          <span>{targetAction === null ? `이동 ${moves.length}칸` : `지정 가능 ${targets.length}개`}</span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2194,14 +2275,15 @@ function BattleInspector({ advice, advisor, state, selectedGeneralId, selectedTa
   const disabledReason = (): string => {
     if (!active) return "상대 차례입니다.";
     if (unit === undefined) return "행동 부대를 선택하세요.";
-    if (unit.actedThisRound) return "이번 라운드 행동을 마쳤습니다.";
     if (unit.confusedUntilRound === battle.round) return "혼란 상태입니다 · 다음 라운드에 행동할 수 있습니다.";
+    if (unit.actedThisRound) return "이번 라운드 행동을 마쳤습니다.";
     if (unit.troops <= 0 || unit.morale <= 0) return "전투 불능 부대입니다.";
     return "현재 명령을 사용할 수 없습니다.";
   };
   const actionHint = (command: GameCommand | null, availableHint: string) => selectedLegal(command) ? availableHint : disabledReason();
   const targetTerrain = target === undefined ? "plain" : battle.tiles.find((tile) => tile.position.q === target.position.q && tile.position.r === target.position.r)?.terrain ?? "plain";
   const actorTerrain = unit === undefined ? "plain" : battle.tiles.find((tile) => tile.position.q === unit.position.q && tile.position.r === unit.position.r)?.terrain ?? "plain";
+  const fortified = battle.formation?.stronghold !== undefined;
   const moraleGain = unit === undefined ? 0 : Math.min(100, unit.morale + 20) - unit.morale;
   const selectCombatant = (generalId: GeneralId) => {
     if (battle.units[generalId]?.factionId === state.playerFactionId) onSelectActor(generalId);
@@ -2216,10 +2298,10 @@ function BattleInspector({ advice, advisor, state, selectedGeneralId, selectedTa
           {...(advisedCommand === undefined ? {} : { onAction: () => { const action = battleTargetActionOf(advisedCommand); if (action === null || unit === undefined) apply(advisedCommand); else onTargetMode(unit.generalId, action); }, testId: "recommended-tactic" })} />}
       </section>}
       {unit === undefined ? <p className="empty-inline">선택할 부대가 없습니다.</p> : <>
-        <div className="battle-unit-card"><span className="unit-portrait" style={{ backgroundColor: state.factions[unit.factionId]?.color }}>{general?.name.slice(0, 1) ?? "軍"}</span><div><h3>{general?.name ?? "장수"}</h3><p>{state.factions[unit.factionId]?.name ?? "세력"} · {actorTerrain === "plain" ? "평지" : terrainNames[actorTerrain]} · 아군 행동 부대</p></div><span className="unit-round-status">{unit.actedThisRound ? "행동 완료" : "준비"}</span></div>
+        <div className="battle-unit-card"><span className="unit-portrait" style={{ backgroundColor: state.factions[unit.factionId]?.color }}>{general?.name.slice(0, 1) ?? "軍"}</span><div><h3>{general?.name ?? "장수"}</h3><p>{state.factions[unit.factionId]?.name ?? "세력"} · {battleTerrainName(actorTerrain, fortified)} · 아군 행동 부대</p></div><span className="unit-round-status">{battleUnitStatus(unit, battle.round).label}</span></div>
         <div className="battle-readouts"><div><small>병력</small><strong>{formatNumber(unit.troops)}</strong></div><div><small>사기</small><strong>{unit.morale}<em>/100</em></strong></div><div><small>무력</small><strong>{general?.stats.might ?? "—"}</strong></div></div>
         {targetAction === null && <div className="preview-card" data-testid="battle-preview"><div className="subsection-heading"><span>선택한 적 대상</span><small>{targetGeneral?.name ?? "적 부대"}</small></div>
-          {target === undefined ? <p>열람할 적 부대를 선택하세요.</p> : <p>{state.factions[target.factionId]?.name ?? "적 세력"} · {formatNumber(target.troops)}명 · 사기 {target.morale} · {terrainNames[targetTerrain]} · 거리 {distance}</p>}
+          {target === undefined ? <p>열람할 적 부대를 선택하세요.</p> : <p>{state.factions[target.factionId]?.name ?? "적 세력"} · {formatNumber(target.troops)}명 · 사기 {target.morale} · {battleTerrainName(targetTerrain, fortified)} · {battleUnitStatus(target, battle.round).label} · 거리 {distance}</p>}
         </div>}
         <div className="command-section"><div className="subsection-heading"><span>전술 선택</span><small>행동 부대당 라운드 1회</small></div>
           <div className="tactic-grid">
