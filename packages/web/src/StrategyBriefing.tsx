@@ -1,7 +1,8 @@
 import { useMemo, useState } from "preact/hooks";
 import { defaultStrategyPolicy, planStrategyPolicy } from "../../core/src/automation.js";
+import { assessStrategyPolicies } from "../../core/src/strategy.js";
 import { strategyPolicies, type GameCommand, type GameState, type StrategyPolicy } from "../../core/src/model.js";
-import { campaignAdvisor, strategyPolicyLabels } from "./advice.js";
+import { campaignAdvisor, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
 
 const number = new Intl.NumberFormat("ko-KR");
 
@@ -13,10 +14,13 @@ export function StrategyBriefing({ state, disabled, apply }: {
   const faction = state.factions[state.playerFactionId]!;
   const approved = faction.approvedStrategyMonth === state.year * 12 + state.month;
   const advisor = useMemo(() => campaignAdvisor(state), [state]);
-  const recommended = useMemo(() => defaultStrategyPolicy(state, faction.id), [state, faction.id]);
+  const assessments = useMemo(() => approved ? [] : assessStrategyPolicies(state, faction.id), [state, faction.id, approved]);
+  const recommended = useMemo(() => state.campaignRules.strategyBriefing === "lookahead"
+    ? assessments[0]?.policy ?? null : defaultStrategyPolicy(state, faction.id), [state, faction.id, assessments]);
   const [chosen, setChosen] = useState<StrategyPolicy | null>(null);
   const policy = chosen ?? recommended ?? "stabilize";
   const plans = useMemo(() => strategyPolicies.map((id) => ({ id, ...planStrategyPolicy(state, faction.id, id) })), [state, faction.id]);
+  const assessment = assessments.find((item) => item.policy === policy);
   const plan = plans.find(({ id }) => id === policy)!;
   const labels = plan.events.flatMap((event) => {
     switch (event.type) {
@@ -35,7 +39,7 @@ export function StrategyBriefing({ state, disabled, apply }: {
   ].join(" · ");
   return <section className="strategy-briefing" aria-label="책사 전략 브리핑" data-testid="strategy-briefing"
     data-state={approved ? "approved" : recommended === null ? "unavailable" : "ready"}>
-    <div className="subsection-heading"><span>전략 브리핑</span><small>{advisor?.name ?? "책사"}</small></div>
+    <div className="subsection-heading"><span>전략 브리핑</span><small>{advisor === undefined ? "책사" : `${advisor.name} · 지력 ${advisor.stats.intellect}`}</small></div>
     {approved ? <p>이번 달 지침을 집행했습니다.</p> : recommended === null ? <p>이번 달에 실행할 위임 명령이 없습니다.</p> : <>
       <div className="strategy-policies" role="group" aria-label="전략 지침">
         {plans.map(({ id, commands }) => <button key={id} type="button" className="quiet-button" disabled={disabled}
@@ -43,6 +47,7 @@ export function StrategyBriefing({ state, disabled, apply }: {
           <strong>{strategyPolicyLabels[id]}</strong><small>{id === recommended ? "추천 · " : ""}{commands.length}건</small>
         </button>)}
       </div>
+      {assessment !== undefined && <p className="muted-note strategy-forecast" data-testid="strategy-forecast">{describeStrategyForecast(state, assessment)}</p>}
       <p className="strategy-policy-summary" data-testid="strategy-policy-preview">{labels.length === 0 ? "실행할 명령이 없습니다."
         : labels.slice(0, 3).join(" · ")}{labels.length > 3 && ` 외 ${labels.length - 3}건`}</p>
       {labels.length > 3 && <details><summary>전체 명령 보기</summary><ul>{labels.map((label, index) => <li key={index}>{label}</li>)}</ul></details>}

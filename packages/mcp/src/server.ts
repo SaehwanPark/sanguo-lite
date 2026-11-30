@@ -2,11 +2,11 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { gunzipSync, gzipSync } from "node:zlib";
 import * as z from "zod/v4";
-import type { GameCommand } from "../../core/src/model.js";
+import { campaignDifficulties, strategyPolicies, type GameCommand } from "../../core/src/model.js";
 import { GameSessionManager, loadScenarioCatalog } from "./session-manager.js";
 
 const gameCommandSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("approveStrategyPolicy"), policy: z.enum(["stabilize", "arm", "muster"]) }),
+  z.object({ type: z.literal("approveStrategyPolicy"), policy: z.enum(strategyPolicies) }),
   z.object({ type: z.literal("setBattleControl"), control: z.enum(["manual", "automatic"]), defenders: z.array(z.string().min(1)).min(1).max(3).optional() }),
   z.object({ type: z.literal("shootBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
@@ -53,9 +53,10 @@ function createGameServer(manager: GameSessionManager): McpServer {
         scenarioId: z.string().min(1),
         seed: z.number().int().min(0).max(0xffff_ffff),
         activeFactionId: z.string().min(1).optional(),
+        difficulty: z.enum(campaignDifficulties).optional(),
       }),
     },
-    async ({ scenarioId, seed, activeFactionId }) => serviceResult(manager.createSession(scenarioId, seed, activeFactionId)),
+    async ({ scenarioId, seed, activeFactionId, difficulty }) => serviceResult(manager.createSession(scenarioId, seed, activeFactionId, difficulty)),
   );
 
   server.registerTool(

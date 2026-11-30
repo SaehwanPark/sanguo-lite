@@ -6,6 +6,7 @@ import { createInitialState } from "../../core/src/state.js";
 import { beginMonthClose, nextMonthCommand, nextOpponentBattleCommand, nextPlayerBattleCommand, nextRequestedAutoBattleCommand, type AiPolicy, type MonthProgress } from "../../core/src/automation.js";
 import { listLegalCommands as getLegalCommands, stepGame } from "../../core/src/game.js";
 import type {
+  CampaignDifficulty,
   FactionId,
   GameCommand,
   DomainEvent,
@@ -13,6 +14,7 @@ import type {
   RngState,
   ScenarioData,
 } from "../../core/src/model.js";
+import { campaignDifficulties, strategyPolicies } from "../../core/src/model.js";
 import { compactReplay, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 
 export interface ScenarioAsset {
@@ -74,6 +76,7 @@ export class GameSessionManager {
     scenarioId: string,
     seed: number,
     activeFactionId?: string,
+    difficulty?: CampaignDifficulty,
   ): ServiceResult<{ readonly sessionId: string; readonly state: GameState; readonly scenarioDigest: string }> {
     const asset = this.catalog.get(scenarioId);
     if (asset === undefined) {
@@ -88,7 +91,7 @@ export class GameSessionManager {
       return { ok: false, error: `Unknown player faction '${activeFactionId}' in scenario '${scenarioId}'.` };
     }
 
-    const state = createInitialState(asset.scenario, factionId);
+    const state = createInitialState(asset.scenario, factionId, difficulty);
     const rng = createRng(seed);
     const sessionId = `session-${this.nextSessionNumber++}`;
     const replay: SessionReplay = {
@@ -97,6 +100,7 @@ export class GameSessionManager {
       scenarioDigest: asset.digest,
       seed,
       activeFactionId: state.activeFactionId,
+      ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -290,7 +294,7 @@ export class GameSessionManager {
       return { ok: false, error: `Replay references unknown active faction '${replay.activeFactionId}'.` };
     }
 
-    let state = createInitialState(asset.scenario, replay.activeFactionId);
+    let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -363,7 +367,11 @@ export type ReplayAuditResult =
   | { readonly matches: true; readonly commandsReplayed: number; readonly finalState: GameState; readonly finalRng: RngState }
   | { readonly matches: false; readonly mismatch: Readonly<Record<string, unknown>> };
 
+const approvalCommandSchema = z.object({
+  type: z.literal("approveStrategyPolicy"), policy: z.enum(strategyPolicies),
+});
 const factionActionCommandSchema = z.discriminatedUnion("type", [
+  approvalCommandSchema,
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("declareHostility"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
@@ -380,7 +388,7 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
 ]);
 
 const replayCommandSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("approveStrategyPolicy"), policy: z.enum(["stabilize", "arm", "muster"]) }),
+  approvalCommandSchema,
   z.object({ type: z.literal("setBattleControl"), control: z.enum(["manual", "automatic"]), defenders: z.array(z.string().min(1)).min(1).max(3).optional() }),
   z.object({ type: z.literal("shootBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
@@ -414,6 +422,7 @@ const replaySchema = z.object({
   scenarioDigest: z.string().regex(/^[0-9a-f]{64}$/),
   seed: z.number().int().min(0).max(0xffff_ffff),
   activeFactionId: z.string().min(1),
+  difficulty: z.enum(campaignDifficulties).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),
     command: replayCommandSchema,

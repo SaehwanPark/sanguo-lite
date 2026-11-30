@@ -1,13 +1,23 @@
 import { useState } from "preact/hooks";
-import type { FactionId } from "../../core/src/model.js";
+import { campaignDifficulties, type CampaignDifficulty, type FactionId } from "../../core/src/model.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignChoices, campaignName, playableFactions } from "./campaigns.js";
 import { manualSaveSlotIds, type ManualSaveSlotId, type ManualSaveSummary } from "./session.js";
+
+export const difficultyLabels: Record<CampaignDifficulty, string> = { easy: "쉬움", normal: "보통", hard: "어려움" };
+
+const difficultyDetails: Record<CampaignDifficulty, string> = {
+  easy: "AI 시작 자원·병력 −10%, 1개월 탐색",
+  normal: "시작 자원·병력과 탐색 규칙을 동일하게 적용",
+  hard: "AI 시작 자원·병력 +10%, AI 탐색 1개월 추가",
+};
 
 interface CampaignTitleProps {
   readonly campaign: CampaignAsset;
   readonly factionId: FactionId;
   readonly seed: number;
+  readonly difficulty: CampaignDifficulty;
+  readonly onDifficulty: (difficulty: CampaignDifficulty) => void;
   readonly busy: boolean;
   readonly notice: string;
   readonly continueLabel: string | null;
@@ -85,6 +95,15 @@ export function CampaignTitle(props: CampaignTitleProps) {
           <dt>위협</dt><dd>{selectedBriefing.threat}</dd>
           <dt>추천 명령</dt><dd>{selectedBriefing.suggestion}</dd>
         </dl>}
+        {campaign.scenario.campaignRules.strategyBriefing === "lookahead" && <fieldset className="title-difficulty">
+          <legend>난이도</legend>
+          <div className="strategy-policies">
+            {campaignDifficulties.map((difficulty) => <button key={difficulty} className="quiet-button" type="button"
+              aria-pressed={props.difficulty === difficulty} disabled={busy} onClick={() => props.onDifficulty(difficulty)}
+              data-testid={`difficulty-${difficulty}`}>{difficultyLabels[difficulty]}</button>)}
+          </div>
+          <p className="muted-note" data-testid="difficulty-description">{difficultyDetails[props.difficulty]}</p>
+        </fieldset>}
         <div className="title-start">
           <label className="seed-field"><span>시드</span><input type="number" min={0} max={4_294_967_295} value={props.seed} disabled={busy}
             onInput={(event) => props.onSeed(event.currentTarget.valueAsNumber)} /></label>

@@ -12,6 +12,9 @@ export type BattleId = Brand<string, "BattleId">;
 
 export type RelationStatus = "allied" | "hostile" | "neutral";
 export type GamePhase = "strategy" | "battle" | "event" | "ended";
+export const campaignDifficulties = ["easy", "normal", "hard"] as const;
+export type CampaignDifficulty = typeof campaignDifficulties[number];
+
 export const strategyPolicies = ["stabilize", "arm", "muster"] as const;
 export type StrategyPolicy = typeof strategyPolicies[number];
 
@@ -219,6 +222,7 @@ export interface ScenarioData {
 }
 
 export interface GameState {
+  readonly difficulty?: CampaignDifficulty;
   readonly scenarioId: ScenarioId;
   readonly year: number;
   readonly month: number;
@@ -276,6 +280,7 @@ export type GameCommand =
   | { readonly type: "endTurn" };
 
 export type FactionActionCommand =
+  | StrategyPolicyCommand
   | { readonly type: "moveGeneral"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId }
   | { readonly type: "declareHostility"; readonly targetFactionId: FactionId }
   | { readonly type: "developCity"; readonly cityId: CityId }

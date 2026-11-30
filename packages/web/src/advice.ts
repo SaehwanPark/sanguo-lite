@@ -1,3 +1,4 @@
+import type { StrategyAssessment } from "../../core/src/strategy.js";
 import type { City, GameCommand, GameState, GeneralId, StrategyPolicy } from "../../core/src/model.js";
 import {
   estimateBattleAttackCasualties, estimateBattleTacticSuccessChance, estimateCityImprovementIncomeChange, strategyAdvisor,
@@ -12,6 +13,15 @@ export interface Advice {
 export const strategyPolicyLabels: Record<StrategyPolicy, string> = {
   stabilize: "내정 안정", arm: "군비 확충", muster: "전선 집결",
 };
+
+export function describeStrategyForecast(state: GameState, assessment: StrategyAssessment): string {
+  const { depth, cityId, troopShortage, gold, opponent } = assessment.forecast;
+  const number = new Intl.NumberFormat("ko-KR");
+  const rival = opponent === null ? "" : ` · ${state.factions[opponent]!.name} 대응 반영`;
+  return cityId === null
+    ? `${depth}개월 뒤 접경 병력 부족 없음 · 보유 금 약 ${number.format(gold)}${rival}`
+    : `${depth}개월 뒤 ${state.cities[cityId]!.name} 수비 병력 약 ${number.format(troopShortage)}명 부족 전망${rival}`;
+}
 
 export function campaignAdvisor(state: GameState) {
   return strategyAdvisor(state, state.playerFactionId);
