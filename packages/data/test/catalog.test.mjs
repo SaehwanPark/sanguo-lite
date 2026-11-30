@@ -87,6 +87,38 @@ test("a scheduled free general appears and a chosen envoy and terms replay ident
   assert.equal(manager.auditReplay(exported.json).value.matches, true);
 });
 
+test("browser and MCP replay the same city event and restore the pending choice", async () => {
+  const { scenario, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const manager = new GameSessionManager(await loadScenarioCatalog());
+  const created = manager.createSession(scenario.id, 2404, "fac_cao");
+  assert.equal(created.ok, true);
+  let browser = await createBrowserSession(scenario, source, 2404, "fac_cao");
+  const apply = (command) => {
+    const local = applyBrowserCommand(browser, command, { manualPlayerDefense: false });
+    const remote = manager.applyCommand(created.value.sessionId, command, { manualPlayerDefense: false });
+    assert.equal(local.ok, true, local.error);
+    assert.equal(remote.ok, true, remote.error);
+    assert.deepEqual(local.session.state, remote.value.state);
+    browser = local.session;
+  };
+  for (let i = 0; i < 12 && browser.state.pendingEventId !== "evt_city_frontier_wagons"; i += 1) {
+    if (browser.state.phase === "event") apply(listLegalCommands(browser.state, "fac_cao").at(-1));
+    else if (browser.state.phase === "battle") apply({ type: "setBattleControl", control: "automatic" });
+    else apply({ type: "endTurn" });
+  }
+  assert.equal(browser.state.pendingEventId, "evt_city_frontier_wagons");
+  const event = browser.state.events.find(({ id }) => id === browser.state.pendingEventId);
+  assert.equal(event.randomCityId, "city_wan");
+  const pending = manager.exportReplay(created.value.sessionId, "compact").value;
+  const loaded = await restoreBrowserSession(scenario, source, pending.replay);
+  assert.deepEqual(loaded.state, browser.state);
+  assert.deepEqual(loaded.rng, browser.rng);
+  apply({ type: "chooseEvent", choiceId: "share_supplies" });
+  const exported = manager.exportReplay(created.value.sessionId).value;
+  assert.deepEqual(browser.replay, exported.replay);
+  assert.equal(manager.auditReplay(exported.json).value.matches, true);
+});
+
 test("realm factions can take two fronts in a month and complete a replayable elimination", async () => {
   const base = (await readCampaignCatalog()).get("scen_guandu_realm_200").scenario;
   const line = ["city_xuchang", "city_ye", "city_chenliu", "city_nanpi", "city_luoyang", "city_pingyuan"];

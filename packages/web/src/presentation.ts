@@ -257,14 +257,14 @@ export interface TurnBeat {
 export type MapImpact = "event" | "diplomacy" | "battle";
 
 export function eventMapCity(event: GameState["events"][number] | undefined): CityId | undefined {
-  return event?.trigger.requiredCityOwner?.cityId ?? event?.trigger.requiredGeneralInCity?.cityId;
+  return event?.randomCityId ?? event?.trigger.requiredCityOwner?.cityId ?? event?.trigger.requiredGeneralInCity?.cityId;
 }
 
 export function mapImpact(state: GameState, event: DomainEvent): readonly (readonly [CityId, MapImpact])[] {
   switch (event.type) {
     case "eventTriggered":
     case "eventChoiceResolved": {
-      const cityId = eventMapCity(state.events.find(({ id }) => id === event.eventId));
+      const cityId = event.cityId ?? eventMapCity(state.events.find(({ id }) => id === event.eventId));
       return cityId === undefined ? [] : [[cityId, "event"]];
     }
     case "diplomacyFailed":
