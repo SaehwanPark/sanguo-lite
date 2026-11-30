@@ -547,6 +547,8 @@ export function App() {
   const activeReplay = pageMode === "audit" ? reviewReplay : null;
   const reviewState = activeReplay?.snapshots[replayStep]?.state ?? null;
   const state = (pageMode === "audit" ? reviewState : liveState) ?? liveState;
+  const visibleBattle = state?.phase === "battle" && (state.battle?.attackerFactionId === state.playerFactionId
+    || state.battle?.defenderFactionId === state.playerFactionId);
   const selectedCity = state?.cities[selectedCityId] ?? (state === null ? undefined : Object.values(state.cities).find((city) => city.factionId === state.playerFactionId));
   const playerFaction = state?.factions[state.playerFactionId];
   const legalCommands = state === null || pageMode === "audit"
@@ -688,7 +690,8 @@ export function App() {
           } else if (boundary.command.type !== "endTurn" && boundary.outcome.ok) {
             audio.play(commandSound(boundary.command));
           }
-          if (boundary.events.some((event) => event.type === "eventTriggered") && !cues.has("event")) {
+          if (current.state.phase === "event"
+            && boundary.events.some((event) => event.type === "eventTriggered") && !cues.has("event")) {
             cues.add("event");
             audio.play("event");
           }
@@ -1067,20 +1070,20 @@ export function App() {
         <section className="map-panel panel" aria-label="전략 화면">
           <div className="panel-toolbar">
             <div>
-              <p className="eyebrow">{pageMode === "audit" ? "전황 검토" : state?.phase === "battle" ? "전술 전장" : "전장 현황"} · {scenario.title}</p>
-              <h2>{pageMode === "audit" ? "리플레이 감사" : state?.phase === "battle" ? "전술 상황" : viewMode === "map" ? (liveCampaign.world ? "전역 전략 지도" : "중원 전략 지도") : viewMode === "people" ? "장수 명부" : viewMode === "fronts" ? "전황과 보급" : "세력 외교"}</h2>
-              {pageMode === "game" && state?.phase === "battle" && <p className="view-return-note" data-testid="battle-return-view">전투 종료 후 {viewMode === "map" ? "지도" : viewMode === "people" ? "장수" : viewMode === "fronts" ? "전황" : "외교"} 화면으로 돌아갑니다.</p>}
+              <p className="eyebrow">{pageMode === "audit" ? "전황 검토" : visibleBattle ? "전술 전장" : "전장 현황"} · {scenario.title}</p>
+              <h2>{pageMode === "audit" ? "리플레이 감사" : visibleBattle ? "전술 상황" : viewMode === "map" ? (liveCampaign.world ? "전역 전략 지도" : "중원 전략 지도") : viewMode === "people" ? "장수 명부" : viewMode === "fronts" ? "전황과 보급" : "세력 외교"}</h2>
+              {pageMode === "game" && visibleBattle && <p className="view-return-note" data-testid="battle-return-view">전투 종료 후 {viewMode === "map" ? "지도" : viewMode === "people" ? "장수" : viewMode === "fronts" ? "전황" : "외교"} 화면으로 돌아갑니다.</p>}
             </div>
             <div className="view-switch" role="tablist" aria-label="중앙 화면">
               {pageMode === "audit"
                 ? <button type="button" role="tab" aria-selected="true" className="selected" onClick={() => { setPageMode("game"); setReviewReplay(null); }} data-testid="view-replay">리플레이</button>
                 : <>
-                    {state?.phase === "battle" && <button type="button" role="tab" aria-selected="true" className="selected" data-testid="view-battle">전투</button>}
-                    <button type="button" role="tab" aria-selected={pageMode === "game" && state?.phase !== "battle" && viewMode === "map"} aria-label={state?.phase === "battle" && viewMode === "map" ? "지도 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && state?.phase !== "battle" && viewMode === "map" ? "selected" : ""} data-state={state?.phase === "battle" && viewMode === "map" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("map"); }} data-testid="view-map">지도</button>
-                    <button type="button" role="tab" aria-selected={pageMode === "game" && state?.phase !== "battle" && viewMode === "people"} aria-label={state?.phase === "battle" && viewMode === "people" ? "장수 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && state?.phase !== "battle" && viewMode === "people" ? "selected" : ""} data-state={state?.phase === "battle" && viewMode === "people" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("people"); }} data-testid="view-people">장수</button>
+                    {visibleBattle && <button type="button" role="tab" aria-selected="true" className="selected" data-testid="view-battle">전투</button>}
+                    <button type="button" role="tab" aria-selected={pageMode === "game" && !visibleBattle && viewMode === "map"} aria-label={visibleBattle && viewMode === "map" ? "지도 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && !visibleBattle && viewMode === "map" ? "selected" : ""} data-state={visibleBattle && viewMode === "map" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("map"); }} data-testid="view-map">지도</button>
+                    <button type="button" role="tab" aria-selected={pageMode === "game" && !visibleBattle && viewMode === "people"} aria-label={visibleBattle && viewMode === "people" ? "장수 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && !visibleBattle && viewMode === "people" ? "selected" : ""} data-state={visibleBattle && viewMode === "people" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("people"); }} data-testid="view-people">장수</button>
                     {state?.campaignRules.strategy === "realm" && <button type="button" role="tab" aria-selected={viewMode === "fronts" && state.phase !== "battle"}
                       className={viewMode === "fronts" && state.phase !== "battle" ? "selected" : ""} onClick={() => setViewMode("fronts")} data-testid="view-fronts">전황</button>}
-                    <button type="button" role="tab" aria-selected={pageMode === "game" && state?.phase !== "battle" && viewMode === "diplomacy"} aria-label={state?.phase === "battle" && viewMode === "diplomacy" ? "외교 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && state?.phase !== "battle" && viewMode === "diplomacy" ? "selected" : ""} data-state={state?.phase === "battle" && viewMode === "diplomacy" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("diplomacy"); }} data-testid="view-diplomacy">외교</button>
+                    <button type="button" role="tab" aria-selected={pageMode === "game" && !visibleBattle && viewMode === "diplomacy"} aria-label={visibleBattle && viewMode === "diplomacy" ? "외교 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && !visibleBattle && viewMode === "diplomacy" ? "selected" : ""} data-state={visibleBattle && viewMode === "diplomacy" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("diplomacy"); }} data-testid="view-diplomacy">외교</button>
                   </>}
             </div>
           </div>
@@ -1099,7 +1102,7 @@ export function App() {
           <div className="map-stage" data-testid="main-viewport" data-state={state?.phase ?? "loading"}>
             {isLoading || state === null ? <LoadingState /> : pageMode === "audit" && activeReplay !== null
               ? <ReplayView replay={activeReplay} step={replayStep} onStep={setReplayStep} state={state} />
-              : state.phase === "battle"
+              : visibleBattle
                 ? <BattleMap highlight={turnBeat?.generalIds ?? []} state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
                 : viewMode === "map"
                 ? <StrategicMap highlight={turnBeat?.cityIds ?? []} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
@@ -1142,7 +1145,7 @@ export function App() {
               ? <LoadingState />
               : state.phase === "event"
                 ? <EventInspector state={state} legal={legalCommands} apply={apply} />
-              : state.phase === "battle"
+              : visibleBattle
                 ? state.battle?.formation?.control === "pending" && !isApplying
                     && (state.battle.attackerFactionId === state.playerFactionId || state.battle.defenderFactionId === state.playerFactionId)
                   ? <BattleDeployment key={state.battle.id} state={state} apply={apply} />

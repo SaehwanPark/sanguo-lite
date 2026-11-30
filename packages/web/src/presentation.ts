@@ -275,6 +275,13 @@ export function describeTurnBeat(command: GameCommand, before: GameState, events
       : attack?.type === "battleTacticResolved" ? [attack.generalId, ...(attack.targetGeneralId === null ? [] : [attack.targetGeneralId])]
       : move !== undefined ? [move.generalId] : [];
     const capture = events.find((event) => event.type === "cityCaptured");
+    const includesPlayer = active.attackerFactionId === before.playerFactionId || active.defenderFactionId === before.playerFactionId;
+    if (!includesPlayer) {
+      const cityIds = [active.sourceCityId, active.targetCityId];
+      return { factionId, group: "strategy", label: capture !== undefined
+        ? `${before.cities[capture.cityId]?.name ?? "도시"} 주인 변경` : `${faction} · 전투 처리`,
+        sound: null, duration: capture === undefined ? 0 : 300, cityIds, generalIds: [] };
+    }
     const label = capture !== undefined ? `${before.cities[capture.cityId]?.name ?? "도시"} 주인 변경`
       : defeated !== undefined ? "전투 종료"
       : attack !== undefined && attack.casualties > 0 ? `피해 ${attack.casualties.toLocaleString("ko-KR")}명`
