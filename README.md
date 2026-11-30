@@ -95,6 +95,7 @@ MCP 호스트에는 명령 `npm`, 인자 `run mcp`, 작업 디렉터리 저장�
 
 ## 📄 문서 및 라이선스 (Docs & License)
 
+* [버전별 변경 이력](CHANGELOG.md)
 * [마일스톤별 진행 체크리스트](CHECKLIST.md)
 * [프로젝트 프로포절](docs/project-proposal.md)
 * [시스템 및 시각 명세서](docs/system-and-visual-specification.md)
