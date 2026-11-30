@@ -6,6 +6,8 @@ import type { GameCommand } from "../../core/src/model.js";
 import { GameSessionManager, loadScenarioCatalog } from "./session-manager.js";
 
 const gameCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("setBattleControl"), control: z.enum(["manual", "automatic"]), defenders: z.array(z.string().min(1)).min(1).max(3).optional() }),
+  z.object({ type: z.literal("shootBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("declareHostility"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("setCitiesDelegation"), cityIds: z.array(z.string().min(1)).min(1).max(40), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
@@ -19,7 +21,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
-  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int() }),
+  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),
   z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
   z.object({ type: z.literal("waitBattleUnit"), generalId: z.string().min(1) }),
   z.object({ type: z.literal("attackBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),

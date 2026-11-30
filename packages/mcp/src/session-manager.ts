@@ -3,7 +3,7 @@ import { z } from "zod/v4";
 import { createRng } from "../../core/src/rng.js";
 import { readCampaignCatalog } from "../../data/src/catalog-node.js";
 import { createInitialState } from "../../core/src/state.js";
-import { beginMonthClose, nextMonthCommand, nextOpponentBattleCommand, nextPlayerBattleCommand, type AiPolicy, type MonthProgress } from "../../core/src/automation.js";
+import { beginMonthClose, nextMonthCommand, nextOpponentBattleCommand, nextPlayerBattleCommand, nextRequestedAutoBattleCommand, type AiPolicy, type MonthProgress } from "../../core/src/automation.js";
 import { listLegalCommands as getLegalCommands, stepGame } from "../../core/src/game.js";
 import type {
   FactionId,
@@ -126,7 +126,8 @@ export class GameSessionManager {
     const activeFactionId = session.state.phase === "battle"
       ? session.state.battle?.activeFactionId
       : session.state.activeFactionId;
-    if (factionId !== activeFactionId) {
+    if (factionId !== activeFactionId && !(session.state.battle?.formation?.control === "pending"
+      && factionId === session.state.playerFactionId)) {
       return { ok: false, error: `Faction '${factionId}' is not active.` };
     }
 
@@ -152,7 +153,8 @@ export class GameSessionManager {
     }
 
     const applied = this.recordCommand(session, command);
-    if (!applied.outcome.ok || (!options.playerBattleAutomation && session.monthProgress?.defensePolicy !== "player")) {
+    const autoSelected = command.type === "setBattleControl" && command.control === "automatic";
+    if (!applied.outcome.ok || (!autoSelected && !options.playerBattleAutomation && session.monthProgress?.defensePolicy !== "player")) {
       return { ok: true, value: applied };
     }
     const events = [...applied.events];
@@ -161,11 +163,16 @@ export class GameSessionManager {
       if (!response.outcome.ok) return { ok: false, error: `Automatic command '${next.type}' was rejected: ${response.outcome.error.code}` };
       events.push(...response.events);
     }
+    if (autoSelected && session.monthProgress !== null && session.state.phase === "strategy") {
+      const closed = this.closeMonth(session, "auto");
+      if (!closed.ok) return closed;
+      events.push(...closed.value.events);
+    }
     return { ok: true, value: { ...applied, state: session.state, events } };
   }
 
   private nextTacticalCommand(session: GameSession): GameCommand | null {
-    return nextPlayerBattleCommand(session.state) ?? nextOpponentBattleCommand(session.state);
+    return nextRequestedAutoBattleCommand(session.state) ?? nextPlayerBattleCommand(session.state) ?? nextOpponentBattleCommand(session.state);
   }
 
   private recordCommand(session: GameSession, command: GameCommand): AppliedCommand {
@@ -372,10 +379,12 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
-  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int() }),
+  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),
 ]);
 
 const replayCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("setBattleControl"), control: z.enum(["manual", "automatic"]), defenders: z.array(z.string().min(1)).min(1).max(3).optional() }),
+  z.object({ type: z.literal("shootBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("declareHostility"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("setCitiesDelegation"), cityIds: z.array(z.string().min(1)).min(1).max(40), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
@@ -389,7 +398,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
-  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int() }),
+  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),
   z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
   z.object({ type: z.literal("waitBattleUnit"), generalId: z.string().min(1) }),
   z.object({ type: z.literal("attackBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),

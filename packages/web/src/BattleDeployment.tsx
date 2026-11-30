@@ -1,0 +1,52 @@
+import { useState } from "preact/hooks";
+import type { BattleControl, GeneralId, GameCommand, GameState } from "../../core/src/model.js";
+
+export const battlefieldLabels = { plain: "평야", mountain: "산지", crossing: "도하", fortress: "성채" } as const;
+
+export function BattleDeployment({ state, apply }: { state: GameState; apply: (command: GameCommand) => void }) {
+  const battle = state.battle!;
+  const kind = battle.formation!.kind;
+  const playerDefends = state.playerFactionId === battle.defenderFactionId;
+  const units = Object.values(battle.units);
+  const maxDefenders = Math.min(3, Math.max(1, Math.floor(battle.initialDefenderTroops / 1_000)));
+  const roster = Object.values(state.generals).filter((general) => general.cityId === battle.targetCityId
+    && general.factionId === battle.defenderFactionId);
+  const [defenders, setDefenders] = useState<readonly GeneralId[]>(() =>
+    units.filter((unit) => unit.factionId === battle.defenderFactionId).map((unit) => unit.generalId));
+  const send = (control: BattleControl) => apply({
+    type: "setBattleControl", control,
+    ...(playerDefends && !battle.garrisonDefender ? { defenders } : {}),
+  });
+  const share = Math.floor(battle.initialDefenderTroops / Math.max(1, defenders.length));
+  return <section className="context-content" data-testid="battle-deployment">
+    <p className="eyebrow">{playerDefends ? "수비전" : "출진"} · {battlefieldLabels[kind]}</p>
+    <h3>{state.cities[battle.targetCityId]?.name} 전투 편성</h3>
+    <p className="panel-copy">공격군이 거점을 한 라운드 지키면 점령합니다. 12라운드까지 막아 내면 수비군이 승리합니다.</p>
+    <div className="deployment-armies" aria-label="공격과 수비 병력">
+      <div><strong>공격 {battle.initialAttackerTroops.toLocaleString("ko-KR")}명</strong>
+        <ul>{units.filter((unit) => unit.factionId === battle.attackerFactionId).map((unit) => <li key={unit.generalId}>
+          {state.generals[unit.generalId]?.name} · {unit.troops.toLocaleString("ko-KR")}명
+        </li>)}</ul>
+      </div>
+      <div><strong>수비 {battle.initialDefenderTroops.toLocaleString("ko-KR")}명</strong>
+        <ul>{playerDefends && !battle.garrisonDefender
+          ? roster.map((general) => {
+            const index = defenders.indexOf(general.id);
+            const troops = index === 0 ? battle.initialDefenderTroops - share * (defenders.length - 1) : share;
+            return <li key={general.id}><label><input type="checkbox" checked={index >= 0}
+              disabled={index < 0 && defenders.length >= maxDefenders} onChange={(event) => {
+                setDefenders(event.currentTarget.checked ? [...defenders, general.id] : defenders.filter((id) => id !== general.id));
+              }} /> {general.name}{index >= 0 ? ` · ${troops.toLocaleString("ko-KR")}명` : ""}</label></li>;
+          }) : units.filter((unit) => unit.factionId === battle.defenderFactionId).map((unit) => <li key={unit.generalId}>
+            {state.generals[unit.generalId]?.name} · {unit.troops.toLocaleString("ko-KR")}명
+          </li>)}</ul>
+      </div>
+    </div>
+    <p className="muted-note">{battle.initialAttackerTroops > battle.initialDefenderTroops ? "공격군 병력 우세" : battle.initialAttackerTroops === battle.initialDefenderTroops ? "양군 병력 대등" : "수비군 병력 우세"} · {kind === "fortress" ? "성채는 공격 피해를 줄입니다." : kind === "crossing" ? "강에서는 이동 비용이 늘어납니다." : kind === "mountain" ? "산지에서는 이동이 느리고 엄폐가 유리합니다." : "이동으로 거점을 선점할 수 있습니다."}</p>
+    <p className="muted-note">{playerDefends ? "출전 장수에게 수비 병력을 균등 배분합니다." : "전장 전투와 주둔 병력 손실은 점령 후에도 반영됩니다."} 자동 해결 시 같은 전장 규칙으로 양측이 지휘합니다.</p>
+    <div className="replace-actions">
+      <button className="turn-button" type="button" disabled={defenders.length === 0} onClick={() => send("manual")} data-testid="battle-manual">직접 지휘</button>
+      <button className="quiet-button" type="button" disabled={defenders.length === 0} onClick={() => send("automatic")} data-testid="battle-automatic">자동 해결</button>
+    </div>
+  </section>;
+}

@@ -584,3 +584,12 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .front-row [aria-pressed=true] { border-color: var(--gold); }
 .front-reports { display: grid; gap: 4px; }
 .front-reports button { text-align: left; padding: 5px 8px; }
+
+.formation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin: 8px 0; font-size: 11px; color: var(--muted); }
+.formation-controls span { width: 100%; color: var(--gold-bright); }
+.deployment-armies { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0; }
+.deployment-armies div { padding: 8px; background: var(--ink); border-radius: 5px; font-size: 12px; }
+.deployment-armies ul { padding: 0; list-style: none; margin: 5px 0 0; }
+.deployment-armies li { margin: 5px 0; }
+.hex-tile.battle-objective polygon { stroke: var(--gold-bright); stroke-width: 3; stroke-dasharray: 4 3; }
+.hex-tile.battle-objective text { fill: var(--gold-bright); font-weight: 750; }
