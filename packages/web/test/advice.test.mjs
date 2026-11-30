@@ -40,6 +40,34 @@ test("battle advice does not suggest moving or attacking with an unavailable uni
   assert.match(precise.detail, /사기 \+20/);
 });
 
+test("attack advice finds a legal detour to the objective and keeps the unit there", () => {
+  const objective = { q: 2, r: 0 };
+  const actor = "gen_cao_ren";
+  const enemy = "gen_gaolan";
+  const unit = { generalId: actor, factionId: "fac_cao", troops: 5_000, morale: 60, position: { q: 0, r: 0 } };
+  const defender = { generalId: enemy, factionId: "fac_yuan", troops: 5_000, morale: 60, position: { q: 0, r: 2 } };
+  const battle = {
+    attackerFactionId: unit.factionId,
+    activeFactionId: unit.factionId,
+    formation: { objective, stronghold: defender.position },
+    units: { [actor]: unit, [enemy]: defender },
+    tiles: Array.from({ length: 9 }, (_, index) => ({
+      position: { q: index % 3, r: Math.floor(index / 3) },
+      terrain: index === 1 ? "hill" : index === 4 ? "forest" : "plain",
+    })),
+  };
+  const move = (q, r) => ({ type: "moveBattleUnit", generalId: actor, destination: { q, r } });
+  const shot = { type: "shootBattleUnit", attackerGeneralId: actor, targetGeneralId: enemy };
+  const state = { ...initial, battle };
+  const advice = tacticalAdvice(state, actor, enemy, [move(0, 1), shot], 90);
+  assert.deepEqual(advice.command, move(0, 1));
+  assert.match(advice.action, /점령 목표/);
+
+  const wait = { type: "waitBattleUnit", generalId: actor };
+  const atObjective = { ...state, battle: { ...battle, units: { ...battle.units, [actor]: { ...unit, position: objective } } } };
+  assert.deepEqual(tacticalAdvice(atObjective, actor, undefined, [move(2, 1), wait], 90).command, wait);
+});
+
 test("the forecast shown to the player names the horizon and strongest opposing faction", () => {
   const option = assessStrategyPolicies(initial, initial.playerFactionId)[0];
   const explanation = describeStrategyForecast(initial, option);

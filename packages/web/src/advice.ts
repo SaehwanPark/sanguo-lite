@@ -1,5 +1,6 @@
 import type { StrategyAssessment } from "../../core/src/strategy.js";
 import type { City, GameCommand, GameState, GeneralId, StrategyPolicy } from "../../core/src/model.js";
+import { coordinateKey, findBattleObjectiveMove } from "../../core/src/battle-map.js";
 import {
   estimateBattleAttackCasualties, estimateBattleTacticSuccessChance, estimateCityImprovementIncomeChange, strategyAdvisor,
 } from "../../core/src/game.js";
@@ -58,11 +59,33 @@ export function cityAdvice(state: GameState, city: City, legal: readonly GameCom
 export function tacticalAdvice(
   state: GameState, actor: GeneralId, target: GeneralId | undefined, legal: readonly GameCommand[], intellect: number,
 ): Advice | null {
-  const unit = state.battle?.units[actor];
-  if (unit === undefined) return null;
+  const battle = state.battle;
+  const unit = battle?.units[actor];
+  if (battle === null || unit === undefined) return null;
+  const objective = battle.formation?.objective;
+  const attacking = objective !== undefined && unit.factionId === battle.attackerFactionId;
+  const objectiveHolder = attacking ? Object.values(battle.units).find((candidate) =>
+    candidate.troops > 0 && candidate.morale > 0 && coordinateKey(candidate.position) === coordinateKey(objective)) : undefined;
+  const holdingObjective = objectiveHolder?.generalId === actor;
+  const moves = legal.filter((command): command is Extract<GameCommand, { type: "moveBattleUnit" }> =>
+    command.type === "moveBattleUnit" && command.generalId === actor);
+  const objectiveMove = attacking ? findBattleObjectiveMove(battle, moves) : undefined;
+  if (objective !== undefined && objectiveMove !== undefined) {
+    const entersObjective = coordinateKey(objectiveMove.destination) === coordinateKey(objective);
+    return {
+      action: entersObjective ? "점령 목표로 이동" : "점령 목표로 진격",
+      detail: entersObjective ? "거점에 들어가 수비 차례가 끝날 때까지 지키세요." : "통과할 수 있는 경로로 거점에 접근합니다.",
+      command: objectiveMove,
+    };
+  }
   const rally = legal.find((command) => command.type === "useBattleTactic" && command.tactic === "rally" && command.generalId === actor);
   if (rally !== undefined && unit.morale <= 40) {
     return { action: "고무로 사기 회복", command: rally, detail: intellect >= 70 ? "사기 +20 · 이 부대의 이번 행동을 사용합니다." : "사기가 낮아 전열을 유지하기 어렵습니다." };
+  }
+  if (objectiveHolder !== undefined && objectiveHolder.factionId !== unit.factionId
+    && legal.some((command) => (command.type === "attackBattleUnit" || command.type === "shootBattleUnit")
+      && command.attackerGeneralId === actor && command.targetGeneralId === objectiveHolder.generalId)) {
+    target = objectiveHolder.generalId;
   }
   if (target !== undefined) {
     const targetName = state.generals[target]?.name ?? "선택한 적 부대";
@@ -86,11 +109,13 @@ export function tacticalAdvice(
       return { action: `${targetName}에게 화계`, detail, command: fire };
     }
   }
-  if (legal.some((command) => command.type === "moveBattleUnit" && command.generalId === actor)) {
+  if (moves.length > 0 && !holdingObjective) {
     return { action: "금색 칸을 선택해 이동", detail: intellect >= 70
       ? "이동 후 공격은 다음 라운드에 할 수 있습니다." : "강조된 칸으로 부대를 움직일 수 있습니다." };
   }
   const wait = legal.find((command) => command.type === "waitBattleUnit" && command.generalId === actor);
-  if (wait !== undefined) return { action: "이 부대 대기", detail: "대기는 이 부대의 이번 행동을 마칩니다.", command: wait };
+  if (wait !== undefined) return holdingObjective
+    ? { action: "거점에서 대기", detail: "자리를 지키면서 이번 행동을 마칩니다.", command: wait }
+    : { action: "이 부대 대기", detail: "대기는 이 부대의 이번 행동을 마칩니다.", command: wait };
   return null;
 }

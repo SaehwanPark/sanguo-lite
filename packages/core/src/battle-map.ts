@@ -1,4 +1,6 @@
-import type { BattleState, BattleTerrain, BattleUnit, GameState, GeneralId, HexCoordinate } from "./model.js";
+import type { BattleState, BattleTerrain, BattleUnit, GameCommand, GameState, GeneralId, HexCoordinate } from "./model.js";
+
+type BattleMove = Extract<GameCommand, { type: "moveBattleUnit" }>;
 
 export function hexDistance(left: HexCoordinate, right: HexCoordinate): number {
   return Math.max(Math.abs(left.q - right.q), Math.abs(left.r - right.r), Math.abs(left.q + left.r - right.q - right.r));
@@ -41,7 +43,7 @@ export function reachableBattlePositions(state: GameState, battle: BattleState, 
       if (tile === undefined || occupied.has(key)) {
         continue;
       }
-      const nextCost = currentCost + movementCost(tile.terrain, battle.formation?.stronghold !== undefined);
+      const nextCost = currentCost + battleTerrainMovementCost(tile.terrain, battle.formation?.stronghold !== undefined);
       if (nextCost > movementBudget || nextCost >= (costs.get(key) ?? Number.POSITIVE_INFINITY)) {
         continue;
       }
@@ -55,9 +57,49 @@ export function reachableBattlePositions(state: GameState, battle: BattleState, 
     .sort((left, right) => left.r - right.r || left.q - right.q);
 }
 
-function movementCost(terrain: BattleTerrain, fortified: boolean): number {
+export function battleTerrainMovementCost(terrain: BattleTerrain, fortified: boolean): number {
   if (terrain === "hill" && fortified) return Number.POSITIVE_INFINITY;
   return terrain === "forest" || terrain === "hill" || terrain === "river" ? 2 : 1;
+}
+
+/** Picks a legal attack move that reduces the remaining terrain-weighted cost to a vacant objective. */
+export function findBattleObjectiveMove(battle: BattleState, moves: readonly BattleMove[]): BattleMove | undefined {
+  const objective = battle.formation?.objective;
+  if (objective === undefined || battle.activeFactionId !== battle.attackerFactionId || moves.length === 0) return undefined;
+  const objectiveKey = coordinateKey(objective);
+  const occupied = new Map(Object.values(battle.units).filter((unit) => unit.troops > 0 && unit.morale > 0)
+    .map((unit) => [coordinateKey(unit.position), unit]));
+  if (occupied.has(objectiveKey)) return undefined;
+
+  const fortified = battle.formation?.stronghold !== undefined;
+  const entryCosts = new Map(battle.tiles.map((tile) =>
+    [coordinateKey(tile.position), battleTerrainMovementCost(tile.terrain, fortified)]));
+  const costs = new Map([[objectiveKey, 0]]);
+  const frontier = [objective];
+  // Walk backward, adding the cost of entering the current tile. Occupied tiles can be origins only.
+  while (frontier.length > 0) {
+    const current = frontier.shift()!;
+    const key = coordinateKey(current);
+    if (occupied.has(key)) continue;
+    const nextCost = costs.get(key)! + (entryCosts.get(key) ?? Infinity);
+    for (const previous of adjacentHexes(current)) {
+      const previousKey = coordinateKey(previous);
+      if (!Number.isFinite(entryCosts.get(previousKey)) || nextCost >= (costs.get(previousKey) ?? Infinity)) continue;
+      costs.set(previousKey, nextCost);
+      frontier.push(previous);
+    }
+  }
+  let best: BattleMove | undefined;
+  let bestCost = Infinity;
+  for (const move of moves) {
+    const unit = battle.units[move.generalId];
+    if (unit?.factionId !== battle.attackerFactionId) continue;
+    const cost = costs.get(coordinateKey(move.destination)) ?? Infinity;
+    if (cost >= bestCost || cost >= (costs.get(coordinateKey(unit.position)) ?? Infinity)) continue;
+    best = move;
+    bestCost = cost;
+  }
+  return best;
 }
 
 export function coordinateKey(position: HexCoordinate): string {
