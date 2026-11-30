@@ -227,7 +227,7 @@ export interface CityEventTemplate extends Pick<GameEvent, "id" | "title" | "nar
   };
   readonly choices: readonly (Omit<EventChoice, "effects" | "costsRequired" | "resultText"> & {
     readonly costsRequired?: true | undefined;
-    readonly resultText?: string | undefined;
+    readonly resultText: string;
     readonly effects: readonly { readonly type: Exclude<EventEffect["type"], "adjustGeneralLoyalty">; readonly delta: number }[];
   })[];
 }

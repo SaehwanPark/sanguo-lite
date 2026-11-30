@@ -65,9 +65,8 @@ function bindCity(template: CityEventTemplate, city: City): GameEvent {
     trigger: { minYear: null, maxYear: null, month: null, requiredPlayerFactionId: null, requiredCityOwner: null,
       requiredGeneralInCity: null, onceOnly: false },
     choices: template.choices.map(({ id, label, hint, costsRequired, resultText, effects }) => ({
-      id, label, hint,
+      id, label, hint, resultText,
       ...(costsRequired === undefined ? {} : { costsRequired }),
-      ...(resultText === undefined ? {} : { resultText }),
       effects: effects.map(({ type, delta }): EventEffect => type === "adjustFactionGold" || type === "adjustFactionFood"
         ? { type, factionId: city.factionId, delta } : { type, cityId: city.id, delta }),
     })),
