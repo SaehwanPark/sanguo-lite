@@ -19,6 +19,7 @@ interface CampaignTitleProps {
   readonly onStart: () => void;
   readonly onContinue: () => void;
   readonly onHelp: () => void;
+  readonly onSettings: () => void;
   readonly onSave: (slot: ManualSaveSlotId, name: string, revision: number) => void;
   readonly onLoad: (slot: ManualSaveSlotId, revision: number) => void;
 }
@@ -42,6 +43,7 @@ export function CampaignTitle(props: CampaignTitleProps) {
     <header className="title-header">
       <div><p className="eyebrow">후한 말 · 월간 턴제 전략</p><h1>삼국지 <span>라이트</span></h1></div>
       <div className="title-header-actions">
+        <button className="quiet-button" type="button" onClick={props.onSettings} data-testid="open-title-settings">설정</button>
         <button className="quiet-button" type="button" onClick={props.onHelp} data-testid="open-title-help">조작 도움말</button>
       {props.continueLabel !== null && <button className="turn-button title-continue" type="button" onClick={props.onContinue} disabled={busy} data-testid="continue-game">
         <strong>이어하기</strong><small>{props.continueLabel}</small>
@@ -54,6 +56,7 @@ export function CampaignTitle(props: CampaignTitleProps) {
         <div className="title-campaigns">
           {campaignChoices.map((choice) => <button key={choice.scenario.id} type="button" className="title-campaign" aria-pressed={choice === campaign}
             disabled={busy} onClick={() => props.onCampaign(choice)} data-testid={`choose-${choice.scenario.id}`}>
+            <CampaignPreview campaign={choice} />
             <small>{choice.scenario.startYear}년 {choice.scenario.startMonth}월 · {choice.scenario.cities.length}도시</small>
             <strong>{campaignName(choice)}</strong>
             <span>{choice.description}</span>
@@ -121,4 +124,19 @@ export function CampaignTitle(props: CampaignTitleProps) {
       </section>
     </div>
   </main>;
+}
+
+function CampaignPreview({ campaign }: { campaign: CampaignAsset }) {
+  const { width, height, cities } = campaign.map;
+  const byCity = new Map(campaign.scenario.cities.map((city) => [city.id as string, city]));
+  const factionColor = new Map(campaign.scenario.factions.map(({ id, color }) => [id, color]));
+  const mark = Math.max(width, height) * (campaign.world ? .013 : .03);
+  return <svg className="title-map-preview" viewBox={`0 0 ${width} ${height}`} aria-hidden="true" focusable="false">
+    <rect width={width} height={height} fill="#1a2526" />
+    {cities.map(({ id, x, y }) => {
+      const factionId = byCity.get(id)?.factionId;
+      return <circle key={id} cx={x} cy={y} r={mark} fill={factionId === undefined ? "#aaa286" : factionColor.get(factionId)}
+        stroke="#dbcda4" stroke-width={2.5} />;
+    })}
+  </svg>;
 }

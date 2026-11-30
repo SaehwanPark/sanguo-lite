@@ -604,3 +604,27 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .campaign-help .turn-button { padding: 7px 15px; }
 .campaign-epilogue { line-height: 1.5; color: #e4d9c4; font-size: 13px; }
 .campaign-outcome-map { display: block; width: 100%; height: 185px; margin: 4px 0 14px; }
+
+.campaign-title {
+  background: linear-gradient(180deg, #10171c30 0, #10171c90 32%, #10171c 88%),
+    url("/art/han-river-gate.jpg") center 42% / cover no-repeat fixed, #10171c;
+}
+.title-panel { background-color: #17222cf2; }
+.title-campaign { grid-template-columns: minmax(0, 1fr) 108px; column-gap: 8px; }
+.title-campaign small, .title-campaign strong, .title-campaign span { grid-column: 1; }
+.title-map-preview { grid-column: 2; grid-row: 1 / span 3; align-self: center; width: 100%; max-height: 85px; border-radius: 6px; }
+.presentation-options > label { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.presentation-options input[type=range] { min-width: 100px; flex: 1; }
+.opponent-progress { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 6px 12px; background: #232a28; border-bottom: 1px solid var(--line); color: var(--cream); font-size: 11px; }
+.opponent-progress > span, .opponent-progress > div { display: flex; align-items: center; gap: 7px; }
+.opponent-progress i { height: 12px; width: 9px; border: 1px solid #d2c5ae; border-radius: 2px 2px 3px 1px; }
+.speed-picker { display: inline-flex; align-items: center; gap: 4px; }
+.speed-picker select { background: var(--ink); color: var(--cream); border: 1px solid var(--line-strong); border-radius: 5px; padding: 3px 4px; }
+.city-node.turn-highlight .city-core, .battle-unit.turn-highlight .unit-token { stroke: #ffcb74; stroke-width: 4; animation: turn-pulse .4s ease-in-out alternate 2; }
+@keyframes turn-pulse { from { stroke-opacity: .6; } to { stroke-opacity: 1; } }
+:root[data-reduced-motion=true] *, :root[data-reduced-motion=true] *::before, :root[data-reduced-motion=true] *::after {
+  animation-duration: .01ms !important;
+  transition-duration: .01ms !important;
+  scroll-behavior: auto !important;
+}
+@media (max-width: 480px) { .title-campaign { grid-template-columns: minmax(0, 1fr) 62px; } }
