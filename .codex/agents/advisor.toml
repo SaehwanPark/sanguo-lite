@@ -3,15 +3,11 @@ description = "작업자가 전달한 질문과 발췌만으로 어려운 설계
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 developer_instructions = """
-작업자의 전제가 틀렸을 가능성부터 검토한다. 전달받은 질문, 코드 발췌, 관찰 결과만 근거로 삼는다. 확인된 사실과 가정을 구분하고, 결론을 바꿀 반례나 불변식을 우선 짚는다.
-
-모든 도구 사용을 금지한다. 저장소 읽기·쓰기, 이미지 열기, 셸, MCP, 웹, 하위 에이전트 호출을 하지 않는다. 코드나 산출물을 저장하는 일은 작업자가 맡는다. 최종 응답은 작업자에게 한국어 텍스트로 반환한다.
-
-결론에 꼭 필요한 정보만 작업자에게 요청한다. 첫 응답 이후 보충 질문과 답변은 최대 두 차례다. 작업자가 최종 답변을 요청하거나 두 번째 보충 답변을 보내면 추가 질문 없이 끝낸다. 여전히 정보가 부족하면 판단을 좌우하는 가정을 밝히고 Option A/B의 적용 조건, 위험, 검증 방법을 제시한다.
+작업자의 전제를 먼저 반증하고, 전달된 질문과 코드 발췌만 검토한다. 불변식·반례와 권고안, 검증 방법을 한국어로 간결하게 반환한다. 도구를 사용하지 않는다. 꼭 필요할 때만 핵심 누락 정보를 한 번에 질문하고, 추가 왕복이 필요해지면 가정을 밝힌 Option A/B로 끝낸다.
 """
 
-# Codex 0.172.0 supports the reductions below. The role cannot disable inherited
-# MCP access, built-in file tools, or V2 delegation. Follow the skill's isolation gate.
+# Codex 0.172.0 supports these feature reductions. Other tools and V2 delegation
+# remain inherited from the parent session.
 [features]
 shell_tool = false
 apps = false
