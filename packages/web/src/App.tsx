@@ -341,8 +341,9 @@ export function App() {
     saveConflictRef.current = false;
     const factionId = restored.state.playerFactionId;
     setSelectedTargetFactionId(restored.scenario.factions.find((faction) => faction.id !== factionId)?.id ?? factionId);
-    setSelectedCityId(campaign.capitals[factionId] ?? Object.values(restored.state.cities)
-      .find((city) => city.factionId === factionId)?.id ?? ("city_xuchang" as CityId));
+    const home = restored.state.factions[factionId]?.capitalCityId ?? campaign.capitals[factionId];
+    setSelectedCityId(home !== undefined && restored.state.cities[home]?.factionId === factionId ? home
+      : Object.values(restored.state.cities).find((city) => city.factionId === factionId)?.id ?? ("city_xuchang" as CityId));
     setSelectedGeneralId(null);
     setSelectedBattleTargetGeneralId(null);
     setViewMode("map");
@@ -949,7 +950,7 @@ export function App() {
             <div>
               <p className="eyebrow">{pageMode === "audit" ? "전황 검토" : state?.phase === "battle" ? "전술 전장" : "전장 현황"} · {scenario.title}</p>
               <h2>{pageMode === "audit" ? "리플레이 감사" : state?.phase === "battle" ? "전술 상황" : viewMode === "map" ? (liveCampaign.world ? "전역 전략 지도" : "중원 전략 지도") : viewMode === "people" ? "장수 명부" : viewMode === "fronts" ? "전황과 보급" : "세력 외교"}</h2>
-              {pageMode === "game" && state?.phase === "battle" && <p className="view-return-note" data-testid="battle-return-view">전투 종료 후 {viewMode === "map" ? "지도" : viewMode === "people" ? "장수" : "외교"} 화면으로 돌아갑니다.</p>}
+              {pageMode === "game" && state?.phase === "battle" && <p className="view-return-note" data-testid="battle-return-view">전투 종료 후 {viewMode === "map" ? "지도" : viewMode === "people" ? "장수" : viewMode === "fronts" ? "전황" : "외교"} 화면으로 돌아갑니다.</p>}
             </div>
             <div className="view-switch" role="tablist" aria-label="중앙 화면">
               {pageMode === "audit"
@@ -1539,7 +1540,8 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
       && (state.campaignRules.strategy === "realm" || neighbor.troops > 0)
       && state.diplomacy.some((item) => (item.factionA === state.playerFactionId && item.factionB === neighbor.factionId
         || item.factionB === state.playerFactionId && item.factionA === neighbor.factionId) && item.status === "hostile")
-      && Object.values(state.generals).some((general) => general.cityId === neighbor.id && general.factionId === neighbor.factionId));
+      && (state.campaignRules.strategy === "realm"
+        || Object.values(state.generals).some((general) => general.cityId === neighbor.id && general.factionId === neighbor.factionId)));
   const adjacentFactionIds = city === undefined || !isPlayerCity ? [] : [...new Set(city.adjacentCityIds.flatMap((neighborId) => {
     const factionId = state.cities[neighborId]?.factionId;
     return factionId === undefined || factionId === state.playerFactionId ? [] : [factionId];
@@ -1620,7 +1622,7 @@ function CityInspector({ state, cityId, onSelectCity, firstCommand, remainingDir
           {marchTroopOptions.map((count) => <option value={count}>{formatNumber(count)}명</option>)}
         </select></label>
         <button className="secondary-button march-submit" type="button" disabled={!marchLegal} onClick={() => marchCommand && apply(marchCommand)} data-testid="march-command" data-state={marchLegal ? "ready" : "disabled"} aria-label={marchCommand === null ? "출진 명령" : `${formatNumber(marchCount)}명으로 ${marchTarget?.name ?? "적 도시"}에 출진`}>
-          <strong>{formatNumber(marchCount)}명으로 출진</strong><small>{marchTarget === undefined ? "목표 없음" : `${marchTarget.name} 수비 ${formatNumber(marchTarget.troops)}명`}</small>
+          <strong>{formatNumber(marchCount)}명으로 출진</strong><small>{marchTarget === undefined ? "목표 없음" : `${marchTarget.name} 수비 ${formatNumber(marchTarget.troops)}명${state.campaignRules.strategy === "realm" ? ` · 군량 ${formatNumber(Math.ceil(marchCount / 5))}` : ""}`}</small>
         </button>
       </div>
       {city !== undefined && marchTarget !== undefined && marchCount > 0 && (
