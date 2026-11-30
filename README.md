@@ -16,6 +16,8 @@
 
 M1 도메인 코어, M2 MCP 리플레이 하네스, M3 게임 핵심 루프, M4 브라우저 UI, M5 Tauri 데스크톱 앱과 다중 시드 감사를 완료했습니다. 8개 시드를 양 세력별로 실행한 16개 시뮬레이션의 리플레이를 감사해 시나리오 시작 병력과 AI 전투 정책을 조정했습니다. 검증 결과와 재현 자료는 [체크리스트](CHECKLIST.md) 및 [M5 감사 보고서](artifacts/simulation-audit/m5/README.md)에서 확인할 수 있습니다.
 
+현재 플레이할 수 있는 시나리오는 관도 국지전입니다. 다음 단계의 목표는 40도시 지도와 전역 캠페인 세 개를 갖춘 첫 완성판입니다. [프로젝트 제안서](docs/project-proposal.md)와 [구현 준비 문서](docs/campaign-production-plan.md)에서 계획을 확인할 수 있습니다.
+
 ---
 
 ## 🧱 아키텍처 및 기술 스택 (Architecture & Stack)
@@ -97,7 +99,8 @@ MCP 호스트에는 명령 `npm`, 인자 `run mcp`, 작업 디렉터리 저장�
 
 * [버전별 변경 이력](CHANGELOG.md)
 * [마일스톤별 진행 체크리스트](CHECKLIST.md)
-* [프로젝트 프로포절](docs/project-proposal.md)
+* [프로젝트 제안서](docs/project-proposal.md)
+* [전역 캠페인 구현 준비](docs/campaign-production-plan.md)
 * [시스템 및 시각 명세서](docs/system-and-visual-specification.md)
 * [에이전트 안내 및 개발 워크플로](AGENTS.md)
 

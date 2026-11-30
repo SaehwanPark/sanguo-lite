@@ -1,6 +1,6 @@
 # 삼국지 라이트 에이전트 안내
 
-삼국지 라이트는 브라우저 턴제 전략 게임이다. 초기 범위는 [프로젝트 프로포절](docs/project-proposal.md)을, 규칙과 계층 경계는 [시스템 및 시각 명세서](docs/system-and-visual-specification.md)를 기준으로 삼는다.
+삼국지 라이트는 브라우저 턴제 전략 게임이다. 제품 범위는 [프로젝트 제안서](docs/project-proposal.md), 규칙과 계층 경계는 [시스템 및 시각 명세서](docs/system-and-visual-specification.md), 전역 캠페인 구현 순서는 [구현 준비 문서](docs/campaign-production-plan.md)를 기준으로 삼는다.
 
 - 의사소통, 프로젝트 문서와 GitHub 논의는 기본 한국어로 작성한다. 코드 주석과 닥스트링은 영어로 작성한다.
 - 코드를 설계하거나 수정할 때는 [코딩 원칙](docs/development-principles.md)을 따른다.
