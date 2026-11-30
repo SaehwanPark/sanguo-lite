@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
-import { applyBrowserCommand, createBrowserSession } from "../../../dist/packages/web/src/session.js";
-import { findVulnerableFronts } from "../../../dist/packages/web/src/frontline.js";
+import { listLegalCommands } from "../../../dist/packages/core/src/game.js";
+import { applyBrowserCommand, createBrowserSession, restoreBrowserSession } from "../../../dist/packages/web/src/session.js";
+import { findVulnerableFronts, hasPendingMonthCloseAfterDefense } from "../../../dist/packages/web/src/frontline.js";
 
 const scenarioSource = readFileSync(new URL("../../data/scenarios/guandu-200.json", import.meta.url), "utf8");
 const parsed = parseScenario(JSON.parse(scenarioSource));
@@ -40,4 +41,36 @@ test("an outgoing transfer without a legal adjacent attack does not warn", async
   session = apply(session, { type: "transportTroops", sourceCityId: "city_chenliu", targetCityId: "city_xuchang", count: 1_000 });
 
   assert.deepEqual(findVulnerableFronts(session.state, session.replay), []);
+});
+
+test("optional direct defense pauses on the player turn and leaves month close resumable", async () => {
+  let session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  session = apply(session, { type: "improveCityCommerce", cityId: "city_xuchang" });
+  session = apply(session, { type: "transportTroops", sourceCityId: "city_chenliu", targetCityId: "city_xuchang", count: 3_000 });
+
+  const paused = applyBrowserCommand(session, { type: "endTurn" }, { manualPlayerDefense: true });
+  assert.equal(paused.ok, true, paused.error ?? "Direct defense should pause at the friendly battle turn.");
+  session = paused.session;
+  assert.equal(session.state.phase, "battle");
+  assert.equal(session.state.battle?.defenderFactionId, "fac_cao");
+  assert.equal(session.state.battle?.activeFactionId, "fac_cao");
+  assert.ok(!session.replay.commands.some((entry) => entry.command.type === "endTurn"));
+  const restored = await restoreBrowserSession(scenario, scenarioSource, session.replay);
+  assert.ok(restored);
+  assert.deepEqual(restored.state, session.state);
+
+  for (let turn = 0; session.state.phase === "battle" && turn < 40; turn += 1) {
+    const action = listLegalCommands(session.state, session.state.playerFactionId).find((command) => command.type === "waitBattleUnit");
+    assert.ok(action, "The player should have a legal defensive wait action.");
+    const actionResult = applyBrowserCommand(session, action);
+    assert.equal(actionResult.ok, true, actionResult.error ?? "The defensive action should be accepted.");
+    session = actionResult.session;
+  }
+
+  assert.equal(session.state.phase, "strategy");
+  assert.equal(hasPendingMonthCloseAfterDefense(session.replay, session.state.playerFactionId), true);
+  const resumed = applyBrowserCommand(session, { type: "endTurn" });
+  assert.equal(resumed.ok, true, resumed.error ?? "The remaining month close should resume.");
+  assert.ok(resumed.session.state.month === 2 || resumed.session.state.phase === "event");
+  assert.equal(hasPendingMonthCloseAfterDefense(resumed.session.replay, resumed.session.state.playerFactionId), false);
 });

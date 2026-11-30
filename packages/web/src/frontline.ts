@@ -14,6 +14,21 @@ export interface VulnerableFront {
   }[];
 }
 
+export function hasPendingMonthCloseAfterDefense(replay: ReplayDocument, playerFactionId: GameState["playerFactionId"]): boolean {
+  const lastTurnAdvanceCommand = replay.domainEvents.reduce((latestIndex, entry) =>
+    entry.event.type === "turnAdvanced" ? entry.commandIndex : latestIndex, -1);
+  const resolution = [...replay.domainEvents].reverse().find((entry) =>
+    entry.commandIndex > lastTurnAdvanceCommand && entry.event.type === "battleResolved");
+  if (resolution?.event.type !== "battleResolved") return false;
+
+  const resolvedBattleId = resolution.event.battleId;
+  const start = replay.domainEvents.find((entry) =>
+    entry.event.type === "battleStarted" && entry.event.battleId === resolvedBattleId);
+  return start?.event.type === "battleStarted"
+    && start.event.attackerFactionId !== playerFactionId
+    && start.event.defenderFactionId === playerFactionId;
+}
+
 export function findVulnerableFronts(state: GameState, replay: ReplayDocument): readonly VulnerableFront[] {
   if (state.phase !== "strategy") return [];
 
