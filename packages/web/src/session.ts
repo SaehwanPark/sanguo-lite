@@ -3,6 +3,7 @@ import {
   nextMonthCommand,
   nextOpponentBattleCommand,
   nextPlayerBattleCommand,
+  nextRequestedAutoBattleCommand,
   type MonthProgress,
 } from "../../core/src/automation.js";
 import { stepGame } from "../../core/src/game.js";
@@ -261,14 +262,16 @@ export function* advanceBrowserCommand(
     current = result.session;
   }
 
-  const continueMonth = monthClosing || (command === null && session.monthProgress !== null
-    && (session.monthProgress.defensePolicy === "automatic"
+  const continueMonth = monthClosing
+    || (command?.type === "setBattleControl" && command.control === "automatic" && session.monthProgress !== null)
+    || (command === null && session.monthProgress !== null
+    && (session.monthProgress.defensePolicy === "automatic" || session.state.battle?.formation?.control === "automatic"
       || (session.state.phase === "battle" && session.state.battle?.defenderFactionId !== session.state.playerFactionId)));
   while (true) {
     const progress = current.monthProgress;
     const month = continueMonth && progress !== null ? nextMonthCommand(current.state, progress) : null;
     const next = month?.command ?? (continueMonth ? null
-      : nextPlayerBattleCommand(current.state) ?? nextOpponentBattleCommand(current.state));
+      : nextRequestedAutoBattleCommand(current.state) ?? nextPlayerBattleCommand(current.state) ?? nextOpponentBattleCommand(current.state));
     if (next === null) return null;
     const result = applyBoundary(current, next, next.type !== "endTurn", month === null ? progress : month.progress);
     if (!result.outcome.ok) return `자동 명령 '${next.type}'이 거절되었습니다: ${result.outcome.error.code}`;
@@ -617,7 +620,7 @@ function isMonthProgress(value: unknown): value is MonthProgress {
       && progress.remainingCities.every((id) => typeof id === "string")))
     && typeof progress.marched === "boolean"
     && (progress.marches === undefined || [0, 1, 2].includes(progress.marches))
-    && Number.isInteger(progress.battleCommands) && progress.battleCommands! >= 0 && progress.battleCommands! <= 42;
+    && Number.isInteger(progress.battleCommands) && progress.battleCommands! >= 0 && progress.battleCommands! <= 100;
 }
 
 function isGameState(value: unknown): value is GameState {
@@ -825,6 +828,8 @@ export function canSaveManually(session: BrowserGameSession): boolean {
   const { state, monthProgress } = session;
   if (state.phase === "strategy") return monthProgress === null;
   if (state.phase === "event") return true;
+  if (state.battle?.formation?.control === "pending") return state.battle.attackerFactionId === state.playerFactionId
+    || (state.battle.defenderFactionId === state.playerFactionId && monthProgress?.defensePolicy === "player");
   return state.phase === "battle" && state.battle?.activeFactionId === state.playerFactionId
     && nextPlayerBattleCommand(state) === null
     && (monthProgress === null || monthProgress.defensePolicy === "player");

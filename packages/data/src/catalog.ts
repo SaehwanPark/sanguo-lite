@@ -9,11 +9,23 @@ const number = z.number().int().nonnegative();
 const fileName = z.string().regex(/^[a-z0-9-]+\.json$/);
 const indexSchema = z.object({
   formatVersion: z.literal(1),
-  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName })).min(1),
+  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName, battlefields: fileName.optional() })).min(1),
 });
 const mapCity = z.object({ id, name: id, region: id, x: number, y: number });
 const mapLayout = z.object({ width: number.positive(), height: number.positive(), cities: z.array(mapCity) });
-const road = z.object({ a: id, b: id, terrain: z.enum(["plain", "mountain", "crossing", "fortress"]) });
+const battlefieldKind = z.enum(["plain", "mountain", "crossing", "fortress"]);
+const road = z.object({ a: id, b: id, terrain: battlefieldKind });
+const position = z.object({ q: number.max(6), r: number.max(6) });
+const battlefieldSchema = z.object({
+  version: z.literal(1),
+  layouts: z.array(z.object({
+    kind: battlefieldKind,
+    objective: position,
+    attacker: z.array(position).length(3),
+    defender: z.array(position).length(3),
+    terrain: z.array(position.extend({ terrain: z.enum(["plain", "forest", "hill", "river", "fort"]) })),
+  })).length(4),
+});
 const worldMap = mapLayout.extend({ version: z.literal(1), roads: z.array(road).min(1) });
 const personnel = z.object({
   version: z.literal(1),
@@ -88,7 +100,26 @@ function buildWorld(
     }
     return { ...definition, ...item };
   });
-  const scenario = parseScenarioFile(files.placement, { ...start, cities, generals, traits: figures.traits });
+  const parsed = parseScenarioFile(files.placement, { ...start, cities, generals, traits: figures.traits });
+  const layouts = files.battlefields === undefined ? null : decode(sources, files.battlefields, battlefieldSchema).layouts;
+  if (layouts !== null) {
+    const key = ({ q, r }: { q: number; r: number }) => `${q},${r}`;
+    if (new Set(layouts.map(({ kind }) => kind)).size !== 4
+      || layouts.some(({ attacker, defender, objective, terrain }) =>
+        new Set([...attacker, ...defender, objective].map(key)).size !== 7 || new Set(terrain.map(key)).size !== terrain.length)) {
+      throw new Error(`${files.battlefields}: $.layouts needs four distinct terrains and distinct deployment positions.`);
+    }
+  }
+  const scenario: ScenarioData = layouts === null ? parsed : {
+    ...parsed,
+    campaignRules: {
+      ...parsed.campaignRules,
+      tactics: {
+        layouts,
+        roadKinds: Object.fromEntries(map.roads.map(({ a, b, terrain }) => [[a, b].sort().join(":"), terrain])),
+      },
+    },
+  };
   const capitals: Record<string, CityId> = {};
   for (const [index, faction] of start.factions.entries()) {
     const home = scenario.cities.find((city) => city.id === faction.capitalCityId);
@@ -125,7 +156,9 @@ function buildWorld(
   });
   return {
     scenario,
-    source: JSON.stringify([sources[files.placement], sources[files.map], sources[files.generals]]),
+    source: JSON.stringify([sources[files.placement], sources[files.map], sources[files.generals],
+      ...(files.battlefields === undefined ? [] : [sources[files.battlefields]]),
+    ]),
     world: true, description: start.description, map, roads: map.roads, briefings, capitals,
   };
 }

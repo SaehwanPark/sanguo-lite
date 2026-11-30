@@ -117,6 +117,10 @@ export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent): Rep
   return state === undefined ? undefined : { year: state.year, month: state.month };
 }
 
+const battleReasons = {
+  routed: "패주", retreat: "퇴각", objective: "거점 점령", timeLimit: "12라운드 방어", empty: "빈 도시 진입",
+} as const;
+
 export function summarizeDomainEvent(
   event: DomainEvent,
   stateAfter?: GameState,
@@ -136,6 +140,7 @@ export function summarizeDomainEvent(
   if (event.type === "hostilityDeclared") return `${factionName(event.factionId)}이 ${factionName(event.targetFactionId)}에 선전포고했습니다.`;
   if (event.type === "capitalRelocated") return `${factionName(event.factionId)} 본거지 · ${cityName(event.previousCityId)} → ${cityName(event.cityId)}`;
   if (event.type === "factionEliminated") return `${factionName(event.factionId)} 멸망 · 마지막 도시 ${cityName(event.cityId)}`;
+  if (event.type === "battleDeploymentConfirmed") return event.control === "automatic" ? "전투 자동 해결" : "직접 지휘 편성 확정";
   if (event.type === "turnAdvanced") return `${event.year}년 ${event.month}월로 진행`;
   if (event.type === "monthlySettlement") {
     const factionBefore = stateBefore?.factions[event.factionId];
@@ -154,8 +159,7 @@ export function summarizeDomainEvent(
     return `${factionName(event.factionId)} · ${battle === undefined ? "전장" : cityName(battle.targetCityId)} 퇴각${returnRoute} · ${formatNumber(event.survivors)}명 생존 · ${formatNumber(event.casualties)}명 손실`;
   }
   if (event.type === "battleResolved") {
-    const result = event.cause === "retreat" ? "퇴각으로 종료" : "패주로 종료";
-    return `${factionName(event.winnerFactionId)} 승리 · ${cityName(event.targetCityId)} · ${result}`;
+    return `${factionName(event.winnerFactionId)} 승리 · ${cityName(event.targetCityId)} · ${battleReasons[event.cause]}로 종료`;
   }
   if (event.type === "cityCaptured") {
     return `${cityName(event.cityId)} · ${factionName(event.previousFactionId)} → ${factionName(event.newFactionId)} · 생존 병력 ${formatNumber(event.survivingTroops)}명`;
@@ -306,6 +310,14 @@ function summarizePlayerBattle(
   const targetCityName = stateBefore.cities[battle.targetCityId]?.name ?? battle.targetCityId;
   const playerWon = resolved.winnerFactionId === playerFactionId;
   const playerWasAttacker = battle.attackerFactionId === playerFactionId;
+  if (resolved.attackerSurvivors !== undefined && resolved.defenderSurvivors !== undefined) {
+    const original = playerWasAttacker ? battle.attackerTroops : battle.defenderTroops;
+    const survivors = playerWasAttacker ? resolved.attackerSurvivors : resolved.defenderSurvivors;
+    const destination = !playerWasAttacker && resolved.defenderRetreatCityId !== undefined
+      ? stateAfter.cities[resolved.defenderRetreatCityId]?.name
+      : playerWasAttacker && !playerWon ? stateAfter.cities[battle.sourceCityId]?.name : undefined;
+    return `${targetCityName} ${playerWon ? "승리" : "패배"} · ${battleReasons[resolved.cause]} · 손실 ${formatNumber(Math.max(0, original - survivors))}명 · 생존 ${formatNumber(survivors)}명${destination === undefined ? "" : ` · ${destination}로 귀환`}`;
+  }
   const retreat = monthEvents.find((entry) =>
     entry.event.type === "battleRetreated" && entry.event.battleId === battle.battleId && entry.event.factionId === playerFactionId);
   if (retreat?.event.type === "battleRetreated") {

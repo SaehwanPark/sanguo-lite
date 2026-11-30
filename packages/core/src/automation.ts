@@ -1,4 +1,4 @@
-import { listDelegatedActions, listLegalCommands, stepGame } from "./game.js";
+import { estimateBattleAttackCasualties, listDelegatedActions, listLegalCommands, stepGame } from "./game.js";
 import type {
   DomainError,
   CityId,
@@ -49,8 +49,9 @@ interface MonthCommand {
 /** Selects the next command at a committed boundary. Null means play stops for player input or an ending. */
 export function nextMonthCommand(state: GameState, progress: MonthProgress): MonthCommand | null {
   if (state.phase === "battle" && state.battle !== null) {
-    const { defenderFactionId } = state.battle;
-    if (progress.defensePolicy === "player" && defenderFactionId === state.playerFactionId) {
+    const { defenderFactionId, formation } = state.battle;
+    if (progress.defensePolicy === "player" && defenderFactionId === state.playerFactionId && formation?.control !== "automatic") {
+      if (formation?.control === "pending") return null;
       const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state);
       return command === null ? null : { command, progress };
     }
@@ -87,7 +88,7 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
       const action = chooseAiCityAction(aiState, factionId, cityId, eligible);
       if (action === null || (action.type === "march" && marches >= marchLimit)) continue;
       return {
-        command: { type: "aiAction", factionId, command: action },
+        command: { type: "aiAction", factionId, command: flankOrders(aiState, action) },
         progress: {
           ...progress, factionIndex, remainingCities: cityIds.slice(index + 1),
           marched: marched || action.type === "march", battleCommands: 0,
@@ -110,7 +111,8 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
 }
 
 export function nextPlayerBattleCommand(state: GameState): GameCommand | null {
-  if (state.phase !== "battle" || state.battle?.activeFactionId !== state.playerFactionId) return null;
+  if (state.phase !== "battle" || state.battle?.activeFactionId !== state.playerFactionId
+    || state.battle.formation?.control === "pending") return null;
   const legal = listLegalCommands(state, state.playerFactionId);
   return legal.length > 0 && !legal.some(isUnitBattleAction) ? { type: "endBattleTurn" } : null;
 }
@@ -118,20 +120,67 @@ export function nextPlayerBattleCommand(state: GameState): GameCommand | null {
 export function nextOpponentBattleCommand(state: GameState): GameCommand | null {
   if (state.phase !== "battle" || state.battle === null) return null;
   const factionId = state.battle.activeFactionId;
-  if (factionId === state.playerFactionId) return null;
+  if (factionId === state.playerFactionId || state.battle.formation?.control === "pending") return null;
+  if (state.battle.formation !== undefined) return chooseFormationCommand(state, factionId);
   const legal = listLegalCommands(state, factionId);
   const hasActed = Object.values(state.battle.units).some((unit) => unit.factionId === factionId && unit.actedThisRound);
   return hasActed ? { type: "endBattleTurn" } : chooseAutomaticBattleCommand(state, factionId, legal, 0);
 }
 
+export function nextRequestedAutoBattleCommand(state: GameState): GameCommand | null {
+  return state.battle?.formation?.control === "automatic" ? nextAutomatedBattleCommand(state, 0) : null;
+}
+
+function flankOrders(state: GameState, action: FactionActionCommand): FactionActionCommand {
+  if (state.campaignRules.tactics === undefined || action.type !== "march" || action.troops < 4_000) return action;
+  const officers = Object.values(state.generals).filter((general) => general.id !== action.generalId
+    && general.cityId === action.sourceCityId && general.factionId === state.activeFactionId && !general.actedThisTurn)
+    .sort((a, b) => b.stats.might - a.stats.might || a.id.localeCompare(b.id)).slice(0, action.troops >= 9_000 ? 2 : 1);
+  const share = Math.floor(action.troops / (officers.length + 1) / 1_000) * 1_000;
+  return officers.length === 0 ? action : { ...action, wings: officers.map(({ id }) => ({ generalId: id, troops: share })) };
+}
+
+function chooseFormationCommand(state: GameState, factionId: FactionId): GameCommand {
+  const battle = state.battle!;
+  const objective = battle.formation!.objective;
+  const legal = listLegalCommands(state, factionId);
+  const attacks = legal.flatMap((candidate) => {
+    if (candidate.type !== "attackBattleUnit" && candidate.type !== "shootBattleUnit") return [];
+    const target = battle.units[candidate.targetGeneralId]!;
+    const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, candidate.type === "shootBattleUnit");
+    const score = (damage?.maximum ?? 0) + (axialDistance(target.position, objective) === 0 ? 4000 : 0);
+    return [{ candidate, score }];
+  }).sort((a, b) => b.score - a.score);
+  if (attacks[0] !== undefined) return attacks[0].candidate;
+
+  const enemies = Object.values(battle.units).filter((unit) => unit.factionId !== factionId && unit.troops > 0 && unit.morale > 0);
+  const objectiveTaken = Object.values(battle.units).some((unit) => unit.factionId === factionId && unit.troops > 0
+    && unit.morale > 0 && axialDistance(unit.position, objective) === 0);
+  const moves = legal.flatMap((candidate) => {
+    if (candidate.type !== "moveBattleUnit") return [];
+    const unit = battle.units[candidate.generalId]!;
+    if (axialDistance(unit.position, objective) === 0) return [];
+    const distance = (position: typeof objective) => objectiveTaken
+      ? Math.min(...enemies.map((enemy) => axialDistance(position, enemy.position))) : axialDistance(position, objective);
+    const remaining = distance(candidate.destination);
+    const gain = distance(unit.position) - remaining;
+    return gain < 1 ? [] : [{ candidate, score: gain * 40 - remaining * 10 + unit.troops / 1000 }];
+  }).sort((a, b) => b.score - a.score);
+  const rally = legal.find((candidate) => candidate.type === "useBattleTactic" && candidate.tactic === "rally"
+    && battle.units[candidate.generalId]!.morale < 35);
+  return rally ?? moves[0]?.candidate ?? { type: "endBattleTurn" };
+}
+
 function isUnitBattleAction(command: GameCommand): boolean {
-  return command.type === "moveBattleUnit" || command.type === "waitBattleUnit"
+  return command.type === "shootBattleUnit" || command.type === "moveBattleUnit" || command.type === "waitBattleUnit"
     || command.type === "attackBattleUnit" || command.type === "useBattleTactic";
 }
 
 function nextAutomatedBattleCommand(state: GameState, index: number): GameCommand | null {
   if (state.phase !== "battle" || state.battle === null) return null;
-  const { activeFactionId, attackerFactionId } = state.battle;
+  const { activeFactionId, attackerFactionId, formation } = state.battle;
+  if (formation !== undefined) return formation.control === "pending"
+    ? { type: "setBattleControl", control: "automatic" } : chooseFormationCommand(state, activeFactionId);
   if (index >= MAX_AUTOMATED_BATTLE_COMMANDS) {
     return activeFactionId === attackerFactionId ? { type: "retreatBattle" } : { type: "endBattleTurn" };
   }

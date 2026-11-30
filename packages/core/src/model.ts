@@ -19,6 +19,7 @@ export interface CampaignRules {
   readonly victoryCondition: "controlAllCities";
   readonly defeatCondition: "noOwnedCities";
   readonly strategy?: "realm";
+  readonly tactics?: TacticalRules;
 }
 
 export interface CampaignOutcome {
@@ -102,6 +103,34 @@ export interface HexCoordinate {
 
 export type BattleTerrain = "plain" | "forest" | "hill" | "river" | "fort";
 
+export type BattlefieldKind = "plain" | "mountain" | "crossing" | "fortress";
+export type BattleControl = "manual" | "automatic";
+
+export interface BattlefieldLayout {
+  readonly kind: BattlefieldKind;
+  readonly objective: HexCoordinate;
+  readonly attacker: readonly HexCoordinate[];
+  readonly defender: readonly HexCoordinate[];
+  readonly terrain: readonly (HexCoordinate & { readonly terrain: BattleTerrain })[];
+}
+
+export interface TacticalRules {
+  readonly layouts: readonly BattlefieldLayout[];
+  readonly roadKinds: Readonly<Record<string, BattlefieldKind>>;
+}
+
+export interface BattleAssignment {
+  readonly generalId: GeneralId;
+  readonly troops: number;
+}
+
+export interface FormationBattle {
+  readonly kind: BattlefieldKind;
+  readonly objective: HexCoordinate;
+  readonly control: "pending" | BattleControl;
+  readonly attackerHeld: boolean;
+}
+
 export interface BattleTile {
   readonly position: HexCoordinate;
   readonly terrain: BattleTerrain;
@@ -127,6 +156,7 @@ export interface BattleState {
   readonly attackerGeneralId: GeneralId;
   readonly defenderGeneralId: GeneralId;
   readonly garrisonDefender?: true;
+  readonly formation?: FormationBattle;
   readonly initialAttackerTroops: number;
   readonly initialDefenderTroops: number;
   readonly round: number;
@@ -202,6 +232,8 @@ export interface RngState {
 }
 
 export type GameCommand =
+  | { readonly type: "setBattleControl"; readonly control: BattleControl; readonly defenders?: readonly GeneralId[] }
+  | { readonly type: "shootBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
   | { readonly type: "setCitiesDelegation"; readonly cityIds: readonly CityId[]; readonly policy: DelegationPolicy | null }
   | { readonly type: "moveGeneral"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId }
   | { readonly type: "declareHostility"; readonly targetFactionId: FactionId }
@@ -215,7 +247,7 @@ export type GameCommand =
   | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
-  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number }
+  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[] }
   | { readonly type: "moveBattleUnit"; readonly generalId: GeneralId; readonly destination: HexCoordinate }
   | { readonly type: "waitBattleUnit"; readonly generalId: GeneralId }
   | { readonly type: "attackBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
@@ -240,9 +272,11 @@ export type FactionActionCommand =
   | { readonly type: "recruitGeneral"; readonly cityId: CityId; readonly generalId: GeneralId }
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
-  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number };
+  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[] };
 
 export type DomainError =
+  | { readonly code: "invalid-formation" }
+  | { readonly code: "battle-deployment-pending" }
   | { readonly code: "realm-command-unavailable" }
   | { readonly code: "invalid-city-selection" }
   | { readonly code: "hostility-unavailable"; readonly targetFactionId: FactionId }
@@ -287,6 +321,7 @@ export type DomainError =
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
 export type DomainEvent =
+  | { readonly type: "battleDeploymentConfirmed"; readonly battleId: BattleId; readonly control: BattleControl }
   | { readonly type: "generalMoved"; readonly factionId: FactionId; readonly generalId: GeneralId; readonly sourceCityId: CityId; readonly targetCityId: CityId }
   | { readonly type: "hostilityDeclared"; readonly factionId: FactionId; readonly targetFactionId: FactionId }
   | { readonly type: "capitalRelocated"; readonly factionId: FactionId; readonly previousCityId: CityId; readonly cityId: CityId }
@@ -443,6 +478,7 @@ export type DomainEvent =
       readonly casualties: number;
       readonly moraleLoss: number;
       readonly roll: number;
+      readonly ranged?: true;
     }
   | {
       readonly type: "battleTacticResolved";
@@ -462,7 +498,10 @@ export type DomainEvent =
       readonly winnerFactionId: FactionId;
       readonly loserFactionId: FactionId;
       readonly targetCityId: CityId;
-      readonly cause: "routed" | "retreat";
+      readonly cause: "routed" | "retreat" | "objective" | "timeLimit" | "empty";
+      readonly attackerSurvivors?: number;
+      readonly defenderSurvivors?: number;
+      readonly defenderRetreatCityId?: CityId;
     }
   | {
       readonly type: "cityCaptured";
