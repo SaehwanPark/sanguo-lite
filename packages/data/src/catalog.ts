@@ -1,0 +1,179 @@
+import { z } from "zod/v4";
+import { listLegalCommands } from "../../core/src/game.js";
+import type { CityId, FactionId, ScenarioData } from "../../core/src/model.js";
+import { parseScenario } from "../../core/src/scenario.js";
+import { createInitialState } from "../../core/src/state.js";
+
+const id = z.string().min(1);
+const number = z.number().int().nonnegative();
+const fileName = z.string().regex(/^[a-z0-9-]+\.json$/);
+const indexSchema = z.object({
+  formatVersion: z.literal(1),
+  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName })).min(1),
+});
+const mapCity = z.object({ id, name: id, region: id, x: number, y: number });
+const mapLayout = z.object({ width: number.positive(), height: number.positive(), cities: z.array(mapCity) });
+const road = z.object({ a: id, b: id, terrain: z.enum(["plain", "mountain", "crossing", "fortress"]) });
+const worldMap = mapLayout.extend({ version: z.literal(1), roads: z.array(road).min(1) });
+const personnel = z.object({
+  version: z.literal(1),
+  traits: z.array(z.object({ id }).passthrough()),
+  generals: z.array(z.object({ id, hanzi: id, birthYear: number }).passthrough()),
+});
+const briefing = z.object({ factionId: id, recommended: z.boolean(), goal: id, threat: id, suggestion: id });
+const placement = z.object({
+  contentVersion: z.literal(1),
+  description: id,
+  startYear: number,
+  factions: z.array(z.object({ id, capitalCityId: id }).passthrough()).min(1),
+  cities: z.array(z.object({ id, factionId: id }).passthrough()),
+  generals: z.array(z.object({ id, cityId: id, factionId: id.nullable() }).passthrough()),
+  briefings: z.array(briefing).min(5),
+}).passthrough();
+
+export interface CampaignAsset {
+  readonly scenario: ScenarioData;
+  readonly source: string;
+  readonly world: boolean;
+  readonly description: string;
+  readonly map: z.infer<typeof mapLayout>;
+  readonly roads: readonly z.infer<typeof road>[];
+  readonly briefings: readonly (z.infer<typeof briefing> & { factionId: FactionId })[];
+  readonly capitals: Readonly<Record<string, CityId>>;
+}
+
+export function loadCampaignCatalog(legacySource: string, sources: Readonly<Record<string, string>>): ReadonlyMap<string, CampaignAsset> {
+  const legacyScenario = parseScenarioFile("guandu-200.json", readJson("guandu-200.json", legacySource));
+  const legacy: CampaignAsset = {
+    scenario: legacyScenario,
+    source: legacySource,
+    world: false,
+    description: "중원 8도시에서 조조와 원소가 맞서는 국지전입니다.",
+    map: decode(sources, "guandu-local-map.json", mapLayout),
+    roads: [],
+    briefings: [],
+    capitals: {},
+  };
+  verifyCities(legacy.map, legacyScenario.cities.map(({ id }) => id), "guandu-local-map.json");
+  const catalog = new Map<string, CampaignAsset>([[legacyScenario.id, legacy]]);
+  for (const files of decode(sources, "index.json", indexSchema).worlds) {
+    const asset = buildWorld(sources, files);
+    if (catalog.has(asset.scenario.id)) throw new Error(`${files.placement}: $.id is already in the campaign index.`);
+    catalog.set(asset.scenario.id, asset);
+  }
+  return catalog;
+}
+
+function buildWorld(
+  sources: Readonly<Record<string, string>>,
+  files: z.infer<typeof indexSchema>["worlds"][number],
+): CampaignAsset {
+  const map = decode(sources, files.map, worldMap);
+  const figures = decode(sources, files.generals, personnel);
+  const start = decode(sources, files.placement, placement);
+  const laidOutCities = uniqueById(map.cities, files.map, "$.cities");
+  if (laidOutCities.size !== 40) throw new Error(`${files.map}: $.cities must contain exactly 40 unique cities.`);
+  verifyCities(map, start.cities.map(({ id }) => id), files.map);
+  const adjacencies = buildRoadGraph(map, files.map);
+  const definitions = uniqueById(figures.generals, files.generals, "$.generals");
+  const cities = start.cities.map((city, index) => {
+    const design = laidOutCities.get(city.id);
+    if (design === undefined) throw new Error(`${files.placement}: $.cities[${index}].id is missing from the map.`);
+    return { ...city, name: design.name, adjacentCityIds: adjacencies.get(city.id) };
+  });
+  const generals = start.generals.map((item, index) => {
+    const definition = definitions.get(item.id);
+    if (definition === undefined || definition.birthYear + 14 > start.startYear) {
+      throw new Error(`${files.placement}: $.generals[${index}].id needs an eligible catalog figure.`);
+    }
+    return { ...definition, ...item };
+  });
+  const scenario = parseScenarioFile(files.placement, { ...start, cities, generals, traits: figures.traits });
+  const capitals: Record<string, CityId> = {};
+  for (const [index, faction] of start.factions.entries()) {
+    const home = scenario.cities.find((city) => city.id === faction.capitalCityId);
+    if (home?.factionId !== faction.id) {
+      throw new Error(`${files.placement}: $.factions[${index}].capitalCityId must belong to the faction.`);
+    }
+    capitals[faction.id] = home.id;
+  }
+  const briefings = start.briefings.map((item, index) => {
+    const faction = scenario.factions.find(({ id }) => id === item.factionId);
+    if (faction === undefined || start.briefings.findIndex(({ factionId }) => factionId === item.factionId) !== index) {
+      throw new Error(`${files.placement}: $.briefings[${index}].factionId must refer to a unique faction.`);
+    }
+    const commands = listLegalCommands(createInitialState(scenario, faction.id), faction.id);
+    if (!commands.some(({ type }) => type === "march") || !commands.some(({ type }) => type === "developCity")) {
+      throw new Error(`${files.placement}: $.briefings[${index}] needs a legal opening march and domestic action.`);
+    }
+    return { ...item, factionId: faction.id };
+  });
+  return {
+    scenario,
+    source: JSON.stringify([sources[files.placement], sources[files.map], sources[files.generals]]),
+    world: true, description: start.description, map, roads: map.roads, briefings, capitals,
+  };
+}
+
+function buildRoadGraph(map: z.infer<typeof worldMap>, file: string): ReadonlyMap<string, readonly string[]> {
+  const graph = new Map(map.cities.map(({ id }) => [id, [] as string[]]));
+  for (const [index, { a, b }] of map.roads.entries()) {
+    const left = graph.get(a);
+    const right = graph.get(b);
+    if (left === undefined || right === undefined || a === b || left.includes(b)) {
+      throw new Error(`${file}: $.roads[${index}] needs two distinct cities and a unique connection.`);
+    }
+    left.push(b);
+    right.push(a);
+  }
+  const visited = new Set<string>();
+  const pending = [map.cities[0]!.id];
+  while (pending.length > 0) {
+    const city = pending.pop()!;
+    if (visited.has(city)) continue;
+    visited.add(city);
+    pending.push(...graph.get(city)!);
+  }
+  if (visited.size !== graph.size) throw new Error(`${file}: $.roads must connect the whole map.`);
+  return graph;
+}
+
+function verifyCities(layout: z.infer<typeof mapLayout>, ids: readonly string[], file: string): void {
+  const definitions = uniqueById(layout.cities, file, "$.cities");
+  const positions = new Set(layout.cities.map(({ x, y }) => `${x}:${y}`));
+  if (definitions.size !== ids.length || positions.size !== ids.length
+    || new Set(ids).size !== ids.length || !ids.every((id) => definitions.has(id))) {
+    throw new Error(`${file}: $.cities must give every scenario city exactly one unique position.`);
+  }
+  if (layout.cities.some(({ x, y }) => x >= layout.width || y >= layout.height)) {
+    throw new Error(`${file}: $.cities contains a position outside the map.`);
+  }
+}
+
+function uniqueById<Item extends { id: string }>(items: readonly Item[], file: string, path: string): Map<string, Item> {
+  const pairs = new Map(items.map((item) => [item.id, item]));
+  if (pairs.size !== items.length) throw new Error(`${file}: ${path} contains a repeated ID.`);
+  return pairs;
+}
+
+function parseScenarioFile(file: string, payload: unknown): ScenarioData {
+  const result = parseScenario(payload);
+  if (!result.ok) throw new Error(`${file}: ${result.issues.map(({ path, message }) => `${path}: ${message}`).join("; ")}`);
+  return result.value;
+}
+
+function decode<Schema extends z.ZodType>(sources: Readonly<Record<string, string>>, file: string, schema: Schema): z.output<Schema> {
+  const source = sources[file];
+  if (source === undefined) throw new Error(`Missing campaign data '${file}'.`);
+  const result = schema.safeParse(readJson(file, source));
+  if (!result.success) throw new Error(`${file}: ${result.error.issues.map(({ path, message }) => `$.${path.join(".")}: ${message}`).join("; ")}`);
+  return result.data;
+}
+
+function readJson(file: string, source: string): unknown {
+  try {
+    return JSON.parse(source);
+  } catch (error) {
+    throw new Error(`${file}: invalid JSON`, { cause: error });
+  }
+}

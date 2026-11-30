@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "worlds": [
+    {
+      "placement": "guandu-realm-200.json",
+      "map": "han-map-v1.json",
+      "generals": "han-generals-v1.json"
+    }
+  ]
+}

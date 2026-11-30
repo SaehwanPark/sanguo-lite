@@ -1,10 +1,7 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { z } from "zod/v4";
 import { createRng } from "../../core/src/rng.js";
-import { parseScenario } from "../../core/src/scenario.js";
+import { readCampaignCatalog } from "../../data/src/catalog-node.js";
 import { createInitialState } from "../../core/src/state.js";
 import { beginMonthClose, nextMonthCommand, nextOpponentBattleCommand, nextPlayerBattleCommand, type AiPolicy, type MonthProgress } from "../../core/src/automation.js";
 import { listLegalCommands as getLegalCommands, stepGame } from "../../core/src/game.js";
@@ -45,38 +42,10 @@ export type ServiceResult<Value> =
   | { readonly ok: false; readonly error: string };
 
 export async function loadScenarioCatalog(): Promise<ReadonlyMap<string, ScenarioAsset>> {
-  const scenarioDirectory = fileURLToPath(new URL("../../../../packages/data/scenarios/", import.meta.url));
-  const files = (await readdir(scenarioDirectory)).filter((file) => file.endsWith(".json")).sort();
-  const catalog = new Map<string, ScenarioAsset>();
-
-  for (const file of files) {
-    const source = await readFile(join(scenarioDirectory, file), "utf8");
-    let input: unknown;
-    try {
-      input = JSON.parse(source);
-    } catch (error) {
-      throw new Error(`${file}: invalid JSON (${error instanceof Error ? error.message : String(error)})`);
-    }
-
-    const result = parseScenario(input);
-    if (!result.ok) {
-      const details = result.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ");
-      throw new Error(`${file}: scenario validation failed: ${details}`);
-    }
-
-    if (catalog.has(result.value.id)) {
-      throw new Error(`${file}: duplicate scenario id '${result.value.id}'.`);
-    }
-    catalog.set(result.value.id, {
-      scenario: result.value,
-      digest: createHash("sha256").update(source).digest("hex"),
-    });
-  }
-
-  if (catalog.size === 0) {
-    throw new Error(`No scenario JSON files found in ${scenarioDirectory}.`);
-  }
-  return catalog;
+  const campaigns = await readCampaignCatalog();
+  return new Map([...campaigns].map(([id, { scenario, source }]) => [
+    id, { scenario, digest: createHash("sha256").update(source).digest("hex") },
+  ]));
 }
 
 export class GameSessionManager {
