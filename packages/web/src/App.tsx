@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CampaignDifficulty, City, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
+import { hexDistance } from "../../core/src/battle-map.js";
 import {
   listBattleTargets,
   type BattleTargetAction,
@@ -2005,10 +2006,6 @@ function CommandTile({ command, label, detail, cost, legal, unavailableReason, a
     </button>;
 }
 
-function battleDistance(left: HexCoordinate, right: HexCoordinate): number {
-  return Math.max(Math.abs(left.q - right.q), Math.abs(left.r - right.r), Math.abs(left.q + left.r - right.q - right.r));
-}
-
 function GeneralTransfer({ state, cityId, legal, apply }: {
   state: GameState; cityId: CityId; legal: readonly GameCommand[]; apply: (command: GameCommand) => void;
 }) {
@@ -2183,7 +2180,7 @@ function BattleInspector({ advice, advisor, state, selectedGeneralId, selectedTa
   const retreatSurvivors = retreatEstimate?.survivors ?? retreatForce - retreatCasualties;
   const retreatDestination = retreatEstimate === null ? "" : `${state.cities[retreatEstimate.destinationCityId]?.name ?? ""}로 `;
   const retreatPreview = `${retreatDestination}${formatNumber(retreatSurvivors)}명 귀환 · ${formatNumber(retreatCasualties)}명 손실`;
-  const distance = unit === undefined || target === undefined ? null : battleDistance(unit.position, target.position);
+  const distance = unit === undefined || target === undefined ? null : hexDistance(unit.position, target.position);
   const selectedLegal = (command: GameCommand | null) => command !== null && commandIsAvailable(legal, command);
   const canMove = unit !== undefined && legal.some((command) => command.type === "moveBattleUnit" && command.generalId === unit.generalId);
   const canRally = selectedLegal(rally);
