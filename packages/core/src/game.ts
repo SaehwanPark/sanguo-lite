@@ -1,3 +1,5 @@
+import { coordinateKey, hexDistance, reachableBattlePositions } from "./battle-map.js";
+import { monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
 import type {
   BattleAssignment,
   BattleControl,
@@ -84,14 +86,6 @@ export function estimateCityImprovementIncomeChange(state: GameState, cityId: Ci
   const currentIncome = monthlyIncomeForCity(suppliedCity, realm);
   const nextIncome = monthlyIncomeForCity(nextCity, realm);
   return { gold: nextIncome.gold - currentIncome.gold, food: nextIncome.food - currentIncome.food };
-}
-
-function monthlyIncomeForCity(city: City, realm: boolean): { readonly gold: number; readonly food: number } {
-  const incomeRate = city.isSupplied ? 10 : 5;
-  return {
-    gold: city.commerce * incomeRate + (realm ? city.development * (city.isSupplied ? 2 : 1) : 0),
-    food: Math.floor(city.irrigation * incomeRate * 6),
-  };
 }
 
 export function estimateGeneralSearchSuccessChance(state: GameState, cityId: CityId): number | null {
@@ -258,8 +252,7 @@ function listBattleCommands(state: GameState, factionId: FactionId): GameCommand
     if (unit.factionId !== factionId || !isBattleUnitReady(unit, battle)) {
       continue;
     }
-    const movementRange = battleMovementRange(state, unit.generalId);
-    for (const position of reachableBattlePositions(battle, unit, movementRange)) {
+    for (const position of reachableBattlePositions(state, battle, unit)) {
       commands.push({ type: "moveBattleUnit", generalId: unit.generalId, destination: position });
     }
     commands.push({ type: "waitBattleUnit", generalId: unit.generalId });
@@ -289,68 +282,6 @@ function listBattleCommands(state: GameState, factionId: FactionId): GameCommand
 
 function isBattleUnitReady(unit: BattleUnit, battle: BattleState): boolean {
   return unit.troops > 0 && unit.morale > 0 && !unit.actedThisRound && unit.confusedUntilRound !== battle.round;
-}
-
-function hexDistance(left: HexCoordinate, right: HexCoordinate): number {
-  return Math.max(Math.abs(left.q - right.q), Math.abs(left.r - right.r), Math.abs(left.q + left.r - right.q - right.r));
-}
-
-function adjacentHexes(position: HexCoordinate): HexCoordinate[] {
-  return [
-    { q: position.q + 1, r: position.r },
-    { q: position.q - 1, r: position.r },
-    { q: position.q, r: position.r + 1 },
-    { q: position.q, r: position.r - 1 },
-    { q: position.q + 1, r: position.r - 1 },
-    { q: position.q - 1, r: position.r + 1 },
-  ];
-}
-
-function battleMovementRange(state: GameState, generalId: GeneralId): number {
-  const general = state.generals[generalId];
-  const bonus = general?.traitId === null || general?.traitId === undefined
-    ? 0
-    : state.traits.find((trait) => trait.id === general.traitId && trait.effect === "mobility")?.bonus ?? 0;
-  return (state.battle?.formation === undefined ? 1 : 2) + (bonus > 0 ? 1 : 0);
-}
-
-function reachableBattlePositions(battle: BattleState, unit: BattleUnit, movementBudget: number): HexCoordinate[] {
-  const occupied = new Set(Object.values(battle.units)
-    .filter((other) => other.generalId !== unit.generalId && other.troops > 0 && other.morale > 0)
-    .map((other) => coordinateKey(other.position)));
-  const tileByPosition = new Map(battle.tiles.map((tile) => [coordinateKey(tile.position), tile]));
-  const costs = new Map<string, number>([[coordinateKey(unit.position), 0]]);
-  const frontier = [unit.position];
-  while (frontier.length > 0) {
-    const current = frontier.shift()!;
-    const currentCost = costs.get(coordinateKey(current))!;
-    for (const next of adjacentHexes(current)) {
-      const key = coordinateKey(next);
-      const tile = tileByPosition.get(key);
-      if (tile === undefined || occupied.has(key)) {
-        continue;
-      }
-      const nextCost = currentCost + movementCost(tile.terrain, battle.formation?.stronghold !== undefined);
-      if (nextCost > movementBudget || nextCost >= (costs.get(key) ?? Number.POSITIVE_INFINITY)) {
-        continue;
-      }
-      costs.set(key, nextCost);
-      frontier.push(next);
-    }
-  }
-  return [...costs.keys()]
-    .filter((key) => key !== coordinateKey(unit.position))
-    .map((key) => tileByPosition.get(key)!.position)
-    .sort((left, right) => left.r - right.r || left.q - right.q);
-}
-
-function movementCost(terrain: BattleTerrain, fortified: boolean): number {
-  if (terrain === "hill" && fortified) return Number.POSITIVE_INFINITY;
-  return terrain === "forest" || terrain === "hill" || terrain === "river" ? 2 : 1;
-}
-
-function coordinateKey(position: HexCoordinate): string {
-  return `${position.q},${position.r}`;
 }
 
 function listCommandsForFaction(state: GameState, factionId: FactionId, includeDelegatedCities: boolean): GameCommand[] {
@@ -782,58 +713,6 @@ function matchesEvent(state: GameState, event: GameState["events"][number]): boo
   return true;
 }
 
-function settleMonthlyEconomy(state: GameState, factionIds = Object.keys(state.factions).sort()): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
-  const cities = { ...state.cities };
-  const factions = { ...state.factions };
-  const events: DomainEvent[] = [];
-  for (const factionId of factionIds) {
-    const faction = factions[factionId]!;
-    if (faction.capitalCityId === null) continue;
-    const ownedCities = Object.values(cities)
-      .filter((city) => city.factionId === faction.id)
-      .sort((left, right) => left.id.localeCompare(right.id));
-    const supplied = suppliedCitiesForFaction({ ...state, cities }, faction.id, ownedCities);
-    let goldIncome = 0;
-    let foodIncome = 0;
-    let maintenance = 0;
-    let totalTroops = 0;
-    for (const city of ownedCities) {
-      const isSupplied = supplied.has(city.id);
-      if (city.isSupplied !== isSupplied) {
-        events.push({ type: "citySupplyChanged", cityId: city.id, factionId: faction.id, isSupplied });
-      }
-      cities[city.id] = { ...city, isSupplied };
-      const income = monthlyIncomeForCity({ ...city, isSupplied }, state.campaignRules.strategy === "realm");
-      goldIncome += income.gold;
-      foodIncome += income.food;
-      maintenance += Math.ceil(city.troops / 10);
-      totalTroops += city.troops;
-    }
-    const availableFood = faction.food + foodIncome;
-    const foodShortage = Math.max(0, maintenance - availableFood);
-    let troopAttrition = 0;
-    for (const city of ownedCities) {
-      const updatedCity = cities[city.id]!;
-      const isolatedLoss = updatedCity.isSupplied ? 0 : Math.ceil(updatedCity.troops * 0.05);
-      const shortageLoss = foodShortage === 0 ? 0 : Math.ceil(updatedCity.troops * foodShortage / Math.max(1, totalTroops));
-      const losses = Math.min(updatedCity.troops, isolatedLoss + shortageLoss);
-      const morale = clamp(updatedCity.morale + (updatedCity.isSupplied ? 2 : -5) - (foodShortage > 0 ? 5 : 0), 0, 100);
-      troopAttrition += losses;
-      cities[city.id] = { ...updatedCity, troops: updatedCity.troops - losses, morale };
-    }
-    factions[faction.id] = {
-      ...faction,
-      gold: faction.gold + goldIncome,
-      food: Math.max(0, availableFood - maintenance),
-    };
-    events.push({
-      type: "monthlySettlement", factionId: faction.id, goldIncome, foodIncome,
-      maintenance, foodShortage, troopAttrition,
-    });
-  }
-  return { state: { ...state, cities, factions }, events };
-}
-
 /** Projects income, supply and truce expiry without opening an event or advancing the live campaign. */
 export function projectStrategyMonth(state: GameState, factionIds: readonly FactionId[]): GameState {
   const year = state.year + Number(state.month === 12);
@@ -843,34 +722,6 @@ export function projectStrategyMonth(state: GameState, factionIds: readonly Fact
     cities: Object.fromEntries(Object.entries(state.cities).map(([id, city]) =>
       [id, city.actedThisTurn ? { ...city, actedThisTurn: false } : city])),
   }, [...factionIds]).state;
-}
-
-function suppliedCitiesForFaction(
-  state: GameState,
-  factionId: FactionId,
-  ownedCities: readonly GameState["cities"][string][],
-): Set<CityId> {
-  const ownedIds = new Set(ownedCities.map((city) => city.id));
-  if (ownedIds.size === 0) {
-    return new Set();
-  }
-  const faction = state.factions[factionId]!;
-  const rulerCity = state.generals[faction.rulerGeneralId]?.cityId;
-  const preferred = state.campaignRules.strategy === "realm" ? faction.capitalCityId : rulerCity;
-  const origin = preferred != null && ownedIds.has(preferred) ? preferred : [...ownedIds].sort()[0]!;
-  const supplied = new Set<CityId>([origin]);
-  const frontier = [origin];
-  while (frontier.length > 0) {
-    const city = state.cities[frontier.shift()!]!;
-    for (const neighborId of city.adjacentCityIds) {
-      if (!ownedIds.has(neighborId) || supplied.has(neighborId)) {
-        continue;
-      }
-      supplied.add(neighborId);
-      frontier.push(neighborId);
-    }
-  }
-  return supplied;
 }
 
 function developCity(
@@ -1687,7 +1538,7 @@ function moveBattleUnit(
     return context.result;
   }
   const { battle, unit } = context;
-  const reachable = reachableBattlePositions(battle, unit, battleMovementRange(state, generalId));
+  const reachable = reachableBattlePositions(state, battle, unit);
   if (!reachable.some((position) => position.q === destination.q && position.r === destination.r)) {
     return reject({ code: "battle-destination-invalid", destination });
   }

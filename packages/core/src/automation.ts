@@ -1,3 +1,4 @@
+import { hexDistance } from "./battle-map.js";
 import { defaultStrategyPolicy, estimateBattleAttackCasualties, listDelegatedActions, listLegalCommands, stepGame } from "./game.js";
 import type {
   DomainError,
@@ -162,23 +163,23 @@ function chooseFormationCommand(state: GameState, factionId: FactionId): GameCom
     if (candidate.type !== "attackBattleUnit" && candidate.type !== "shootBattleUnit") return [];
     const target = battle.units[candidate.targetGeneralId]!;
     const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, candidate.type === "shootBattleUnit");
-    const score = (damage?.maximum ?? 0) + (axialDistance(target.position, objective) === 0 ? 4000 : 0);
+    const score = (damage?.maximum ?? 0) + (hexDistance(target.position, objective) === 0 ? 4000 : 0);
     return [{ candidate, score }];
   }).sort((a, b) => b.score - a.score);
   if (attacks[0] !== undefined) return attacks[0].candidate;
 
   const enemies = Object.values(battle.units).filter((unit) => unit.factionId !== factionId && unit.troops > 0 && unit.morale > 0);
   const objectiveTaken = Object.values(battle.units).some((unit) => unit.factionId === factionId && unit.troops > 0
-    && unit.morale > 0 && axialDistance(unit.position, objective) === 0);
+    && unit.morale > 0 && hexDistance(unit.position, objective) === 0);
   const moves = legal.flatMap((candidate) => {
     if (candidate.type !== "moveBattleUnit") return [];
     const unit = battle.units[candidate.generalId]!;
-    if (axialDistance(unit.position, objective) === 0) return [];
+    if (hexDistance(unit.position, objective) === 0) return [];
     const stronghold = battle.formation?.stronghold;
     if (factionId === battle.defenderFactionId && stronghold !== undefined
-      && axialDistance(unit.position, stronghold) === 0 && axialDistance(stronghold, objective) <= 2) return [];
+      && hexDistance(unit.position, stronghold) === 0 && hexDistance(stronghold, objective) <= 2) return [];
     const distance = (position: typeof objective) => objectiveTaken
-      ? Math.min(...enemies.map((enemy) => axialDistance(position, enemy.position))) : axialDistance(position, objective);
+      ? Math.min(...enemies.map((enemy) => hexDistance(position, enemy.position))) : hexDistance(position, objective);
     const remaining = distance(candidate.destination);
     const gain = distance(unit.position) - remaining;
     return gain < 1 ? [] : [{ candidate, score: gain * 40 - remaining * 10 + unit.troops / 1000 }];
@@ -383,7 +384,7 @@ export function chooseAutomaticBattleCommand(
   const battle = state.battle!;
   const unit = Object.values(battle.units).find((candidate) => candidate.factionId === factionId)!;
   const target = Object.values(battle.units).find((candidate) => candidate.factionId !== factionId)!;
-  const distance = axialDistance(unit.position, target.position);
+  const distance = hexDistance(unit.position, target.position);
   const has = (command: GameCommand) => legal.some((candidate) => JSON.stringify(candidate) === JSON.stringify(command));
   if (factionId === battle.attackerFactionId && (unit.troops < target.troops * 0.25 || iteration >= 220)) {
     return { type: "retreatBattle" };
@@ -401,15 +402,11 @@ export function chooseAutomaticBattleCommand(
   }
   const moves = legal.filter((command): command is Extract<GameCommand, { readonly type: "moveBattleUnit" }> =>
     command.type === "moveBattleUnit" && command.generalId === unit.generalId)
-    .sort((left, right) => axialDistance(left.destination, target.position) - axialDistance(right.destination, target.position)
+    .sort((left, right) => hexDistance(left.destination, target.position) - hexDistance(right.destination, target.position)
       || left.destination.r - right.destination.r
       || left.destination.q - right.destination.q);
-  if (moves[0] !== undefined && axialDistance(moves[0].destination, target.position) < distance) {
+  if (moves[0] !== undefined && hexDistance(moves[0].destination, target.position) < distance) {
     return moves[0];
   }
   return { type: "endBattleTurn" };
-}
-
-function axialDistance(left: { readonly q: number; readonly r: number }, right: { readonly q: number; readonly r: number }): number {
-  return Math.max(Math.abs(left.q - right.q), Math.abs(left.r - right.r), Math.abs(left.q + left.r - right.q - right.r));
 }
