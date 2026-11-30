@@ -160,6 +160,9 @@ function chooseFormationCommand(state: GameState, factionId: FactionId): GameCom
     if (candidate.type !== "moveBattleUnit") return [];
     const unit = battle.units[candidate.generalId]!;
     if (axialDistance(unit.position, objective) === 0) return [];
+    const stronghold = battle.formation?.stronghold;
+    if (factionId === battle.defenderFactionId && stronghold !== undefined
+      && axialDistance(unit.position, stronghold) === 0 && axialDistance(stronghold, objective) <= 2) return [];
     const distance = (position: typeof objective) => objectiveTaken
       ? Math.min(...enemies.map((enemy) => axialDistance(position, enemy.position))) : axialDistance(position, objective);
     const remaining = distance(candidate.destination);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listLegalCommands, stepGame, estimateBattleAttackCasualties } from "../../../dist/packages/core/src/game.js";
+import { listBattleTargets, listLegalCommands, stepGame, estimateBattleAttackCasualties } from "../../../dist/packages/core/src/game.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
 import { createRng } from "../../../dist/packages/core/src/rng.js";
 import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
@@ -28,6 +28,11 @@ test("four road types open different complete battlefields", () => {
       assert.equal(battle.nextState.battle.tiles.length, 49);
       assert.ok(battle.nextState.battle.tiles.some(({ position }) =>
         JSON.stringify(position) === JSON.stringify(battle.nextState.battle.formation.objective)));
+      const { formation, tiles, units, defenderGeneralId } = battle.nextState.battle;
+      assert.equal(new Set(tiles.map(({ terrain }) => terrain)).size, 5);
+      assert.deepEqual(units[defenderGeneralId].position, formation.stronghold);
+      assert.ok(tiles.some(({ position, terrain }) => terrain === "fort"
+        && position.q === formation.stronghold.q && position.r === formation.stronghold.r));
       used.add(road.terrain);
     }
   }
@@ -94,4 +99,51 @@ test("ranged damage uses the preview and the last turn resolves time or an occup
   assert.equal(captured.nextState.cities.city_ye.troops, 12_000);
   assert.ok(captured.nextState.generals.gen_yuanshao.cityId !== "city_ye"
     || captured.nextState.generals.gen_yuanshao.factionId === null);
+});
+
+test("tactical targeting uses the same legal range and losses as execution", () => {
+  const opened = stepGame(createInitialState(scenario, "fac_cao"), march, createRng(809));
+  const ready = stepGame(opened.nextState, { type: "setBattleControl", control: "manual" }, opened.nextRng);
+  const { battle } = ready.nextState;
+  const defender = battle.units[battle.defenderGeneralId];
+  const attacker = battle.units[march.generalId];
+  const adjacent = { q: defender.position.q - 1, r: defender.position.r };
+  const contact = { ...ready.nextState, battle: { ...battle, units: {
+    ...battle.units, [attacker.generalId]: { ...attacker, position: adjacent },
+  } } };
+  assert.deepEqual(listBattleTargets(ready.nextState, attacker.generalId, "attackBattleUnit"), []);
+  for (const action of ["attackBattleUnit", "shootBattleUnit", "fire", "confuse"]) {
+    const preview = listBattleTargets(contact, attacker.generalId, action).find(({ generalId }) => generalId === defender.generalId);
+    assert.deepEqual(preview.position, battle.formation.stronghold);
+    assert.deepEqual(preview.command.targetGeneralId, defender.generalId);
+    assert.ok(listLegalCommands(contact, attacker.factionId).some((command) => JSON.stringify(command) === JSON.stringify(preview.command)));
+    const resolved = stepGame(contact, preview.command, ready.nextRng);
+    assert.equal(resolved.ok, true);
+    const event = resolved.events[0];
+    if (preview.casualties !== null && event.success !== false) {
+      assert.ok(event.casualties >= preview.casualties.minimum && event.casualties <= preview.casualties.maximum);
+    }
+    if (action === "attackBattleUnit") {
+      assert.ok(event.counterCasualties > 0);
+      assert.ok(event.counterCasualties >= preview.counterCasualties.minimum && event.counterCasualties <= preview.counterCasualties.maximum);
+      assert.equal(resolved.nextState.battle.units[attacker.generalId].troops, attacker.troops - event.counterCasualties);
+    } else {
+      assert.equal(preview.counterCasualties, null);
+      assert.equal(event.counterCasualties, undefined);
+    }
+  }
+});
+
+test("only living defenders at the stronghold regain morale at the round boundary", () => {
+  const opened = stepGame(createInitialState(scenario, "fac_cao"), march, createRng(809));
+  const ready = stepGame(opened.nextState, { type: "setBattleControl", control: "manual" }, opened.nextRng);
+  const { battle } = ready.nextState;
+  const defender = battle.units[battle.defenderGeneralId];
+  const units = { ...battle.units, [defender.generalId]: { ...defender, morale: 98 } };
+  const state = { ...ready.nextState, battle: { ...battle, activeFactionId: defender.factionId, units } };
+  const result = stepGame(state, { type: "endBattleTurn" }, ready.nextRng);
+  assert.equal(result.nextState.battle.units[defender.generalId].morale, 100);
+  const { stronghold, ...legacyFormation } = battle.formation;
+  const legacyState = { ...state, battle: { ...state.battle, formation: legacyFormation } };
+  assert.equal(stepGame(legacyState, { type: "endBattleTurn" }, ready.nextRng).nextState.battle.units[defender.generalId].morale, 98);
 });

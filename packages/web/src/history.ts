@@ -165,7 +165,8 @@ export function summarizeDomainEvent(
     return `${cityName(event.cityId)} · ${factionName(event.previousFactionId)} → ${factionName(event.newFactionId)} · 생존 병력 ${formatNumber(event.survivingTroops)}명`;
   }
   if (event.type === "battleAttackResolved") {
-    return `${generalName(event.attackerGeneralId)} → ${generalName(event.targetGeneralId)} · 피해 ${formatNumber(event.casualties)}명 · 사기 -${event.moraleLoss}`;
+    const counter = event.counterCasualties === undefined ? "" : ` · 반격 피해 ${formatNumber(event.counterCasualties)}명`;
+    return `${generalName(event.attackerGeneralId)} → ${generalName(event.targetGeneralId)} · 피해 ${formatNumber(event.casualties)}명 · 사기 -${event.moraleLoss}${counter}`;
   }
   if (event.type === "battleTacticResolved") {
     const tacticName = event.tactic === "fire" ? "화계" : event.tactic === "confuse" ? "혼란" : "고무";
@@ -363,7 +364,11 @@ function battleLosses(
     const before = replay.snapshots[entry.commandIndex]?.state;
     const targetFactionId = before?.battle?.units[event.targetGeneralId]?.factionId
       ?? before?.generals[event.targetGeneralId]?.factionId;
-    return targetFactionId === factionId ? total + event.casualties : total;
+    if (targetFactionId === factionId) return total + event.casualties;
+    if (event.type !== "battleAttackResolved") return total;
+    const attackerFactionId = before?.battle?.units[event.attackerGeneralId]?.factionId
+      ?? before?.generals[event.attackerGeneralId]?.factionId;
+    return attackerFactionId === factionId ? total + (event.counterCasualties ?? 0) : total;
   }, 0);
 }
 

@@ -21,6 +21,7 @@ const battlefieldSchema = z.object({
   layouts: z.array(z.object({
     kind: battlefieldKind,
     objective: position,
+    stronghold: position,
     attacker: z.array(position).length(3),
     defender: z.array(position).length(3),
     terrain: z.array(position.extend({ terrain: z.enum(["plain", "forest", "hill", "river", "fort"]) })),
@@ -109,9 +110,11 @@ function buildWorld(
   if (layouts !== null) {
     const key = ({ q, r }: { q: number; r: number }) => `${q},${r}`;
     if (new Set(layouts.map(({ kind }) => kind)).size !== 4
-      || layouts.some(({ attacker, defender, objective, terrain }) =>
-        new Set([...attacker, ...defender, objective].map(key)).size !== 7 || new Set(terrain.map(key)).size !== terrain.length)) {
-      throw new Error(`${files.battlefields}: $.layouts needs four distinct terrains and distinct deployment positions.`);
+      || layouts.some(({ attacker, defender, objective, stronghold, terrain }) =>
+        new Set([...attacker, ...defender, objective].map(key)).size !== 7 || new Set(terrain.map(key)).size !== terrain.length
+        || key(defender[0]!) !== key(stronghold) || !terrain.some((tile) => key(tile) === key(stronghold) && tile.terrain === "fort")
+        || [...attacker, ...defender, objective].some((slot) => terrain.some((tile) => key(tile) === key(slot) && tile.terrain === "hill")))) {
+      throw new Error(`${files.battlefields}: $.layouts needs four battlefield kinds, distinct passable deployment and objective positions, and a fort at the lead defender position.`);
     }
   }
   const scenario: ScenarioData = layouts === null ? parsed : {

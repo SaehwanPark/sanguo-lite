@@ -5,7 +5,7 @@ export const battlefieldLabels = { plain: "평야", mountain: "산지", crossing
 
 export function BattleDeployment({ state, apply }: { state: GameState; apply: (command: GameCommand) => void }) {
   const battle = state.battle!;
-  const kind = battle.formation!.kind;
+  const { kind, stronghold } = battle.formation!;
   const playerDefends = state.playerFactionId === battle.defenderFactionId;
   const units = Object.values(battle.units);
   const maxDefenders = Math.min(3, Math.max(1, Math.floor(battle.initialDefenderTroops / 1_000)));
@@ -42,7 +42,8 @@ export function BattleDeployment({ state, apply }: { state: GameState; apply: (c
           </li>)}</ul>
       </div>
     </div>
-    <p className="muted-note">{battle.initialAttackerTroops > battle.initialDefenderTroops ? "공격군 병력 우세" : battle.initialAttackerTroops === battle.initialDefenderTroops ? "양군 병력 대등" : "수비군 병력 우세"} · {kind === "fortress" ? "성채는 공격 피해를 줄입니다." : kind === "crossing" ? "강에서는 이동 비용이 늘어납니다." : kind === "mountain" ? "산지에서는 이동이 느리고 엄폐가 유리합니다." : "이동으로 거점을 선점할 수 있습니다."}</p>
+    <p className="muted-note">{battle.initialAttackerTroops > battle.initialDefenderTroops ? "공격군 병력 우세" : battle.initialAttackerTroops === battle.initialDefenderTroops ? "양군 병력 대등" : "수비군 병력 우세"} · {kind === "fortress" ? "성채는 공격 피해를 줄입니다." : kind === "crossing" ? "강에서는 이동 비용이 늘어납니다." : kind === "mountain" ? stronghold === undefined ? "산지에서는 이동이 느리고 엄폐가 유리합니다." : "산지는 통과할 수 없어 길목 확보가 중요합니다." : "이동으로 거점을 선점할 수 있습니다."}</p>
+    {stronghold !== undefined && <p className="muted-note">수비 주력은 수비 성에 배치됩니다. 수비군은 성에서 받는 공격 피해가 줄고 라운드마다 사기를 5 회복합니다.</p>}
     <p className="muted-note">{playerDefends ? "출전 장수에게 수비 병력을 균등 배분합니다." : "전장 전투와 주둔 병력 손실은 점령 후에도 반영됩니다."} 자동 해결 시 같은 전장 규칙으로 양측이 지휘합니다.</p>
     <div className="replace-actions">
       <button className="turn-button" type="button" disabled={defenders.length === 0} onClick={() => send("manual")} data-testid="battle-manual">직접 지휘</button>

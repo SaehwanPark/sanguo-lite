@@ -1,5 +1,5 @@
 ---
-date: "2026-11-30T14:00:00Z"
+date: "2026-11-30T13:36:00Z"
 git_commit: "37eb249eb94f127dbcd678a75db3e5a7645efdf5"
 related_files: [packages/core/src/game.ts, packages/core/src/automation.ts, packages/web/src/session.ts]
 topic: "전투와 정책 탐색의 리플레이 호환성"
