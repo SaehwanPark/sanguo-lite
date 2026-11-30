@@ -375,7 +375,8 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .hex-fire-mark path { fill: #ffcf69; }
 @keyframes battle-fire-pulse { to { fill: #b95028; stroke: #fff0a1; } }
 @media (prefers-reduced-motion: reduce) { .hex-fire-mark circle { animation: none; } }
-.battle-unit { cursor: pointer; outline: none; }
+.battle-unit { cursor: pointer; }
+.battle-unit:focus-visible { outline: none; }
 .battle-unit.target-available { cursor: crosshair; }
 .unit-selection-ring { fill: none; stroke: transparent; stroke-width: 2; }
 .battle-unit.selected .unit-selection-ring { stroke: #ead08d; }
@@ -531,7 +532,9 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .app-shell.battle-shell { grid-template-rows: auto minmax(0, 1fr) 112px; }
 .app-shell.battle-shell .topbar { min-height: 64px; }
 .app-shell.battle-shell .panel-toolbar { min-height: 52px; height: auto; }
-.app-shell.battle-shell .history-panel { overflow-y: auto; }
+.battle-shell .history-panel { padding-block: 7px; overflow-y: auto; }
+.battle-shell .event-list { margin-top: 4px; }
+.battle-shell .event-row { min-height: 25px; }
 @media (max-width: 1190px) {
   .app-shell.battle-shell { grid-template-rows: auto minmax(610px, 1fr) 112px; }
 }
