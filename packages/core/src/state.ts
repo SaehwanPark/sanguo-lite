@@ -1,3 +1,4 @@
+import { cityActionPoints, defaultCityTraining } from "./city-actions.js";
 import type { CampaignDifficulty, FactionId, GameState, General, ScenarioData } from "./model.js";
 
 export function isAppearanceDue(appearance: General["appearance"], date: { readonly year: number; readonly month: number }): boolean {
@@ -33,7 +34,7 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     factions: Object.fromEntries(
       scenario.factions.map((faction) => [faction.id, { ...faction, gold: adjusted(faction.gold, faction.id), food: adjusted(faction.food, faction.id), delegatedCityIds: faction.id === activeFactionId ? delegatedCityIds : [], diplomacyUsedThisTurn: false }]),
     ),
-    cities: Object.fromEntries(scenario.cities.map((city) => [city.id, { ...city, troops: aiFactor === 1 || city.factionId === activeFactionId ? city.troops : Math.min(30_000, adjusted(city.troops, city.factionId)), delegationPolicy: delegated.has(city.id) ? "balanced" : null, actedThisTurn: false }])),
+    cities: Object.fromEntries(scenario.cities.map((city) => [city.id, { ...city, troops: aiFactor === 1 || city.factionId === activeFactionId ? city.troops : Math.min(30_000, adjusted(city.troops, city.factionId)), ...(scenario.campaignRules.cityActions === "ap5" ? { actionPoints: cityActionPoints, actionHistoryThisTurn: [], training: city.training ?? defaultCityTraining } : {}), delegationPolicy: delegated.has(city.id) ? "balanced" : null, actedThisTurn: false }])),
     generals: Object.fromEntries(
       scenario.generals.map((general) => {
         const { isKnownAtStart, ...definition } = general;

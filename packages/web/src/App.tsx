@@ -1,5 +1,6 @@
+import { cityActionCost, cityActionError, cityActionPoints, cityImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { BattleId, CampaignDifficulty, City, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
+import type { BattleId, CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import { coordinateKey, hexDistance } from "../../core/src/battle-map.js";
 import {
   listBattleTargets,
@@ -113,6 +114,7 @@ function commandIsAvailable(commands: readonly GameCommand[], command: GameComma
 function cityActionCityId(command: GameCommand): CityId | null {
   switch (command.type) {
     case "developCity":
+    case "trainTroops":
     case "improveCityCommerce":
     case "improveCityIrrigation":
     case "recruitTroops":
@@ -134,7 +136,7 @@ function cityActionUnavailableReason(state: GameState, city: City | undefined): 
   if (city.factionId !== state.playerFactionId) return "아군 도시가 아닙니다.";
   if (state.activeFactionId !== state.playerFactionId) return "상대 행동 중 · 다음 플레이어 턴에 가능.";
   if (city.delegationPolicy !== null) return "위임 중 · 직접 명령으로 바꾸세요.";
-  if (city.actedThisTurn) return "이번 달 도시 명령 사용 · 다음 달 가능.";
+  if (city.actedThisTurn) return city.actionPoints === undefined ? "이번 달 도시 명령 사용 · 다음 달 가능." : "이번 달 행동력을 모두 사용했습니다.";
   return undefined;
 }
 
@@ -149,14 +151,29 @@ function getCityActionStatus(state: GameState, city: City | undefined, hasLegalA
   return { label: "가능한 명령 없음", state: "muted" };
 }
 
-function cityCommandUnavailableReason(state: GameState, city: City | undefined, command: GameCommand): string {
+function actionPointsReason(city: City | undefined, action: CityAction, troops = 0): string | undefined {
+  if (city?.actionPoints === undefined) return undefined;
+  const error = cityActionError(city, action, troops);
+  if (error?.code === "city-action-repeated") return "이번 달에 같은 명령을 실행했습니다.";
+  if (error?.code === "insufficient-action-points") return `행동력 ${error.required} 필요 · 남은 행동력 ${error.available}`;
+  return undefined;
+}
+
+function cityCommandUnavailableReason(state: GameState, city: City | undefined, command: Extract<GameCommand, { type: "trainTroops" | "developCity" | "improveCityCommerce" | "improveCityIrrigation" }>): string {
   const actionReason = cityActionUnavailableReason(state, city);
   if (actionReason !== undefined) return actionReason;
   if (city === undefined) return "도시를 선택하세요.";
   const faction = state.factions[state.playerFactionId];
   if (faction === undefined) return "플레이 세력 정보를 확인할 수 없습니다.";
 
+  const pointReason = actionPointsReason(city, command.type);
+  if (pointReason !== undefined) return pointReason;
   switch (command.type) {
+    case "trainTroops":
+      if (city.troops === 0) return "훈련할 병력이 없습니다.";
+      if (city.training === 100) return "훈련도가 최대입니다.";
+      if (faction.gold < trainingCost) return `금 ${trainingCost} 필요 · 보유 ${formatNumber(faction.gold)}.`;
+      break;
     case "developCity":
       if (city.development >= 100) return "개발도가 최대입니다.";
       if (faction.gold < 100) return `금 100 필요 · 보유 ${formatNumber(faction.gold)}.`;
@@ -220,6 +237,7 @@ function labelForCommand(command: GameCommand): string {
     case "developCity": return "도시 개발";
     case "improveCityCommerce": return "상업 확충";
     case "improveCityIrrigation": return "치수 정비";
+    case "trainTroops": return "군사 훈련";
     case "recruitTroops": return `${formatNumber(command.count)}명 징병`;
     case "transportTroops": return "병력 수송";
     case "setCityDelegation": return "도시 위임 설정";
@@ -253,6 +271,7 @@ function labelForEvent(type: string): string {
     cityCommerceImproved: "상업 확충",
     cityIrrigationImproved: "치수 정비",
     troopsRecruited: "병력 모집",
+    troopsTrained: "군사 훈련",
     troopsTransported: "병력 수송",
     delegationChanged: "위임 변경",
     strategyPolicyApproved: "전략 지침 결재",
@@ -1749,6 +1768,8 @@ function PeopleInspector({ state, cityId, generalId, legal, apply, disabled, onS
 
 function negotiationUnavailableReason(error: DomainError, status: string, inTruce: boolean): string {
   switch (error.code) {
+    case "insufficient-action-points": return `본거지 행동력 ${error.required} 필요 · 남은 행동력 ${error.available}`;
+    case "city-action-repeated": return "이번 달에 같은 명령을 실행했습니다.";
     case "invalid-phase": return "전략 단계에서 교섭 가능";
     case "faction-not-found": return "교섭 대상 또는 담당 장수 없음";
     case "diplomacy-already-used": return "이번 달 외교 행동 사용 · 다음 달 가능";
@@ -1807,7 +1828,7 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply }: {
       <div className="diplomacy-target-role"><span>상대 군주</span><strong>{targetRuler?.name ?? "군주 정보 없음"} · 매력 {targetRuler?.stats.charisma ?? "—"}</strong></div>
       {truceAvailability !== null && <p className="truce-status-note" data-testid="diplomacy-truce-status">{target?.name ?? "상대 세력"}와 휴전 중 · {truceAvailability}</p>}
       <section className="diplomacy-command-feature" aria-label={`${target?.name ?? "상대 세력"} 교섭 명령`}>
-        <div className="subsection-heading"><span>교섭 명령</span><small>세력당 한 달 1회 · 금 200</small></div>
+        <div className="subsection-heading"><span>교섭 명령</span><small>세력당 한 달 1회 · 금 200{state.campaignRules.cityActions === "ap5" ? " · 본거지 3 AP" : ""}</small></div>
         {status === "allied"
           ? <button className="secondary-button diplomacy-action-button" type="button" disabled={!breakAllianceAvailable} onClick={() => breakAlliance && apply(breakAlliance)} data-testid="break-alliance" data-state={breakAllianceAvailable ? "ready" : "disabled"}><strong>동맹 해제</strong><small>적대 관계 복귀 · 금 200</small></button>
           : <div className="diplomacy-actions">
@@ -1861,6 +1882,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   const cityActionReason = cityActionUnavailableReason(state, city);
   const hasLegalCityAction = city !== undefined && legal.some((command) => cityActionCityId(command) === city.id);
   const cityActionStatus = getCityActionStatus(state, city, hasLegalCityAction);
+  const apCost = (action: CityAction, troops = 0) => city?.actionPoints === undefined ? "" : ` · ${cityActionCost(action, troops)} AP`;
   const cityGenerals = city === undefined ? [] : Object.values(state.generals).filter((general) => general.cityId === city.id && (general.isKnown || general.factionId !== null)).sort((left, right) => right.stats.might - left.stats.might);
   const marchTargets = city === undefined || !isPlayerCity ? [] : city.adjacentCityIds
     .map((neighborId) => state.cities[neighborId])
@@ -1909,7 +1931,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
     : tactics?.roadKinds[[city.id, marchTarget.id].sort().join(":")];
   const marchUnavailableReason = marchLegal
     ? undefined
-    : cityActionReason ?? (marchCommanders.length === 0 ? "이번 달 지휘 장수 행동 완료 · 다음 달 가능." : undefined)
+    : actionPointsReason(city, "march", marchCount) ?? cityActionReason ?? (marchCommanders.length === 0 ? "이번 달 지휘 장수 행동 완료 · 다음 달 가능." : undefined)
       ?? (marchCount === 0 ? "출진할 병력이 없습니다." : undefined)
       ?? "현재 출진할 수 없습니다.";
   const transportTargets = city === undefined || !isPlayerCity ? [] : city.adjacentCityIds
@@ -1929,7 +1951,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   const transportLegal = transportCommand !== null && commandIsAvailable(legal, transportCommand);
   const transportUnavailableReason = transportLegal
     ? undefined
-    : cityActionReason ?? (transportCount === 0 ? "수송할 병력이 없거나 도착 도시가 가득 찼습니다." : "현재 수송할 수 없습니다.");
+    : cityActionReason ?? actionPointsReason(city, "transportTroops", transportCount) ?? (transportCount === 0 ? "수송할 병력이 없거나 도착 도시가 가득 찼습니다." : "현재 수송할 수 없습니다.");
   const developmentIncome = city === undefined ? 0 : estimateCityImprovementIncomeChange(state, city.id, "development").gold;
   const commerceIncomeIncrease = city === undefined ? 0 : estimateCityImprovementIncomeChange(state, city.id, "commerce").gold;
   const irrigationIncomeIncrease = city === undefined ? 0 : estimateCityImprovementIncomeChange(state, city.id, "irrigation").food;
@@ -1941,7 +1963,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   const recruitCommandAvailable = recruitCommand !== null && commandIsAvailable(legal, recruitCommand);
   const recruitUnavailableReason = recruitCommandAvailable
     ? undefined
-    : cityActionReason ?? recruitmentLimitReason(state, city, recruitableTroopCounts) ?? "현재 징병할 수 없습니다.";
+    : cityActionReason ?? actionPointsReason(city, "recruitTroops") ?? recruitmentLimitReason(state, city, recruitableTroopCounts) ?? "현재 징병할 수 없습니다.";
   const showCompactFrontlineChoices = state.phase === "strategy" && isPlayerCity && cityActionReason === undefined && marchTargets.length > 0;
   const marchFeature = marchTargets.length === 0 ? null : (
     <div className={`march-command-feature ${showCompactFrontlineChoices ? "march-command-feature-compact" : ""}`} data-testid="march-feature" data-state={showCompactFrontlineChoices ? "operation-choice" : undefined}>
@@ -1960,7 +1982,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
           {marchTroopOptions.map((count) => <option value={count}>{formatNumber(count)}명</option>)}
         </select></label>
         <button className="secondary-button march-submit" type="button" disabled={!marchLegal} onClick={() => marchCommand && apply(marchCommand)} data-testid="march-command" data-state={marchLegal ? "ready" : "disabled"} aria-label={marchCommand === null ? "출진 명령" : `${formatNumber(marchCount)}명으로 ${marchTarget?.name ?? "적 도시"}에 출진`}>
-          <strong>{formatNumber(marchCount)}명으로 출진</strong><small>{marchTarget === undefined ? "목표 없음" : `${marchTarget.name} 수비 ${formatNumber(marchTarget.troops)}명${state.campaignRules.strategy === "realm" ? ` · 군량 ${formatNumber(Math.ceil(marchCount / troopPerFood))}` : ""}`}</small>
+          <strong>{formatNumber(marchCount)}명으로 출진</strong><small>{marchTarget === undefined ? "목표 없음" : `${marchTarget.name} 수비 ${formatNumber(marchTarget.troops)}명${state.campaignRules.strategy === "realm" ? ` · 군량 ${formatNumber(Math.ceil(marchCount / troopPerFood))}` : ""}${apCost("march", marchCount)}`}</small>
         </button>
       </div>
       {tactics !== undefined && <div className="formation-controls">
@@ -1978,6 +2000,9 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
           <div><small>출진</small><strong>{formatNumber(marchCount)}명</strong></div>
           <span aria-hidden="true">vs</span>
           <div><small>{marchTarget.name} 수비</small><strong>{formatNumber(marchTarget.troops)}명</strong></div>
+          {city.training !== undefined && marchTarget.training !== undefined && <p data-testid="march-training-preview">
+            훈련 피해 보정 · 출진 +{city.training / 4}% · 수비 +{marchTarget.training / 4}%
+          </p>}
           <div className="march-force-reserve"><small>{city.name} 잔류</small><strong>{formatNumber(city.troops - marchCount)}명</strong></div>
           <p data-state={marchTarget.troops > marchCount * 2 ? "danger" : marchTarget.troops === marchCount ? "balanced" : "advantage"}>
             {marchTarget.troops > marchCount * 2
@@ -2031,20 +2056,28 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
         </div>
 
         {showCompactFrontlineChoices && marchFeature}
-        <div className="city-stat-grid">
+        <div className="city-stat-grid" data-training={city.training !== undefined}>
           <StatMeter label="개발" value={city.development} accent="cream" />
           <StatMeter label="상업" value={city.commerce} accent="gold" />
           <StatMeter label="치수" value={city.irrigation} accent="blue" />
+          {city.training !== undefined && <StatMeter label="훈련도" value={city.training} accent="cream" />}
         </div>
         <div className="city-resource-row"><div><small>민충성</small><strong>{city.morale}<em>/100</em></strong></div><div><small>주둔 병력</small><strong>{formatNumber(city.troops)}<em>명</em></strong></div><div><small>연결 도시</small><strong>{city.adjacentCityIds.length}<em>곳</em></strong></div></div>
         {truceBlocks.map((truce) => <p className="truce-sortie-notice" key={truce.factionId} data-testid={`truce-sortie-blocked-${truce.factionId}`}>{truce.factionName}과 휴전 중 · {formatAbsoluteMonth(truce.expiresAtMonth)}부터 출진 가능</p>)}
         {!showCompactFrontlineChoices && marchFeature}
         <div className="command-section">
-          <div className="subsection-heading"><span>도시 명령</span><small>한 턴에 주요 내정 1회</small></div>
+          <div className="subsection-heading"><span>도시 명령</span><small>{city.actionPoints === undefined ? "한 턴에 주요 내정 1회" : "같은 명령은 한 달에 한 번"}</small></div>
+          {city.actionPoints !== undefined && <p className="city-action-points" data-testid="city-action-points"
+            data-state={city.actionPoints === 0 ? "spent" : "available"} aria-label={`남은 행동력 ${city.actionPoints}/${cityActionPoints}`}>
+            <span aria-hidden="true">{"●".repeat(city.actionPoints)}{"○".repeat(cityActionPoints - city.actionPoints)}</span> {city.actionPoints}/{cityActionPoints} AP
+          </p>}
           <div className="action-grid">
-            <CommandTile command={{ type: "developCity", cityId: city.id }} label="개발" detail={`개발도 ${city.development} → ${Math.min(100, city.development + 5)} · ${developmentIncome > 0 ? `금 수입 +${formatNumber(developmentIncome)}/월` : "현재 결산 수입 변화 없음"}`} cost="금 100" legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "developCity", cityId: city.id })} apply={apply} />
-            <CommandTile command={{ type: "improveCityCommerce", cityId: city.id }} label="상업" detail={`상업 ${city.commerce} → ${Math.min(100, city.commerce + 5)} · 금 수입 +${formatNumber(commerceIncomeIncrease)}/월`} cost="금 100" legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "improveCityCommerce", cityId: city.id })} apply={apply} />
-            <CommandTile command={{ type: "improveCityIrrigation", cityId: city.id }} label="치수" detail={`치수 ${city.irrigation} → ${Math.min(100, city.irrigation + 5)} · 군량 수입 +${formatNumber(irrigationIncomeIncrease)}/월`} cost="금 100" legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "improveCityIrrigation", cityId: city.id })} apply={apply} />
+            <CommandTile command={{ type: "developCity", cityId: city.id }} label="개발" detail={`개발도 ${city.development} → ${Math.min(100, city.development + cityImprovementGain(city))} · ${developmentIncome > 0 ? `금 수입 +${formatNumber(developmentIncome)}/월` : "현재 결산 수입 변화 없음"}`} cost={`금 100${apCost("developCity")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "developCity", cityId: city.id })} apply={apply} />
+            <CommandTile command={{ type: "improveCityCommerce", cityId: city.id }} label="상업" detail={`상업 ${city.commerce} → ${Math.min(100, city.commerce + cityImprovementGain(city))} · 금 수입 +${formatNumber(commerceIncomeIncrease)}/월`} cost={`금 100${apCost("improveCityCommerce")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "improveCityCommerce", cityId: city.id })} apply={apply} />
+            <CommandTile command={{ type: "improveCityIrrigation", cityId: city.id }} label="치수" detail={`치수 ${city.irrigation} → ${Math.min(100, city.irrigation + cityImprovementGain(city))} · 군량 수입 +${formatNumber(irrigationIncomeIncrease)}/월`} cost={`금 100${apCost("improveCityIrrigation")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "improveCityIrrigation", cityId: city.id })} apply={apply} />
+            {city.training !== undefined && <CommandTile command={{ type: "trainTroops", cityId: city.id }} label="군사 훈련"
+              detail={`훈련도 ${city.training} → ${Math.min(100, city.training + trainingGain)}`} cost={`금 ${trainingCost}${apCost("trainTroops")}`}
+              legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "trainTroops", cityId: city.id })} apply={apply} />}
           </div>
           <div className="recruit-row">
             <label className="compact-select"><span>{recruitableTroopCounts.length > 0 ? `징병 최대 ${formatNumber(recruitableTroopCounts.at(-1)!)}명` : "징병 불가"}</span><select value={effectiveRecruitCount} disabled={recruitableTroopCounts.length === 0 || cityActionReason !== undefined} onChange={(event) => onRecruitCount(Number(event.currentTarget.value))} data-testid="recruit-troop-count">
@@ -2053,7 +2086,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
                 : recruitableTroopCounts.map((count) => <option value={count}>{formatNumber(count)}명</option>)}
             </select></label>
             <button className="secondary-button" type="button" disabled={!recruitCommandAvailable} onClick={() => recruitCommand && apply(recruitCommand)} data-testid="recruit-troops" data-state={recruitCommandAvailable ? "ready" : "disabled"} aria-label={recruitCommandAvailable ? `${formatNumber(effectiveRecruitCount)}명 징병` : `징병 불가 · ${recruitUnavailableReason}`}>
-              <strong>징병</strong><small>{effectiveRecruitCount > 0 ? `금 ${formatNumber(effectiveRecruitCount)} · 군량 ${formatNumber(effectiveRecruitCount * 2)}` : "가능한 규모 없음"}</small>
+              <strong>징병</strong><small>{effectiveRecruitCount > 0 ? `금 ${formatNumber(effectiveRecruitCount)} · 군량 ${formatNumber(effectiveRecruitCount * 2)}${apCost("recruitTroops")}` : "가능한 규모 없음"}</small>
             </button>
           </div>
           {recruitableTroopCounts.length === 0 && <p className="muted-note" data-testid="recruitment-guidance">{recruitmentLimitReason(state, city, recruitableTroopCounts)}</p>}
@@ -2071,7 +2104,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
             </select></label>
             <p className="transport-preview" data-testid="transport-preview">{transportTarget === undefined ? "도착 도시 없음" : `${formatNumber(city?.troops ?? 0)}명 → ${formatNumber((city?.troops ?? 0) - transportCount)}명 · ${transportTarget.name} ${formatNumber(transportTarget.troops)} → ${formatNumber(transportTarget.troops + transportCount)}명`}</p>
             <button className="secondary-button transport-command" type="button" disabled={!transportLegal} onClick={() => transportCommand && apply(transportCommand)} data-testid="transport-command" data-state={transportLegal ? "ready" : "disabled"}>
-              <strong>병력 수송</strong><small>{formatNumber(transportCount)}명 · 도시 행동 1회</small>
+              <strong>병력 수송</strong><small>{formatNumber(transportCount)}명{city.actionPoints === undefined ? " · 도시 행동 1회" : apCost("transportTroops", transportCount)}</small>
             </button>
             {!transportLegal && <p className="muted-note command-reason" data-testid="transport-unavailable-reason">{transportUnavailableReason}</p>}
           </div>}
@@ -2096,7 +2129,7 @@ function StatMeter({ label, value, accent }: { label: string; value: number; acc
 function CommandTile({ command, label, detail, cost, legal, unavailableReason, apply }: { command: GameCommand; label: string; detail: string; cost: string; legal: readonly GameCommand[]; unavailableReason: string; apply: (command: GameCommand) => void }) {
   const enabled = commandIsAvailable(legal, command);
   return <button className="command-tile" type="button" disabled={!enabled} onClick={() => apply(command)} data-testid={`command-${command.type}`} data-state={enabled ? "ready" : "disabled"}>
-      <span className="tile-symbol">{command.type === "developCity" ? "築" : command.type === "improveCityCommerce" ? "市" : "水"}</span><strong>{label}</strong><small>{detail}</small><em>{cost}</em>
+      <span className="tile-symbol">{command.type === "developCity" ? "築" : command.type === "improveCityCommerce" ? "市" : command.type === "trainTroops" ? "兵" : "水"}</span><strong>{label}</strong><small>{detail}</small><em>{cost}</em>
       {!enabled && <span className="command-reason tile-command-reason">{unavailableReason}</span>}
     </button>;
 }
@@ -2110,7 +2143,7 @@ function GeneralTransfer({ state, cityId, legal, apply }: {
   const key = (command: typeof moves[number]) => `${command.generalId}:${command.targetCityId}`;
   const move = moves.find((command) => key(command) === selected) ?? moves[0];
   return <div className="command-section compact-section" data-testid="general-transfer">
-    <div className="subsection-heading"><span>장수 이동</span><small>출발 도시 행동 1회</small></div>
+    <div className="subsection-heading"><span>장수 이동</span><small>{state.cities[cityId]?.actionPoints === undefined ? "출발 도시 행동 1회" : "출발 도시 1 AP"}</small></div>
     {move === undefined ? <p className="muted-note">이동 가능한 장수와 인접 아군 도시가 필요합니다.</p>
       : <div className="recruit-row">
         <label className="compact-select"><span>장수 · 도착 도시</span><select data-testid="general-transfer-order"
@@ -2198,6 +2231,8 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
     state.generals[preview.generalId]?.name,
     `성공 ${preview.successChance}%`,
     preview.casualties === null ? "혼란 시 이번 라운드 행동 차단" : `피해 ${rangeText(preview.casualties)}`,
+    preview.casualties !== null && actor?.training !== undefined ? `훈련 피해 +${actor.training / 4}%` : null,
+    preview.casualties !== null && battle.units[preview.generalId]?.training !== undefined ? `대상 사기 손실 −${battle.units[preview.generalId]!.training! / 4}%` : null,
     `반격 피해 ${preview.counterCasualties === null ? "0명" : rangeText(preview.counterCasualties)}`,
   ].filter(Boolean).join(" · ");
   const isActivePlayer = battle.activeFactionId === state.playerFactionId;

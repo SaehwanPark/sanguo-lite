@@ -8,6 +8,8 @@ const number = new Intl.NumberFormat("ko-KR");
 
 function blockedReason(error: DomainError): string {
   switch (error.code) {
+    case "city-action-repeated": return "이번 달에 이미 등용을 시도했습니다.";
+    case "insufficient-action-points": return `행동력 ${error.required} 필요 · 남은 행동력 ${error.available}`;
     case "city-already-acted": return "도시가 이번 달 행동을 마쳤습니다.";
     case "insufficient-gold": return `금 ${number.format(error.required)} 필요 · 보유 ${number.format(error.available)}`;
     case "invalid-phase": return "전략 단계에서 등용할 수 있습니다.";

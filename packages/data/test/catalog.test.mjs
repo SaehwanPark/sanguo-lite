@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
 import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
 import { loadScenarioCatalog, GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
 import { assessStrategyPolicies } from "../../../dist/packages/core/src/strategy.js";
@@ -79,7 +81,8 @@ test("a scheduled free general appears and a chosen envoy and terms replay ident
     cityId, factionId: "fac_cao", generalId, roll: roll.value, successChance: preview.successChance, goldSpent: 600, envoyId });
   assert.deepEqual(browser.rng, roll.nextState);
   assert.equal(browser.state.factions.fac_cao.gold, gold - 600);
-  assert.equal(browser.state.cities[cityId].actedThisTurn, true);
+  assert.equal(browser.state.cities[cityId].actionPoints, 3);
+  assert.deepEqual(browser.state.cities[cityId].actionHistoryThisTurn, ["recruitGeneral"]);
   assert.equal(browser.state.generals[envoyId].actedThisTurn, true);
   assert.equal(browser.state.generals[generalId].factionId, success ? "fac_cao" : null);
   const exported = manager.exportReplay(created.value.sessionId).value;
@@ -108,7 +111,7 @@ test("browser and MCP replay the same city event and restore the pending choice"
   }
   assert.equal(browser.state.pendingEventId, "evt_city_frontier_wagons");
   const event = browser.state.events.find(({ id }) => id === browser.state.pendingEventId);
-  assert.equal(event.randomCityId, "city_wan");
+  assert.equal(event.randomCityId, "city_hefei");
   const pending = manager.exportReplay(created.value.sessionId, "compact").value;
   const loaded = await restoreBrowserSession(scenario, source, pending.replay);
   assert.deepEqual(loaded.state, browser.state);
@@ -169,8 +172,8 @@ test("general moves use the departure action and group delegation rejects atomic
   assert.equal(moved.ok, true, moved.error);
   browser = moved.session;
   assert.equal(browser.state.generals.gen_guojia.cityId, "city_guandu");
-  assert.equal(browser.state.cities.city_xuchang.actedThisTurn, true);
-  assert.equal(browser.state.cities.city_guandu.actedThisTurn, false);
+  assert.equal(browser.state.cities.city_xuchang.actionPoints, 4);
+  assert.equal(browser.state.cities.city_guandu.actionPoints, 5);
   assert.equal(browser.state.cities.city_xuchang.isSupplied, before.cities.city_xuchang.isSupplied);
   const rejected = applyBrowserCommand(browser, {
     type: "setCitiesDelegation", cityIds: ["city_guandu", "city_ye"], policy: "economy",
@@ -270,4 +273,56 @@ test("hard campaigns use shared AI assessments and restore the same browser and 
   const restored = await restoreBrowserSession(scenario, source, replay);
   assert.equal(restored.state.difficulty, "hard");
   assert.deepEqual(restored.state, result.session.state);
+});
+
+test("training and recruitment spend all five AP once and replay through browser and MCP", async () => {
+  const { scenario, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const manager = new GameSessionManager(await loadScenarioCatalog());
+  const created = manager.createSession(scenario.id, 1900, "fac_cao");
+  let browser = await createBrowserSession(scenario, source, 1900, "fac_cao");
+  const cityId = "city_xuchang";
+  const train = { type: "trainTroops", cityId };
+  const apply = (command) => {
+    const local = applyBrowserCommand(browser, command, { aiPolicy: "passive" });
+    const tool = manager.applyCommand(created.value.sessionId, command, { aiPolicy: "passive" });
+    assert.equal(local.ok, true, local.error);
+    assert.equal(tool.ok, true, tool.error);
+    browser = local.session;
+    assert.deepEqual(browser.state, tool.value.state);
+  };
+  apply({ type: "setCityDelegation", cityId, policy: null });
+  const initial = browser.state.cities[cityId];
+  assert.equal(initial.actionPoints, 5);
+  const rng = browser.rng;
+  apply(train);
+  assert.deepEqual(browser.rng, rng);
+  assert.equal(browser.state.cities[cityId].training, initial.training + 8);
+  assert.equal(browser.state.cities[cityId].actionPoints, 3);
+  assert.deepEqual(stepGame(browser.state, train, rng).error, { code: "city-action-repeated", cityId, action: "trainTroops" });
+  assert.ok(!listLegalCommands(browser.state, "fac_cao").some((command) => command.type === "trainTroops" && command.cityId === cityId));
+  const count = 2_000;
+  apply({ type: "recruitTroops", cityId, count });
+  assert.equal(browser.state.cities[cityId].training, Math.round((initial.troops * (initial.training + 8) + count * 25) / (initial.troops + count)));
+  assert.equal(browser.state.cities[cityId].actionPoints, 0);
+  assert.deepEqual(stepGame(browser.state, { type: "developCity", cityId }, rng).error,
+    { code: "insufficient-action-points", cityId, required: 2, available: 0 });
+  apply({ type: "endTurn" });
+  assert.equal(browser.state.cities[cityId].actionPoints, 5);
+  assert.deepEqual(browser.state.cities[cityId].actionHistoryThisTurn, []);
+  const exported = manager.exportReplay(created.value.sessionId, "compact").value;
+  assert.equal(manager.auditReplay(exported.json).value.matches, true);
+  assert.deepEqual((await restoreBrowserSession(scenario, source, exported.replay)).state, browser.state);
+});
+
+test("pre-AP campaign replays keep their original action and battle rules", async () => {
+  const fixture = new URL("../../../artifacts/simulation-audit/city-events/guandu-2404.json.gz", import.meta.url);
+  const json = gunzipSync(await readFile(fixture)).toString();
+  const replay = JSON.parse(json);
+  const { scenario, source } = (await readCampaignCatalog()).get(replay.scenarioId);
+  const manager = new GameSessionManager(await loadScenarioCatalog());
+  assert.equal(manager.auditReplay(json).value.matches, true);
+  const browser = await restoreBrowserSession(scenario, source, replay);
+  assert.equal(browser.restoreMode, "checkpoint");
+  assert.deepEqual(browser.state, replay.snapshots.at(-1).state);
+  assert.deepEqual(browser.rng, replay.snapshots.at(-1).rng);
 });

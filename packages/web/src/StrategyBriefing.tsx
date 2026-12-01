@@ -29,6 +29,7 @@ export function StrategyBriefing({ state, disabled, apply, recruits, onRecruit }
       case "cityDevelopmentImproved": return [`${state.cities[event.cityId]!.name} 개발 +${event.newDevelopment - event.previousDevelopment}`];
       case "cityCommerceImproved": return [`${state.cities[event.cityId]!.name} 상업 +${event.newCommerce - event.previousCommerce}`];
       case "cityIrrigationImproved": return [`${state.cities[event.cityId]!.name} 치수 +${event.newIrrigation - event.previousIrrigation}`];
+      case "troopsTrained": return [`${state.cities[event.cityId]!.name} 훈련 +${event.newTraining - event.previousTraining}`];
       case "troopsRecruited": return [`${state.cities[event.cityId]!.name} 징병 +${number.format(event.count)}명`];
       case "troopsTransported": return [`${state.cities[event.sourceCityId]!.name} → ${state.cities[event.targetCityId]!.name} ${number.format(event.count)}명 수송`];
       default: return [];

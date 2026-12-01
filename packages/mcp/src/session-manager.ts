@@ -20,6 +20,7 @@ import { compactReplay, type ReplayCommand, type ReplayDocument, type ReplayEven
 export interface ScenarioAsset {
   readonly scenario: ScenarioData;
   readonly digest: string;
+  readonly previousRules?: ScenarioAsset;
 }
 
 type SessionReplay = Omit<ReplayDocument, "commands" | "domainEvents" | "snapshots"> & {
@@ -51,8 +52,10 @@ export type ServiceResult<Value> =
 
 export async function loadScenarioCatalog(): Promise<ReadonlyMap<string, ScenarioAsset>> {
   const campaigns = await readCampaignCatalog();
-  return new Map([...campaigns].map(([id, { scenario, source }]) => [
-    id, { scenario, digest: createHash("sha256").update(source).digest("hex") },
+  const toAsset = ({ scenario, source }: { scenario: ScenarioData; source: string }): ScenarioAsset =>
+    ({ scenario, digest: createHash("sha256").update(source).digest("hex") });
+  return new Map([...campaigns].map(([id, campaign]) => [
+    id, { ...toAsset(campaign), ...(campaign.previousRules === undefined ? {} : { previousRules: toAsset(campaign.previousRules) }) },
   ]));
 }
 
@@ -280,10 +283,11 @@ export class GameSessionManager {
     }
     const replay = parsed.data as unknown as ReplayDocument;
 
-    const asset = this.catalog.get(replay.scenarioId);
-    if (asset === undefined) {
+    const current = this.catalog.get(replay.scenarioId);
+    if (current === undefined) {
       return { ok: false, error: `Replay references unknown scenario '${replay.scenarioId}'.` };
     }
+    const asset = current.previousRules?.digest === replay.scenarioDigest ? current.previousRules : current;
     if (asset.digest !== replay.scenarioDigest) {
       return {
         ok: true,
@@ -379,6 +383,7 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityIrrigation"), cityId: z.string().min(1) }),
+  z.object({ type: z.literal("trainTroops"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitTroops"), cityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("transportTroops"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
@@ -399,6 +404,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityIrrigation"), cityId: z.string().min(1) }),
+  z.object({ type: z.literal("trainTroops"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitTroops"), cityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("transportTroops"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),

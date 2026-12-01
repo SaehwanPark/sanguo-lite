@@ -9,7 +9,7 @@ const number = z.number().int().nonnegative();
 const fileName = z.string().regex(/^[a-z0-9-]+\.json$/);
 const indexSchema = z.object({
   formatVersion: z.literal(1),
-  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName, battlefields: fileName.optional(), cityEvents: fileName.optional() })).min(1),
+  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName, battlefields: fileName.optional(), cityEvents: fileName.optional(), cityActions: z.literal("ap5").optional() })).min(1),
 });
 const mapCity = z.object({ id, name: id, region: id, x: number, y: number });
 const mapLayout = z.object({ width: number.positive(), height: number.positive(), cities: z.array(mapCity) });
@@ -95,6 +95,7 @@ const placement = z.object({
 export interface CampaignAsset {
   readonly scenario: ScenarioData;
   readonly source: string;
+  readonly previousRules?: { readonly scenario: ScenarioData; readonly source: string };
   readonly world: boolean;
   readonly description: string;
   readonly epilogue: { readonly victory: string; readonly defeat: string } | null;
@@ -185,8 +186,10 @@ function buildWorld(
       },
     },
   };
-  const scenario: ScenarioData = files.cityEvents === undefined ? withTactics
+  const baseScenario: ScenarioData = files.cityEvents === undefined ? withTactics
     : { ...withTactics, cityEvents: readCityEvents(sources, files.cityEvents, parsed) };
+  const scenario: ScenarioData = files.cityActions === undefined ? baseScenario
+    : { ...baseScenario, campaignRules: { ...baseScenario.campaignRules, cityActions: files.cityActions } };
   const capitals: Record<string, CityId> = {};
   for (const [index, faction] of start.factions.entries()) {
     const home = scenario.cities.find((city) => city.id === faction.capitalCityId);
@@ -227,12 +230,15 @@ function buildWorld(
     }
     return { ...item, factionId: faction.id };
   });
+  const sourceFiles = [sources[files.placement], sources[files.map], sources[files.generals],
+    ...(files.battlefields === undefined ? [] : [sources[files.battlefields]]),
+    ...(files.cityEvents === undefined ? [] : [sources[files.cityEvents]]),
+  ];
+  const source = JSON.stringify(sourceFiles);
   return {
     scenario,
-    source: JSON.stringify([sources[files.placement], sources[files.map], sources[files.generals],
-      ...(files.battlefields === undefined ? [] : [sources[files.battlefields]]),
-      ...(files.cityEvents === undefined ? [] : [sources[files.cityEvents]]),
-    ]),
+    source: files.cityActions === undefined ? source : JSON.stringify([...sourceFiles, { cityActions: files.cityActions }]),
+    ...(files.cityActions === undefined ? {} : { previousRules: { scenario: baseScenario, source } }),
     world: true, description: start.description, epilogue: start.epilogue ?? null, map, roads: map.roads, briefings, capitals,
   };
 }
