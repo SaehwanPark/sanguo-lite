@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { gunzipSync } from "node:zlib";
 import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
+import { estimateDiplomacySuccessChance } from "../../../dist/packages/core/src/game.js";
 import test from "node:test";
 
 async function callTool(client, name, args = {}) {
@@ -43,6 +44,13 @@ function findSeedForRolls(maxRolls) {
     if (matches) return seed;
   }
   throw new Error("No seed found for requested deterministic rolls.");
+}
+
+function findSeedForRollAbove(minimumRoll) {
+  for (let seed = 1; seed < 100_000; seed += 1) {
+    if (nextInt(createRng(seed), 1, 100).value > minimumRoll) return seed;
+  }
+  throw new Error("No seed found for a failed diplomacy attempt.");
 }
 
 function hexDistance(left, right) {
@@ -141,6 +149,35 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const audited = await callTool(client, "audit_replay", { replayJson: exported.value.json });
     assert.equal(audited.value.matches, true);
     assert.equal(audited.value.commandsReplayed, 3);
+
+    const diplomacyProbe = await callTool(client, "create_session", {
+      scenarioId: "scen_guandu_realm_200",
+      seed: 1,
+      activeFactionId: "fac_cao",
+    });
+    const diplomacyChance = estimateDiplomacySuccessChance(diplomacyProbe.value.state, "fac_yuan", "truce");
+    const failedDiplomacy = await callTool(client, "create_session", {
+      scenarioId: "scen_guandu_realm_200",
+      seed: findSeedForRollAbove(diplomacyChance),
+      activeFactionId: "fac_cao",
+    });
+    const failedOffer = await callTool(client, "apply_command", {
+      sessionId: failedDiplomacy.value.sessionId,
+      command: { type: "negotiate", targetFactionId: "fac_yuan", objective: "truce" },
+    });
+    assert.equal(failedOffer.value.events[0].type, "diplomacyFailed");
+    const failedReplay = await callTool(client, "export_replay", { sessionId: failedDiplomacy.value.sessionId });
+    assert.equal(failedReplay.value.replay.diplomacyRetryRulesVersion, 1);
+    const failedReplayAudit = await callTool(client, "audit_replay", { replayJson: failedReplay.value.json });
+    assert.equal(failedReplayAudit.value.matches, true);
+
+    const legacyDiplomacyReplay = structuredClone(failedReplay.value.replay);
+    delete legacyDiplomacyReplay.diplomacyRetryRulesVersion;
+    for (const snapshot of legacyDiplomacyReplay.snapshots) {
+      for (const faction of Object.values(snapshot.state.factions)) delete faction.diplomacyRetryAfter;
+    }
+    const legacyDiplomacyAudit = await callTool(client, "audit_replay", { replayJson: JSON.stringify(legacyDiplomacyReplay) });
+    assert.equal(legacyDiplomacyAudit.value.matches, true);
 
     const second = await callTool(client, "create_session", {
       scenarioId: "scen_guandu_200",

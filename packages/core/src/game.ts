@@ -20,6 +20,7 @@ import type {
   DomainError,
   DomainEvent,
   EventChoice,
+  Faction,
   FactionId,
   FactionActionCommand,
   General,
@@ -28,6 +29,7 @@ import type {
   GameState,
   HexCoordinate,
   RecruitGeneralCommand,
+  DiplomacyObjective,
   RelationStatus,
   RngState,
   StepGameResult,
@@ -53,6 +55,7 @@ export const recruitmentOffers = {
 } as const;
 const DIPLOMACY_COST = 200;
 const TRUCE_DURATION_MONTHS = 6;
+const DIPLOMACY_RETRY_COOLDOWN_MONTHS = 3;
 export function maximumMarchTroops(state: GameState): number {
   return state.campaignRules.advisorCourt === undefined ? 20_000 : 30_000;
 }
@@ -447,11 +450,21 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
   return commands;
 }
 
-export function stepGame(state: GameState, command: GameCommand, rng: RngState): StepGameResult {
-  return recordCourtOutcome(state, applyCommand(state, command, rng));
+export function stepGame(
+  state: GameState,
+  command: GameCommand,
+  rng: RngState,
+  options: { readonly diplomacyRetryCooldown?: boolean } = {},
+): StepGameResult {
+  return recordCourtOutcome(state, applyCommand(state, command, rng, options));
 }
 
-function applyCommand(state: GameState, command: GameCommand, rng: RngState): StepGameResult {
+function applyCommand(
+  state: GameState,
+  command: GameCommand,
+  rng: RngState,
+  options: { readonly diplomacyRetryCooldown?: boolean } = {},
+): StepGameResult {
   if (state.phase === "ended") {
     return reject({ code: "game-ended" });
   }
@@ -499,7 +512,8 @@ function applyCommand(state: GameState, command: GameCommand, rng: RngState): St
     case "recruitGeneral":
       return recruitGeneral(state, command, rng);
     case "negotiate":
-      return applyDiplomaticAction(state, command.type, () => negotiate(state, command.targetFactionId, command.objective, rng));
+      return applyDiplomaticAction(state, command.type, () => negotiate(state, command.targetFactionId, command.objective, rng,
+        options.diplomacyRetryCooldown !== false));
     case "breakAlliance":
       return applyDiplomaticAction(state, command.type, () => breakAlliance(state, command.targetFactionId, rng));
     case "march":
@@ -521,7 +535,7 @@ function applyCommand(state: GameState, command: GameCommand, rng: RngState): St
     case "delegatedAction":
       return applyDelegatedAction(state, command.cityId, command.command, rng);
     case "aiAction":
-      return applyAiAction(state, command.factionId, command.command, rng);
+      return applyAiAction(state, command.factionId, command.command, rng, options);
     case "endTurn":
       return endTurn(state, rng);
   }
@@ -636,12 +650,18 @@ function sameCommand(left: GameCommand, right: FactionActionCommand): boolean {
   return canonical(left) === canonical(right);
 }
 
-function applyAiAction(state: GameState, factionId: FactionId, command: FactionActionCommand, rng: RngState): StepGameResult {
+function applyAiAction(
+  state: GameState,
+  factionId: FactionId,
+  command: FactionActionCommand,
+  rng: RngState,
+  options: { readonly diplomacyRetryCooldown?: boolean },
+): StepGameResult {
   if (state.phase !== "strategy" || state.factions[factionId] === undefined || factionId === state.playerFactionId) {
     return reject({ code: "invalid-ai-faction", factionId });
   }
   const aiState = { ...state, activeFactionId: factionId };
-  const result = applyCommand(aiState, command, rng);
+  const result = applyCommand(aiState, command, rng, options);
   if (!result.ok) {
     return result;
   }
@@ -1343,8 +1363,9 @@ function applyDiplomaticAction(
 function negotiate(
   state: GameState,
   targetFactionId: FactionId,
-  objective: "alliance" | "truce",
+  objective: DiplomacyObjective,
   rng: RngState,
+  diplomacyRetryCooldown: boolean,
 ): StepGameResult {
   const preview = previewNegotiation(state, targetFactionId, objective);
   if (!preview.available) return reject(preview.error);
@@ -1352,13 +1373,21 @@ function negotiate(
   const targetFaction = state.factions[targetFactionId]!;
   const { successChance } = preview;
   const random = nextInt(rng, 1, 100);
-  const updatedFaction = {
+  const spentFaction = {
     ...faction,
     gold: faction.gold - DIPLOMACY_COST,
     diplomacyUsedThisTurn: true,
   };
 
   if (random.value > successChance) {
+    const updatedFaction = diplomacyRetryCooldown
+      ? setDiplomacyRetryAfter(
+        spentFaction,
+        targetFactionId,
+        objective,
+        absoluteMonth(state.year, state.month) + DIPLOMACY_RETRY_COOLDOWN_MONTHS + 1,
+      )
+      : spentFaction;
     return {
       ok: true,
       nextState: { ...state, factions: { ...state.factions, [faction.id]: updatedFaction } },
@@ -1370,6 +1399,7 @@ function negotiate(
     };
   }
 
+  const updatedFaction = setDiplomacyRetryAfter(spentFaction, targetFactionId, objective, null);
   const relationStatus: RelationStatus = objective === "alliance" ? "allied" : "neutral";
   const expiresAtMonth = objective === "truce"
     ? absoluteMonth(state.year, state.month) + TRUCE_DURATION_MONTHS
@@ -1400,6 +1430,26 @@ function negotiate(
       relationStatus, expiresAtMonth, roll: random.value, successChance, goldSpent: DIPLOMACY_COST,
     }],
   };
+}
+
+function setDiplomacyRetryAfter(
+  faction: Faction,
+  targetFactionId: FactionId,
+  objective: DiplomacyObjective,
+  retryAfterMonth: number | null,
+): Faction {
+  const schedule = { ...(faction.diplomacyRetryAfter ?? {}) } as Partial<
+    Record<FactionId, Partial<Record<DiplomacyObjective, number>>>>;
+  const targetSchedule = { ...(schedule[targetFactionId] ?? {}) };
+  if (retryAfterMonth === null) delete targetSchedule[objective];
+  else targetSchedule[objective] = retryAfterMonth;
+
+  if (Object.keys(targetSchedule).length === 0) delete schedule[targetFactionId];
+  else schedule[targetFactionId] = targetSchedule;
+  if (Object.keys(schedule).length > 0) return { ...faction, diplomacyRetryAfter: schedule };
+
+  const { diplomacyRetryAfter: _retryAfter, ...updatedFaction } = faction;
+  return updatedFaction;
 }
 
 function canDeclareHostility(state: GameState, factionId: FactionId, targetFactionId: FactionId): boolean {

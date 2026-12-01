@@ -141,6 +141,7 @@ export async function createBrowserSession(
     seed,
     activeFactionId: playerFactionId,
     ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
+    diplomacyRetryRulesVersion: 1,
     commands: [],
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -172,7 +173,9 @@ export async function restoreBrowserSession(
     const domainEvents: ReplayEvent[] = [];
     for (const [index, entry] of replay.commands.entries()) {
       if (entry.index !== index) return null;
-      const result = stepGame(state, entry.command, rng);
+      const result = stepGame(state, entry.command, rng, {
+        diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
+      });
       const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (!sameJson(outcome, entry.outcome)) return null;
       if (result.ok) {
@@ -827,6 +830,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && typeof replay.seed === "number"
     && typeof replay.activeFactionId === "string"
     && (replay.difficulty === undefined || campaignDifficulties.includes(replay.difficulty))
+    && (replay.diplomacyRetryRulesVersion === undefined || replay.diplomacyRetryRulesVersion === 1)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)

@@ -6,6 +6,7 @@ import { advisorProfile, defaultStrategyPolicy, estimateBattleAttackCasualties, 
 import type {
   AdvisorDecisionOrder,
   DomainError,
+  DiplomacyObjective,
   CityId,
   FactionActionCommand,
   FactionId,
@@ -488,6 +489,7 @@ function chooseAiDiplomacyAction(
       if (state.campaignRules.advisorCourt !== undefined && enemies.length > 1 && strength < troopCount(enemies[0]!) * 2) {
         const alliance = legal.find((command): command is Extract<FactionActionCommand, { type: "negotiate" }> =>
           command.type === "negotiate" && command.objective === "alliance" && borders.has(command.targetFactionId)
+          && !diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "alliance")
           && !enemies.includes(command.targetFactionId) && troopCount(command.targetFactionId) >= strength / advisorProfile(state, factionId).diplomacy);
         if (alliance !== undefined) return alliance;
       }
@@ -496,6 +498,7 @@ function chooseAiDiplomacyAction(
       const diplomacy = advisorProfile(state, factionId).diplomacy;
       for (const enemy of enemies) {
         if (troopCount(enemy) < strength * (expansion ? 2.75 : 2) / diplomacy) continue;
+        if (diplomacyRetryOnCooldown(state, factionId, enemy, "truce")) continue;
         const truce = legal.find((command): command is Extract<FactionActionCommand, { type: "negotiate" }> =>
           command.type === "negotiate" && command.objective === "truce" && command.targetFactionId === enemy);
         if (truce !== undefined) return truce;
@@ -511,8 +514,19 @@ function chooseAiDiplomacyAction(
   if (ownTroops * 2 >= playerTroops) {
     return null;
   }
+  if (diplomacyRetryOnCooldown(state, factionId, state.playerFactionId, "truce")) return null;
   return legal.find((command): command is Extract<FactionActionCommand, { readonly type: "negotiate" }> =>
     command.type === "negotiate" && command.objective === "truce" && command.targetFactionId === state.playerFactionId) ?? null;
+}
+
+function diplomacyRetryOnCooldown(
+  state: GameState,
+  factionId: FactionId,
+  targetFactionId: FactionId,
+  objective: DiplomacyObjective,
+): boolean {
+  const retryAfter = state.factions[factionId]?.diplomacyRetryAfter?.[targetFactionId]?.[objective];
+  return retryAfter !== undefined && retryAfter > state.year * 12 + state.month;
 }
 
 function hostile(state: GameState, factionId: FactionId, other: FactionId): boolean {
