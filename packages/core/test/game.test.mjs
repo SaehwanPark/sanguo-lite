@@ -928,5 +928,6 @@ test("the advisor keeps a reserve against hostile cities outside its march targe
   const selected = nextMonthCommand(state, beginMonthClose("auto", "automatic"));
 
   assert.equal(selected?.command.type, "march");
+  assert.equal(selected.command.sourceCityId, "city_luoyang");
   assert.ok(selected.command.troops <= 23_000);
 });
