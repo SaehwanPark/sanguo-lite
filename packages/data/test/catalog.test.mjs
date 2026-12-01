@@ -127,7 +127,7 @@ test("realm factions can take two fronts in a month and complete a replayable el
   const line = ["city_xuchang", "city_ye", "city_chenliu", "city_nanpi", "city_luoyang", "city_pingyuan"];
   const factions = base.factions.filter((faction) => ["fac_cao", "fac_yuan"].includes(faction.id));
   const scenario = {
-    ...base, factions, events: [], cityEvents: undefined,
+    ...base, factions, events: [], cityEvents: undefined, campaignRules: { ...base.campaignRules, advisorStyles: undefined },
     cities: line.map((id, index) => ({
       ...base.cities.find((city) => city.id === id),
       troops: index % 2 === 0 ? 0 : 16_000,
@@ -148,7 +148,7 @@ test("realm factions can take two fronts in a month and complete a replayable el
   assert.equal(first.value.replay.commands.filter(({ command }) =>
     command.type === "aiAction" && command.command.type === "march").length, 2);
   assert.equal(first.value.replay.domainEvents.filter(({ event }) => event.type === "capitalRelocated").length, 1);
-  const second = manager.advanceTurns(id, 4);
+  const second = manager.advanceTurns(id, 1);
   assert.equal(second.ok, true, second.error);
   const ended = second.value.state;
   assert.equal(ended.phase, "ended");

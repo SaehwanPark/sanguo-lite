@@ -2370,7 +2370,7 @@ function greedyCityAction(
     offer({ type: "trainTroops", cityId: city.id },
       (78 + (100 - city.training) * 0.25 + frontline * 16) * profile.training * (policy === "arm" ? 1.1 : 1));
   }
-  const desired = Math.max(5_000, Math.min(23_000, pressure * 1.1));
+  const desired = Math.max(5_000, Math.min(26_000, pressure * 1.5 + 1_000));
   const count = listRecruitableTroopCounts(state, city.id, city.factionId)
     .filter((value) => value <= 4_000 && city.troops + value <= desired + 1_000
       && faction.gold - value >= 300 && faction.food - 2 * value >= 1_000).at(-1);
@@ -2380,7 +2380,7 @@ function greedyCityAction(
     for (const id of city.adjacentCityIds) {
       const target = state.cities[id];
       if (target === undefined || target.factionId !== city.factionId || !target.isSupplied) continue;
-      const shortage = Math.min(23_000, cityFrontPressure(state, target)) - target.troops;
+      const shortage = Math.min(26_000, cityFrontPressure(state, target) * 1.5) - target.troops;
       const limit = city.actionPoints! >= 3 ? 4_000 : 3_000;
       const troops = Math.floor(Math.min(limit, city.troops - 5_000, shortage) / 1_000) * 1_000;
       if (troops >= 1_000) offer({ type: "transportTroops", sourceCityId: city.id, targetCityId: id, count: troops },
