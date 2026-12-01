@@ -28,6 +28,7 @@ export interface CampaignRules {
   readonly aiPressure?: true;
   readonly strategyBriefing?: "directives" | "lookahead";
   readonly recruitment?: "envoys";
+  readonly cityActions?: "ap5";
   readonly tactics?: TacticalRules;
 }
 
@@ -60,6 +61,10 @@ export interface Faction {
 
 export type FactionDefinition = Omit<Faction, "delegatedCityIds" | "diplomacyUsedThisTurn">;
 
+export type CityAction = "developCity" | "improveCityCommerce" | "improveCityIrrigation"
+  | "recruitTroops" | "trainTroops" | "transportTroops" | "moveGeneral" | "searchGeneral" | "recruitGeneral"
+  | "march" | "negotiate" | "breakAlliance" | "declareHostility";
+
 export interface City {
   readonly id: CityId;
   readonly name: string;
@@ -72,10 +77,13 @@ export interface City {
   readonly troops: number;
   readonly isSupplied: boolean;
   readonly delegationPolicy: DelegationPolicy | null;
+  readonly actionPoints?: number;
+  readonly actionHistoryThisTurn?: readonly CityAction[];
+  readonly training?: number;
   readonly actedThisTurn: boolean;
 }
 
-export type CityDefinition = Omit<City, "actedThisTurn" | "delegationPolicy">;
+export type CityDefinition = Omit<City, "actedThisTurn" | "delegationPolicy" | "actionPoints" | "actionHistoryThisTurn">;
 
 export interface General {
   readonly id: GeneralId;
@@ -157,6 +165,7 @@ export interface BattleUnit {
   readonly morale: number;
   readonly position: HexCoordinate;
   readonly actedThisRound: boolean;
+  readonly training?: number;
   readonly confusedUntilRound: number | null;
 }
 
@@ -295,6 +304,7 @@ export type GameCommand =
   | { readonly type: "developCity"; readonly cityId: CityId }
   | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
   | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
+  | { readonly type: "trainTroops"; readonly cityId: CityId }
   | { readonly type: "recruitTroops"; readonly cityId: CityId; readonly count: number }
   | { readonly type: "transportTroops"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly count: number }
   | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
@@ -321,6 +331,7 @@ export type FactionActionCommand =
   | { readonly type: "developCity"; readonly cityId: CityId }
   | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
   | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
+  | { readonly type: "trainTroops"; readonly cityId: CityId }
   | { readonly type: "recruitTroops"; readonly cityId: CityId; readonly count: number }
   | { readonly type: "transportTroops"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly count: number }
   | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
@@ -342,6 +353,9 @@ export type DomainError =
   | { readonly code: "faction-not-found"; readonly factionId: FactionId }
   | { readonly code: "invalid-phase"; readonly phase: GamePhase }
   | { readonly code: "city-not-owned"; readonly cityId: CityId; readonly factionId: FactionId }
+  | { readonly code: "city-action-repeated"; readonly cityId: CityId; readonly action: CityAction }
+  | { readonly code: "insufficient-action-points"; readonly cityId: CityId; readonly required: number; readonly available: number }
+  | { readonly code: "training-unavailable"; readonly cityId: CityId }
   | { readonly code: "city-already-acted"; readonly cityId: CityId }
   | { readonly code: "development-at-maximum"; readonly cityId: CityId }
   | { readonly code: "city-delegated"; readonly cityId: CityId }
@@ -380,6 +394,7 @@ export type DomainError =
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
 export type DomainEvent =
+  | { readonly type: "troopsTrained"; readonly cityId: CityId; readonly factionId: FactionId; readonly previousTraining: number; readonly newTraining: number; readonly goldSpent: number }
   | { readonly type: "strategyPolicyApproved"; readonly factionId: FactionId; readonly policy: StrategyPolicy; readonly actionCount: number }
   | { readonly type: "battleDeploymentConfirmed"; readonly battleId: BattleId; readonly control: BattleControl }
   | { readonly type: "generalMoved"; readonly factionId: FactionId; readonly generalId: GeneralId; readonly sourceCityId: CityId; readonly targetCityId: CityId }

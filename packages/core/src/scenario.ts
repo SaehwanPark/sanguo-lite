@@ -71,6 +71,7 @@ function parseCampaignRules(input: unknown, path: string, issues: SchemaIssue[])
     ...(value.strategyBriefing === undefined ? {} : {
       strategyBriefing: enumAt(value.strategyBriefing, `${path}.strategyBriefing`, issues, ["directives", "lookahead"]),
     }),
+    ...(value.cityActions === undefined ? {} : { cityActions: enumAt(value.cityActions, `${path}.cityActions`, issues, ["ap5"]) }),
     ...(value.recruitment === undefined ? {} : { recruitment: enumAt(value.recruitment, `${path}.recruitment`, issues, ["envoys"]) }),
   };
 }
@@ -102,6 +103,7 @@ function parseCity(input: unknown, path: string, issues: SchemaIssue[]): CityDef
     irrigation: integerAt(value.irrigation, `${path}.irrigation`, issues, 0, 100),
     morale: integerAt(value.morale, `${path}.morale`, issues, 0, 100),
     troops: integerAt(value.troops, `${path}.troops`, issues, 0, Number.MAX_SAFE_INTEGER),
+    ...(value.training === undefined ? {} : { training: integerAt(value.training, `${path}.training`, issues, 0, 100) }),
     isSupplied: booleanAt(value.isSupplied, `${path}.isSupplied`, issues),
   };
 }
