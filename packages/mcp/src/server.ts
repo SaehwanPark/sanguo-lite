@@ -3,9 +3,10 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { gunzipSync, gzipSync } from "node:zlib";
 import * as z from "zod/v4";
 import { campaignDifficulties, strategyPolicies, type GameCommand } from "../../core/src/model.js";
-import { GameSessionManager, loadScenarioCatalog, recruitGeneralCommandSchema } from "./session-manager.js";
+import { advisorDecisionSchema, assignAdvisorSchema, dismissAdvisorSchema, endTurnSchema, GameSessionManager, loadScenarioCatalog, recruitGeneralCommandSchema } from "./session-manager.js";
 
 const gameCommandSchema = z.discriminatedUnion("type", [
+  assignAdvisorSchema, dismissAdvisorSchema, advisorDecisionSchema,
   z.object({ type: z.literal("approveStrategyPolicy"), policy: z.enum(strategyPolicies) }),
   z.object({ type: z.literal("setBattleControl"), control: z.enum(["manual", "automatic"]), defenders: z.array(z.string().min(1)).min(1).max(3).optional() }),
   z.object({ type: z.literal("shootBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),
@@ -31,7 +32,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("endBattleTurn") }),
   z.object({ type: z.literal("retreatBattle") }),
   z.object({ type: z.literal("chooseEvent"), choiceId: z.string().min(1) }),
-  z.object({ type: z.literal("endTurn") }),
+  endTurnSchema,
 ]);
 
 function createGameServer(manager: GameSessionManager): McpServer {

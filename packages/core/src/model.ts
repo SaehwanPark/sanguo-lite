@@ -30,6 +30,7 @@ export interface CampaignRules {
   readonly recruitment?: "envoys";
   readonly cityActions?: "ap5";
   readonly advisorStyles?: "styles-v1";
+  readonly advisorCourt?: "court-v1";
   readonly tactics?: TacticalRules;
 }
 
@@ -56,11 +57,14 @@ export interface Faction {
   readonly food: number;
   readonly delegatedCityIds: readonly CityId[];
   readonly approvedStrategyMonth?: number;
+  readonly activeAdvisorId?: GeneralId | null;
+  readonly advisorCooldownTurns?: number;
+  readonly lastAdvisorDecisionMonth?: number;
   readonly diplomacyUsedThisTurn: boolean;
   readonly truceReviewAfter?: number;
 }
 
-export type FactionDefinition = Omit<Faction, "delegatedCityIds" | "diplomacyUsedThisTurn">;
+export type FactionDefinition = Omit<Faction, "delegatedCityIds" | "diplomacyUsedThisTurn" | "activeAdvisorId" | "advisorCooldownTurns" | "lastAdvisorDecisionMonth">;
 
 export type CityAction = "developCity" | "improveCityCommerce" | "improveCityIrrigation"
   | "recruitTroops" | "trainTroops" | "transportTroops" | "moveGeneral" | "searchGeneral" | "recruitGeneral"
@@ -261,6 +265,34 @@ export interface ScenarioData {
   readonly cityEvents?: CityEventTable;
 }
 
+export type AdvisorDecisionOrder = Extract<FactionActionCommand, {
+  type: "march" | "negotiate" | "breakAlliance" | "declareHostility" | "recruitGeneral" | "approveStrategyPolicy";
+}>;
+
+export type PendingDecision =
+  | { readonly kind: "strategy"; readonly order: AdvisorDecisionOrder; readonly alternative?: AdvisorDecisionOrder }
+  | { readonly kind: "prisoners"; readonly cityId: CityId; readonly generalIds: readonly GeneralId[] };
+
+export interface QuarterlyBriefing {
+  readonly year: number;
+  readonly month: number;
+  readonly orders: number;
+  readonly trained: number;
+  readonly newTroops: number;
+  readonly citiesTaken: number;
+  readonly strengthChange: number;
+  readonly intent: "reinforce" | "develop" | "expand";
+}
+
+export interface AdvisorQuarter {
+  readonly months: number;
+  readonly startStrength: number;
+  readonly orders: number;
+  readonly trained: number;
+  readonly newTroops: number;
+  readonly citiesTaken: number;
+}
+
 export interface GameState {
   readonly difficulty?: CampaignDifficulty;
   readonly scenarioId: ScenarioId;
@@ -280,6 +312,9 @@ export interface GameState {
   readonly events: readonly GameEvent[];
   readonly cityEvents?: CityEventTable;
   readonly pendingEventId: EventId | null;
+  readonly pendingDecision?: PendingDecision | null;
+  readonly advisorQuarter?: AdvisorQuarter;
+  readonly quarterlyBriefing?: QuarterlyBriefing;
   readonly resolvedEventIds: readonly EventId[];
   readonly triggeredEventIds: readonly EventId[];
 }
@@ -301,6 +336,11 @@ export type RecruitGeneralCommand = {
 
 export type GameCommand =
   | StrategyPolicyCommand
+  | { readonly type: "assignAdvisor"; readonly generalId: GeneralId }
+  | { readonly type: "dismissAdvisor" }
+  | { readonly type: "advisorDecision"; readonly choice: "approve" | "alternative" | "decline" | "release" | "invite" }
+  | { readonly type: "proposeAdvisorDecision"; readonly order: AdvisorDecisionOrder; readonly alternative?: AdvisorDecisionOrder }
+  | { readonly type: "delegateRemaining"; readonly policy: StrategyPolicy }
   | { readonly type: "setBattleControl"; readonly control: BattleControl; readonly defenders?: readonly GeneralId[] }
   | { readonly type: "shootBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
   | { readonly type: "setCitiesDelegation"; readonly cityIds: readonly CityId[]; readonly policy: DelegationPolicy | null }
@@ -327,7 +367,7 @@ export type GameCommand =
   | { readonly type: "chooseEvent"; readonly choiceId: string }
   | { readonly type: "delegatedAction"; readonly cityId: CityId; readonly command: FactionActionCommand }
   | { readonly type: "aiAction"; readonly factionId: FactionId; readonly command: FactionActionCommand }
-  | { readonly type: "endTurn" };
+  | { readonly type: "endTurn"; readonly delegateRemaining?: true };
 
 export type FactionActionCommand =
   | StrategyPolicyCommand
@@ -347,6 +387,10 @@ export type FactionActionCommand =
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[] };
 
 export type DomainError =
+  | { readonly code: "advisor-unavailable" }
+  | { readonly code: "advisor-cooldown"; readonly remaining: number }
+  | { readonly code: "decision-pending" }
+  | { readonly code: "decision-unavailable" }
   | { readonly code: "strategy-policy-unavailable" }
   | { readonly code: "invalid-formation" }
   | { readonly code: "battle-deployment-pending" }
@@ -399,6 +443,10 @@ export type DomainError =
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
 export type DomainEvent =
+  | { readonly type: "advisorChanged"; readonly factionId: FactionId; readonly generalId: GeneralId | null }
+  | { readonly type: "advisorDecisionProposed"; readonly factionId: FactionId; readonly decision: PendingDecision }
+  | { readonly type: "advisorDecisionResolved"; readonly factionId: FactionId; readonly choice: Extract<GameCommand, { type: "advisorDecision" }>["choice"] }
+  | { readonly type: "quarterlyBriefed"; readonly factionId: FactionId; readonly briefing: QuarterlyBriefing }
   | { readonly type: "troopsTrained"; readonly cityId: CityId; readonly factionId: FactionId; readonly previousTraining: number; readonly newTraining: number; readonly goldSpent: number }
   | { readonly type: "strategyPolicyApproved"; readonly factionId: FactionId; readonly policy: StrategyPolicy; readonly actionCount: number; readonly orders?: readonly FactionActionCommand[] }
   | { readonly type: "battleDeploymentConfirmed"; readonly battleId: BattleId; readonly control: BattleControl }

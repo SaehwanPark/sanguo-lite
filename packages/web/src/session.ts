@@ -244,7 +244,7 @@ export function* advanceBrowserCommand(
   options: { readonly manualPlayerDefense?: boolean } = {},
 ): Generator<BrowserCommandBoundary, string | null> {
   if (session.state.phase === "ended") return "캠페인이 종료되어 더 이상 명령을 실행할 수 없습니다.";
-  if (command?.type === "aiAction" || command?.type === "delegatedAction") return "자동 행동은 턴 종료 정책이 생성합니다.";
+  if (command?.type === "aiAction" || command?.type === "delegatedAction" || command?.type === "proposeAdvisorDecision" || command?.type === "delegateRemaining") return "자동 행동은 턴 종료 정책이 생성합니다.";
 
   let current = session;
   const monthClosing = current.state.phase === "strategy"
@@ -255,10 +255,10 @@ export function* advanceBrowserCommand(
       : options.manualPlayerDefense ? "player" : "automatic";
     current = {
       ...current,
-      monthProgress: { ...(current.monthProgress ?? beginMonthClose("auto", defensePolicy)), defensePolicy },
+      monthProgress: { ...(current.monthProgress ?? beginMonthClose("auto", defensePolicy, command?.type === "endTurn" ? command.delegateRemaining : undefined)), defensePolicy },
     };
   } else if (command !== null) {
-    if (current.monthProgress !== null && current.state.phase === "strategy") {
+    if (current.monthProgress !== null && current.state.phase === "strategy" && command.type !== "advisorDecision") {
       return "월 마감을 이어간 뒤 다른 전략 명령을 실행할 수 있습니다.";
     }
     const result = applyBoundary(current, command, false, current.monthProgress);
@@ -268,6 +268,7 @@ export function* advanceBrowserCommand(
   }
 
   const continueMonth = monthClosing
+    || (command?.type === "advisorDecision" && session.monthProgress !== null)
     || (command?.type === "setBattleControl" && command.control === "automatic" && session.monthProgress !== null)
     || (command === null && session.monthProgress !== null
     && (session.monthProgress.defensePolicy === "automatic" || session.state.battle?.formation?.control === "automatic"
@@ -657,6 +658,8 @@ function isMonthProgress(value: unknown): value is MonthProgress {
       && progress.remainingCities.every((id) => typeof id === "string")))
     && typeof progress.marched === "boolean"
     && (progress.marches === undefined || [0, 1, 2].includes(progress.marches))
+    && (progress.advisorStage === undefined || [0, 1, 2, 3, 4].includes(progress.advisorStage))
+    && (progress.delegateRemaining === undefined || progress.delegateRemaining === true)
     && Number.isInteger(progress.battleCommands) && progress.battleCommands! >= 0 && progress.battleCommands! <= 100;
 }
 
@@ -865,7 +868,7 @@ interface ManualSaveRecord {
 
 export function canSaveManually(session: BrowserGameSession): boolean {
   const { state, monthProgress } = session;
-  if (state.phase === "strategy") return monthProgress === null;
+  if (state.phase === "strategy") return monthProgress === null || state.pendingDecision != null;
   if (state.phase === "event") return true;
   if (state.battle?.formation?.control === "pending") return state.battle.attackerFactionId === state.playerFactionId
     || (state.battle.defenderFactionId === state.playerFactionId && monthProgress?.defensePolicy === "player");

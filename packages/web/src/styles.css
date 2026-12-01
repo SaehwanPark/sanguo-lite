@@ -730,3 +730,16 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .title-difficulty legend { padding-inline: 4px; color: var(--cream); font-size: var(--text-small); }
 .title-difficulty p { margin: 6px 0 0; }
 .strategy-forecast { padding-inline-start: 7px; border-inline-start: 2px solid var(--line); }
+
+.advisor-court-actions { display: flex; align-items: end; gap: 6px; margin: 6px 0; }
+.advisor-court-actions .compact-select { flex: 1; min-width: 0; }
+.advisor-court-actions button, .auto-play-button { white-space: nowrap; }
+.quarterly-brief { border-top: 1px solid var(--line); padding-top: 8px; font-size: var(--text-small); }
+.quarterly-brief p { margin: 5px 0; }
+.advisor-order-pulse { pointer-events: none; }
+.advisor-order-pulse circle { fill: none; stroke: #e7c581; stroke-width: 2px; }
+.advisor-order-pulse text { fill: #f4d79c; font: 19px var(--mono); text-anchor: middle; paint-order: stroke; stroke: #152126; stroke-width: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) .advisor-order-pulse circle { animation: advisor-order-pulse 1.1s ease-out; }
+}
+@keyframes advisor-order-pulse { from { opacity: .2; } 40% { opacity: 1; } to { opacity: .65; } }

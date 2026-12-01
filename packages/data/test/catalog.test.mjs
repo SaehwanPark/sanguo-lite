@@ -38,8 +38,9 @@ test("the world map has 40 distinct playable positions and the same rules in the
 });
 
 test("a scheduled free general appears and a chosen envoy and terms replay identically in browser and MCP", async () => {
-  const { scenario, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
-  const manager = new GameSessionManager(await loadScenarioCatalog());
+  const prior = (await readCampaignCatalog()).get("scen_guandu_realm_200").previousRules.at(-1);
+  const { scenario, source } = prior;
+  const manager = new GameSessionManager(new Map([[scenario.id, { scenario, digest: createHash("sha256").update(source).digest("hex") }]]));
   const created = manager.createSession(scenario.id, 2400, "fac_cao");
   assert.equal(created.ok, true);
   let browser = await createBrowserSession(scenario, source, 2400, "fac_cao");
@@ -104,8 +105,9 @@ test("browser and MCP replay the same city event and restore the pending choice"
     assert.deepEqual(local.session.state, remote.value.state);
     browser = local.session;
   };
-  for (let i = 0; i < 18 && !browser.state.pendingEventId?.startsWith("evt_city_"); i += 1) {
-    if (browser.state.phase === "event") apply(listLegalCommands(browser.state, "fac_cao").at(-1));
+  for (let i = 0; i < 28 && !browser.state.pendingEventId?.startsWith("evt_city_"); i += 1) {
+    if (browser.state.pendingDecision?.kind === "prisoners") apply({ type: "advisorDecision", choice: "release" });
+    else if (browser.state.phase === "event") apply(listLegalCommands(browser.state, "fac_cao").at(-1));
     else if (browser.state.phase === "battle") apply({ type: "setBattleControl", control: "automatic" });
     else apply({ type: "endTurn" });
   }
@@ -127,7 +129,7 @@ test("realm factions can take two fronts in a month and complete a replayable el
   const line = ["city_xuchang", "city_ye", "city_chenliu", "city_nanpi", "city_luoyang", "city_pingyuan"];
   const factions = base.factions.filter((faction) => ["fac_cao", "fac_yuan"].includes(faction.id));
   const scenario = {
-    ...base, factions, events: [], cityEvents: undefined, campaignRules: { ...base.campaignRules, advisorStyles: undefined },
+    ...base, factions, events: [], cityEvents: undefined, campaignRules: { ...base.campaignRules, advisorStyles: undefined, advisorCourt: undefined },
     cities: line.map((id, index) => ({
       ...base.cities.find((city) => city.id === id),
       troops: index % 2 === 0 ? 0 : 16_000,
@@ -348,4 +350,66 @@ test("advisor styles bias a shared policy without changing search depth or dupli
     assert.ok(city.actionPoints >= 0 && city.actionPoints <= 5);
     assert.equal(city.actionHistoryThisTurn.length, new Set(city.actionHistoryThisTurn).size);
   }
+});
+
+test("court interruptions preserve their pending order and resume deterministically", async () => {
+  const { scenario: base } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const scenario = { ...base, cities: base.cities.map((city) => city.id === "city_ye"
+    ? { ...city, troops: 1_000 } : city) };
+  const source = JSON.stringify(scenario);
+  let browser = await createBrowserSession(scenario, source, 809, "fac_cao");
+  const manager = new GameSessionManager(new Map([[scenario.id, { scenario, digest: browser.replay.scenarioDigest }]]));
+  const { sessionId } = manager.createSession(scenario.id, 809, "fac_cao").value;
+  const apply = (command) => {
+    const options = { manualPlayerDefense: true };
+    const local = applyBrowserCommand(browser, command, options);
+    const tool = manager.applyCommand(sessionId, command, options);
+    assert.equal(local.ok, true, local.error);
+    assert.equal(tool.ok, true, tool.error);
+    browser = local.session;
+    assert.deepEqual(browser.state, tool.value.state);
+  };
+  apply({ type: "endTurn" });
+  assert.equal(browser.state.pendingDecision.kind, "strategy");
+  assert.ok(browser.monthProgress);
+  assert.equal(stepGame(browser.state, { type: "endTurn" }, browser.rng).error.code, "decision-pending");
+  const saved = manager.exportReplay(sessionId, "compact").value;
+  assert.equal(manager.auditReplay(saved.json).value.matches, true);
+  const restored = await restoreBrowserSession(scenario, source, saved.replay, {
+    sessionId: "court-test", revision: 1, allowReplacement: false, formatVersion: 2, monthProgress: browser.monthProgress,
+  });
+  assert.deepEqual(restored.state.pendingDecision, browser.state.pendingDecision);
+  assert.deepEqual(restored.monthProgress, browser.monthProgress);
+  browser = restored;
+  apply({ type: "advisorDecision", choice: "decline" });
+  assert.equal(browser.state.pendingDecision, null);
+  assert.equal(manager.auditReplay(manager.exportReplay(sessionId, "compact").value.json).value.matches, true);
+});
+
+test("a ruler can dismiss an advisor, fill leftover AP, and reappoint after three monthly settlements", async () => {
+  const catalog = await loadScenarioCatalog();
+  const manager = new GameSessionManager(catalog);
+  const { sessionId } = manager.createSession("scen_guandu_realm_200", 809, "fac_cao").value;
+  const ok = (command) => {
+    const result = manager.applyCommand(sessionId, command);
+    assert.ok(result.ok && result.value.outcome.ok, JSON.stringify(result.ok ? result.value.outcome : result.error));
+    return result.value.state;
+  };
+  let state = ok({ type: "assignAdvisor", generalId: "gen_guojia" });
+  assert.equal(state.factions.fac_cao.advisorCooldownTurns, 3);
+  state = ok({ type: "dismissAdvisor" });
+  assert.equal(state.factions.fac_cao.activeAdvisorId, null);
+  assert.equal(state.cities.city_xuchang.delegationPolicy, null);
+  assert.equal(manager.applyCommand(sessionId, { type: "assignAdvisor", generalId: "gen_xunyu" }).value.outcome.error.code, "advisor-cooldown");
+  state = ok({ type: "trainTroops", cityId: "city_xuchang" });
+  assert.equal(state.cities.city_xuchang.actionPoints, 3);
+  state = ok({ type: "endTurn", delegateRemaining: true });
+  for (let month = 1; month < 3; month += 1) {
+    while (state.phase === "event") state = ok(manager.listLegalCommands(sessionId, "fac_cao").value.at(-1));
+    state = ok({ type: "endTurn" });
+  }
+  assert.equal(state.quarterlyBriefing.trained >= 1, true);
+  assert.equal(state.factions.fac_cao.advisorCooldownTurns, 0);
+  assert.ok(manager.exportReplay(sessionId).value.replay.commands.some(({ command }) => command.type === "delegateRemaining"));
+  assert.equal(manager.auditReplay(manager.exportReplay(sessionId, "compact").value.json).value.matches, true);
 });

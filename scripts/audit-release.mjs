@@ -79,19 +79,23 @@ function play(campaign, faction, seed, policy) {
     });
   };
 
+  if (policy === "conquer" && state.factions[faction].activeAdvisorId != null) apply({ type: "dismissAdvisor" });
   record();
   while (months < turns && state.phase !== "ended") {
-    if (state.phase === "event") {
+    const start = state.year * 12 + state.month;
+    if (state.pendingDecision != null) {
+      apply({ type: "advisorDecision", choice: state.pendingDecision.kind === "prisoners" ? "invite" : "approve" });
+    } else if (state.phase === "event") {
       const choice = legal().at(-1);
       assert.ok(choice, "A pending event requires a legal free response.");
       apply(choice);
-      continue;
+    } else {
+      assert.equal(state.phase, "strategy");
+      if (policy === "conquer") conquerMonth();
+      if (state.phase === "ended") break;
+      apply({ type: "endTurn" });
     }
-    assert.equal(state.phase, "strategy");
-    if (policy === "conquer") conquerMonth();
-    if (state.phase === "ended") break;
-    apply({ type: "endTurn" });
-    if (state.phase !== "ended") {
+    if (state.phase !== "ended" && state.year * 12 + state.month > start) {
       months += 1;
       record();
     }

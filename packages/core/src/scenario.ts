@@ -72,6 +72,7 @@ function parseCampaignRules(input: unknown, path: string, issues: SchemaIssue[])
     ...(value.strategyBriefing === undefined ? {} : {
       strategyBriefing: enumAt(value.strategyBriefing, `${path}.strategyBriefing`, issues, ["directives", "lookahead"]),
     }),
+    ...(value.advisorCourt === undefined ? {} : { advisorCourt: enumAt(value.advisorCourt, `${path}.advisorCourt`, issues, ["court-v1"]) }),
     ...(value.advisorStyles === undefined ? {} : { advisorStyles: enumAt(value.advisorStyles, `${path}.advisorStyles`, issues, ["styles-v1"]) }),
     ...(value.cityActions === undefined ? {} : { cityActions: enumAt(value.cityActions, `${path}.cityActions`, issues, ["ap5"]) }),
     ...(value.recruitment === undefined ? {} : { recruitment: enumAt(value.recruitment, `${path}.recruitment`, issues, ["envoys"]) }),
