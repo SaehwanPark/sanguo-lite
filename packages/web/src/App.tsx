@@ -42,8 +42,10 @@ import { battleTerrainDetails, battleTerrainName, battleUnitStatus, CombatEffect
 import { BattleSummaryModal } from "./BattleSummaryModal.js";
 import {
   advanceBrowserCommand,
+  canExecuteAutoTick,
   canSaveManually,
   createBrowserSession,
+  deriveGameControlMode,
   listManualSaves,
   loadCompletedReplayDocument,
   loadSavedGameSession,
@@ -663,6 +665,18 @@ export function App() {
   const advisorRunning = courtEnabled && liveState !== null && advisorActive(liveState);
   const advisorDecision = pageMode === "game" ? liveState?.pendingDecision : null;
   const storyBlocked = liveState?.phase !== "strategy" || advisorDecision != null || activeBattleSummary !== null;
+  const uiBlocked = showTitle || pageMode !== "game" || isLoading || helpOpen || presentationOpen
+    || confirmNewGame || saveFailureDialogOpen || saveStatus.kind === "conflict" || saveStatus.kind === "failed";
+  const controlMode = deriveGameControlMode({
+    state: liveState,
+    advisorDelegated: advisorRunning,
+    autoPlaying,
+    isApplying,
+    hasTurnBeat: turnBeat !== null,
+    monthClosePending,
+    hasBattleSummary: activeBattleSummary !== null,
+    uiBlocked,
+  });
   const legalCommands = state === null || pageMode === "audit"
     ? []
     : listLegalCommands(state, state.phase === "battle" ? state.battle?.activeFactionId ?? state.playerFactionId : state.playerFactionId);
@@ -690,19 +704,21 @@ export function App() {
     : Object.values(liveState.cities).filter((city) => city.factionId === liveState.playerFactionId && city.delegationPolicy !== null).length;
   const monthCloseDetails = advisorDecision != null ? "군주의 국운 결재를 기다리는 중" : liveState?.phase === "strategy"
     ? monthClosePending
-      ? "직접 방어 완료 · 남은 상대 행동 → 결산"
-      : `직접 ${liveManualActionCities.length}곳 · 위임 ${delegatedCityCount}곳 → 상대 행동 → 결산`
+      ? "직접 수비 완료 · 타 세력 턴 → 결산"
+      : advisorRunning
+        ? "책사 위임 실행 → 타 세력 턴 → 결산"
+        : `직접 조종 ${liveManualActionCities.length}곳 · 위임 ${delegatedCityCount}곳 → 타 세력 턴 → 결산`
     : liveState?.phase === "event"
-      ? "사건을 선택한 뒤 위임·상대 행동·결산"
+      ? "사건을 선택한 뒤 위임·타 세력 턴·결산"
       : liveState?.phase === "battle"
-        ? "전투를 마친 뒤 위임·상대 행동·결산"
+        ? "전투를 마친 뒤 위임·타 세력 턴·결산"
         : liveState?.phase === "ended"
           ? "캠페인이 종료되었습니다"
         : "현재 월을 마칠 수 없습니다";
   const monthCloseAriaLabel = advisorDecision != null ? monthCloseDetails : liveState?.phase === "strategy"
     ? monthClosePending
-      ? "전투 후 월 마감 이어가기. 남은 상대 행동과 월간 결산을 진행합니다."
-      : `이번 달 마치기. 직접 명령 가능한 도시 ${liveManualActionCities.length}곳이 남았습니다. 월 마감은 위임 행동, 상대 행동, 월간 결산을 진행합니다.`
+      ? "전투 후 월 마감 이어가기. 남은 타 세력 턴과 월간 결산을 진행합니다."
+      : `이번 달 마치기. 직접 조종 가능 도시 ${liveManualActionCities.length}곳이 남았습니다. 월 마감은 위임 행동, 타 세력 턴, 월간 결산을 진행합니다.`
     : liveState?.phase === "ended"
       ? "캠페인이 종료되어 월 마감이 비활성화되었습니다."
       : `이번 달 마치기. ${monthCloseDetails}`;
@@ -1026,16 +1042,19 @@ export function App() {
       || (session.state.phase === "strategy" && session.monthProgress?.defensePolicy === "automatic")) apply(null);
   }, [session]);
 
-  const autoControlsAvailable = advisorRunning && !showTitle && !isLoading && !helpOpen && !presentationOpen
-    && !confirmNewGame && !saveFailureDialogOpen && saveStatus.kind !== "conflict" && saveStatus.kind !== "failed";
   useEffect(() => {
-    if (!autoControlsAvailable || storyBlocked || !autoPlaying || isApplying || session === null) return;
+    if (!advisorRunning && autoPlaying) setAutoPlaying(false);
+  }, [advisorRunning, autoPlaying]);
+
+  const autoControlsAvailable = advisorRunning && !uiBlocked;
+  useEffect(() => {
+    if (!canExecuteAutoTick(session, controlMode) || session === null) return;
     const timer = window.setTimeout(() => {
       if (activeCommitIdRef.current !== session.commitId || isApplyingRef.current) return;
       apply({ type: "endTurn" }, { manualPlayerDefense: true });
     }, automaticTurnInterval[settings.speed]);
     return () => window.clearTimeout(timer);
-  }, [autoControlsAvailable, autoPlaying, storyBlocked, isApplying, session, settings.speed]);
+  }, [controlMode, session, settings.speed]);
 
   const speedShortcutMap: Record<string, TurnSpeed> = { "1": "x1", "2": "x2", "3": "x4", "4": "x8" };
   useEffect(() => {
@@ -1357,12 +1376,27 @@ export function App() {
           </div>
         </div>
         <div className="campaign-status">
-          <div className="month-readout"><span className="status-dot" />{state ? `${state.year}년 ${state.month}월` : "불러오는 중"}</div>
-          <div className="resource-pair">
-            <span className="resource-item"><span className="resource-symbol gold">金</span>{formatNumber(playerFaction?.gold ?? 0)}</span>
-            <span className="resource-item"><span className="resource-symbol food">糧</span>{formatNumber(playerFaction?.food ?? 0)}</span>
+          <div className="campaign-status-metrics">
+            <div className="month-readout"><span className="status-dot" />{state ? `${state.year}년 ${state.month}월` : "불러오는 중"}</div>
+            <div className="resource-pair">
+              <span className="resource-item"><span className="resource-symbol gold">金</span>{formatNumber(playerFaction?.gold ?? 0)}</span>
+              <span className="resource-item"><span className="resource-symbol food">糧</span>{formatNumber(playerFaction?.food ?? 0)}</span>
+            </div>
+            <div className="territory-count">영토 <strong>{factionCityCount}</strong></div>
           </div>
-          <div className="territory-count">영토 <strong>{factionCityCount}</strong></div>
+          <div
+            className={`game-mode-badge mode-${controlMode.dataMode}`}
+            data-testid="game-mode-badge"
+            data-mode={controlMode.dataMode}
+            data-owner={controlMode.owner}
+            data-flow={controlMode.flow}
+            data-phase={controlMode.systemPhase}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="mode-badge-dot" aria-hidden="true" />
+            <span>{controlMode.badgeLabel}</span>
+          </div>
         </div>
         <div className="top-controls">
           <span className="state-pill">{playerFaction?.name}</span>
@@ -1372,12 +1406,14 @@ export function App() {
           <SpeedPicker value={settings.speed} onChange={(speed) => changeSettings({ ...settings, speed })} testId="hud-speed-slider" compact />
           {advisorRunning && <button className="quiet-button small auto-play-button" type="button"
             onClick={() => setAutoPlaying((playing) => !playing)} aria-keyshortcuts="Space" aria-pressed={autoPlaying}
+            aria-label={autoPlaying ? "자동 진행 일시정지" : "자동 진행 재개"}
+            title={autoPlaying ? "자동 진행 일시정지 (Space)" : "자동 진행 재개 (Space)"}
             data-testid="toggle-auto-play" data-state={storyBlocked ? "interrupted" : autoPlaying ? "playing" : "paused"}>
-            {autoPlaying ? "Ⅱ 일시정지" : "▶ 자동 진행"}
+            {autoPlaying ? "일시정지" : "자동 진행 재개"}
           </button>}
           {courtEnabled && !advisorRunning && canEndTurn && !monthClosePending && <button className="quiet-button small" type="button"
             disabled={isApplying} data-testid="delegate-remaining" data-state={isApplying ? "waiting" : "ready"}
-            onClick={() => apply({ type: "endTurn", delegateRemaining: true }, { manualPlayerDefense })}>위임 마감</button>}
+            onClick={() => apply({ type: "endTurn", delegateRemaining: true }, { manualPlayerDefense })}>남은 행동 위임</button>}
           <button ref={monthCloseButtonRef} className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading || isApplying || saveStatus.kind === "conflict"} onClick={() => apply(endTurnCommand, { manualPlayerDefense: advisorRunning || manualPlayerDefense })} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? monthClosePending ? "resume" : "ready" : "disabled"}>
             <span className="turn-main">{advisorDecision != null ? "결재 대기" : monthClosePending ? "월 마감 이어가기" : "이번 달 마치기"} <span aria-hidden="true">↗</span></span>
             <span className="turn-details" data-testid="turn-guidance">{monthCloseDetails}</span>
@@ -1408,13 +1444,13 @@ export function App() {
           </div>
           {turnBeat !== null && <div className="opponent-progress" data-testid="opponent-progress" data-state={paused ? "paused" : "playing"}>
             <span role="status"><i aria-hidden="true" style={{ backgroundColor: state?.factions[turnBeat.factionId ?? ""]?.color ?? "#ad9a72" }} />
-              {paused ? "일시 정지 · " : ""}{turnBeat.label}
+              {paused ? "일시정지 · " : ""}{turnBeat.label}
               {turnBeat.group === "strategy" && turnBeat.cityIds.length === 2 && <small>
                 {turnBeat.cityIds.map((id) => state?.cities[id]?.name).join(" → ")}
               </small>}</span>
             <div>
               <SpeedPicker value={settings.speed} onChange={(speed) => changeSettings({ ...settings, speed })} testId="progress-speed-slider" compact />
-              <button type="button" className="quiet-button small" onClick={pausePresentation} data-testid="turn-pause">{paused ? "재개" : "일시 정지"}</button>
+              <button type="button" className="quiet-button small" onClick={pausePresentation} data-testid="turn-pause">{paused ? "연출 재개" : "연출 일시정지"}</button>
               <button type="button" className="quiet-button small" onClick={skipPresentation} data-testid="turn-skip">건너뛰기</button>
             </div>
           </div>}
@@ -2434,7 +2470,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
         {delegation === null && <div className="delegation-row">
           <div><strong>내정 위임</strong><small>{state.campaignRules.advisorStyles !== undefined ? "결산 시 도시 행동력 자동 배분" : state.campaignRules.strategyBriefing === undefined ? "턴 종료 시 정책별 행동 1회" : "결재 시 도시별 자동 행동 1회"}</small></div>
           <select aria-label={`${city.name} 위임 정책`} value={city.delegationPolicy ?? "none"} disabled={!isPlayerCity} onChange={(event) => apply({ type: "setCityDelegation", cityId: city.id, policy: event.currentTarget.value === "none" ? null : event.currentTarget.value as "economy" | "military" | "balanced" })} data-testid="delegation-policy" data-state={city.delegationPolicy === null ? "manual" : "delegated"}>
-            <option value="none">직접 명령</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">{state.campaignRules.strategyBriefing === undefined ? "균형" : "책사 지침"}</option>
+            <option value="none">직접 조종</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">{state.campaignRules.strategyBriefing === undefined ? "균형" : "책사 지침"}</option>
           </select>
         </div>}
 
@@ -2829,7 +2865,7 @@ function BattleInspector({ advice, advisor, state, selectedGeneralId, selectedTa
         </div>}
         {battle.formation?.control === "automatic" ? (
           <div className="advisor-delegation-card compact" data-testid="battle-auto-notice">
-            <div className="subsection-heading"><span>전투 자동 지휘 중</span><small>관전 모드</small></div>
+            <div className="subsection-heading"><span>책사 위임 · 자동 전투 진행 중</span><small>자동 해결</small></div>
             <p className="muted-note">설정한 편성으로 아군과 적군이 교전하고 있습니다.</p>
           </div>
         ) : (
