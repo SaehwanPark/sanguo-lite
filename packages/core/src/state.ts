@@ -13,7 +13,11 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     throw new RangeError("The active faction must exist in the scenario.");
   }
 
-  const delegatedCityIds = scenario.campaignRules.strategyBriefing === undefined ? [] : scenario.cities
+  const useCourt = scenario.campaignRules.advisorCourt !== undefined;
+  const ruler = scenario.factions.find(({ id }) => id === activeFactionId)?.rulerGeneralId;
+  const advisor = useCourt ? scenario.generals.filter((general) => general.factionId === activeFactionId && general.id !== ruler)
+    .sort((a, b) => b.stats.intellect - a.stats.intellect || a.id.localeCompare(b.id))[0] : undefined;
+  const delegatedCityIds = scenario.campaignRules.strategyBriefing === undefined || (useCourt && advisor === undefined) ? [] : scenario.cities
     .filter((city) => city.factionId === activeFactionId).map(({ id }) => id).sort();
   const delegated = new Set(delegatedCityIds);
   const supportsDifficulty = scenario.campaignRules.strategyBriefing === "lookahead";
@@ -32,7 +36,7 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     campaignOutcome: null,
     battle: null,
     factions: Object.fromEntries(
-      scenario.factions.map((faction) => [faction.id, { ...faction, gold: adjusted(faction.gold, faction.id), food: adjusted(faction.food, faction.id), delegatedCityIds: faction.id === activeFactionId ? delegatedCityIds : [], diplomacyUsedThisTurn: false }]),
+      scenario.factions.map((faction) => [faction.id, { ...faction, gold: adjusted(faction.gold, faction.id), food: adjusted(faction.food, faction.id), delegatedCityIds: faction.id === activeFactionId ? delegatedCityIds : [], diplomacyUsedThisTurn: false, ...(useCourt && faction.id === activeFactionId ? { activeAdvisorId: advisor?.id ?? null, advisorCooldownTurns: 0 } : {}) }]),
     ),
     cities: Object.fromEntries(scenario.cities.map((city) => [city.id, { ...city, troops: aiFactor === 1 || city.factionId === activeFactionId ? city.troops : Math.min(30_000, adjusted(city.troops, city.factionId)), ...(scenario.campaignRules.cityActions === "ap5" ? { actionPoints: cityActionPoints, actionHistoryThisTurn: [], training: city.training ?? defaultCityTraining } : {}), delegationPolicy: delegated.has(city.id) ? "balanced" : null, actedThisTurn: false }])),
     generals: Object.fromEntries(
@@ -46,6 +50,7 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     events: scenario.events.map((event) => ({ ...event })),
     ...(scenario.cityEvents === undefined ? {} : { cityEvents: scenario.cityEvents }),
     pendingEventId: null,
+    ...(useCourt ? { pendingDecision: null } : {}),
     resolvedEventIds: [],
     triggeredEventIds: [],
   };

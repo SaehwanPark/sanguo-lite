@@ -30,6 +30,9 @@ export function PresentationOptions({ settings, onChange, onClose }: {
     <SpeedPicker value={settings.speed} onChange={(speed) => onChange({ ...settings, speed })} />
     <label><input type="checkbox" checked={settings.reducedMotion} onChange={(event) => onChange({ ...settings, reducedMotion: event.currentTarget.checked })}
       data-testid="reduced-motion" /> 움직임 줄이기</label>
+    <label><input type="checkbox" checked={settings.pauseOnQuarterlyBriefing}
+      onChange={(event) => onChange({ ...settings, pauseOnQuarterlyBriefing: event.currentTarget.checked })}
+      data-testid="pause-on-quarterly-briefing" data-state={settings.pauseOnQuarterlyBriefing ? "enabled" : "disabled"} /> 분기 보고 시 일시정지</label>
     <button type="button" className="turn-button" onClick={onClose} data-testid="close-presentation-options">닫기</button>
   </dialog>;
 }

@@ -8,11 +8,14 @@ export interface PresentationSettings {
   readonly effectsVolume: number;
   readonly speed: TurnSpeed;
   readonly reducedMotion: boolean;
+  readonly pauseOnQuarterlyBriefing: boolean;
 }
+
+export const automaticTurnInterval: Readonly<Record<TurnSpeed, number>> = { standard: 4_000, fast: 2_000, instant: 750 };
 
 const SETTINGS_KEY = "sanguo-lite:presentation";
 const defaultSettings: PresentationSettings = {
-  music: true, effects: true, musicVolume: 0.48, effectsVolume: 0.7, speed: "standard", reducedMotion: false,
+  music: true, effects: true, musicVolume: 0.48, effectsVolume: 0.7, speed: "standard", reducedMotion: false, pauseOnQuarterlyBriefing: false,
 };
 const volume = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value)
   ? Math.max(0, Math.min(value, 1)) : fallback;
@@ -27,6 +30,7 @@ export function loadPresentationSettings(): PresentationSettings {
       musicVolume: volume(value.musicVolume, defaultSettings.musicVolume),
       effectsVolume: volume(value.effectsVolume, defaultSettings.effectsVolume),
       speed: value.speed === "fast" || value.speed === "instant" ? value.speed : "standard",
+      pauseOnQuarterlyBriefing: value.pauseOnQuarterlyBriefing === true,
       reducedMotion: typeof value.reducedMotion === "boolean" ? value.reducedMotion : reducedMotion,
     };
   } catch {
@@ -298,6 +302,13 @@ export function describeTurnBeat(command: GameCommand, before: GameState, events
     }
     return { factionId, group: "strategy", label: `${faction} · ${command.type === "delegatedAction" ? "위임 정책 실행" : "도시 운영"}`,
       sound: null, duration: 0, cityIds: [], generalIds: [] };
+  }
+
+  if (before.campaignRules.advisorCourt !== undefined) {
+    const orders = events.filter((event) => event.type === "troopsTrained" || event.type === "troopsRecruited"
+      || event.type === "cityDevelopmentImproved" || event.type === "cityCommerceImproved" || event.type === "cityIrrigationImproved");
+    if (orders.length > 0) return { factionId: before.playerFactionId, group: "advisor", label: "책사 · 도시 명령 집행",
+      duration: 650, cityIds: orders.map(({ cityId }) => cityId), generalIds: [], sound: null };
   }
 
   const active = before.battle;
