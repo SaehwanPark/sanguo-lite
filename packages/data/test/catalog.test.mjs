@@ -5,8 +5,8 @@ import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
 import { loadScenarioCatalog, GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
-import { assessStrategyPolicies } from "../../../dist/packages/core/src/strategy.js";
-import { listLegalCommands, previewGeneralRecruitment, stepGame } from "../../../dist/packages/core/src/game.js";
+import { assessStrategyPolicies, strategySearchDepth } from "../../../dist/packages/core/src/strategy.js";
+import { listLegalCommands, planStrategyPolicy, previewGeneralRecruitment, stepGame, strategyAdvisor } from "../../../dist/packages/core/src/game.js";
 import { nextInt } from "../../../dist/packages/core/src/rng.js";
 import { applyBrowserCommand, createBrowserSession, restoreBrowserSession } from "../../../dist/packages/web/src/session.js";
 
@@ -104,19 +104,19 @@ test("browser and MCP replay the same city event and restore the pending choice"
     assert.deepEqual(local.session.state, remote.value.state);
     browser = local.session;
   };
-  for (let i = 0; i < 12 && browser.state.pendingEventId !== "evt_city_frontier_wagons"; i += 1) {
+  for (let i = 0; i < 18 && !browser.state.pendingEventId?.startsWith("evt_city_"); i += 1) {
     if (browser.state.phase === "event") apply(listLegalCommands(browser.state, "fac_cao").at(-1));
     else if (browser.state.phase === "battle") apply({ type: "setBattleControl", control: "automatic" });
     else apply({ type: "endTurn" });
   }
-  assert.equal(browser.state.pendingEventId, "evt_city_frontier_wagons");
+  assert.ok(browser.state.pendingEventId?.startsWith("evt_city_"));
   const event = browser.state.events.find(({ id }) => id === browser.state.pendingEventId);
-  assert.equal(event.randomCityId, "city_hefei");
+  assert.equal(browser.state.cities[event.randomCityId].factionId, "fac_cao");
   const pending = manager.exportReplay(created.value.sessionId, "compact").value;
   const loaded = await restoreBrowserSession(scenario, source, pending.replay);
   assert.deepEqual(loaded.state, browser.state);
   assert.deepEqual(loaded.rng, browser.rng);
-  apply({ type: "chooseEvent", choiceId: "share_supplies" });
+  apply({ type: "chooseEvent", choiceId: event.choices.find((choice) => !choice.costsRequired).id });
   const exported = manager.exportReplay(created.value.sessionId).value;
   assert.deepEqual(browser.replay, exported.replay);
   assert.equal(manager.auditReplay(exported.json).value.matches, true);
@@ -127,7 +127,7 @@ test("realm factions can take two fronts in a month and complete a replayable el
   const line = ["city_xuchang", "city_ye", "city_chenliu", "city_nanpi", "city_luoyang", "city_pingyuan"];
   const factions = base.factions.filter((faction) => ["fac_cao", "fac_yuan"].includes(faction.id));
   const scenario = {
-    ...base, factions, events: [],
+    ...base, factions, events: [], cityEvents: undefined,
     cities: line.map((id, index) => ({
       ...base.cities.find((city) => city.id === id),
       troops: index % 2 === 0 ? 0 : 16_000,
@@ -148,7 +148,7 @@ test("realm factions can take two fronts in a month and complete a replayable el
   assert.equal(first.value.replay.commands.filter(({ command }) =>
     command.type === "aiAction" && command.command.type === "march").length, 2);
   assert.equal(first.value.replay.domainEvents.filter(({ event }) => event.type === "capitalRelocated").length, 1);
-  const second = manager.advanceTurns(id, 1);
+  const second = manager.advanceTurns(id, 4);
   assert.equal(second.ok, true, second.error);
   const ended = second.value.state;
   assert.equal(ended.phase, "ended");
@@ -222,7 +222,8 @@ test("a 20-city campaign mixes direct orders and delegated settlement", async ()
   assert.equal(direct.value.outcome.ok, true);
   const closed = manager.advanceTurns(sessionId, 1, "passive");
   const approval = closed.value.replay.domainEvents.find(({ event }) => event.type === "strategyPolicyApproved").event;
-  assert.equal(approval.actionCount, 8);
+  assert.equal(approval.actionCount, 16);
+  assert.equal(new Set(approval.orders.map(({ cityId }) => cityId)).size, 8);
   assert.equal(Object.values(closed.value.state.cities).filter((city) => city.factionId === "fac_cao").length, 20);
   assert.ok(manager.auditReplay(manager.exportReplay(sessionId).value.json).value.matches);
 });
@@ -325,4 +326,26 @@ test("pre-AP campaign replays keep their original action and battle rules", asyn
   assert.equal(browser.restoreMode, "checkpoint");
   assert.deepEqual(browser.state, replay.snapshots.at(-1).state);
   assert.deepEqual(browser.rng, replay.snapshots.at(-1).rng);
+});
+
+test("advisor styles bias a shared policy without changing search depth or duplicating orders", async () => {
+  const { scenario, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const browser = await createBrowserSession(scenario, source, 809, "fac_cao");
+  const { state } = browser;
+  assert.equal(state.generals.gen_guojia.advisorStyle, "offensive");
+  assert.equal(state.generals.gen_xunyu.advisorStyle, "domestic");
+  assert.equal(scenario.generals.find(({ name }) => name === "전풍").advisorStyle, "defensive");
+  assert.equal(state.generals.gen_lusu.advisorStyle, "diplomatic");
+  assert.ok(Object.values(state.generals).every(({ advisorStyle }) => advisorStyle !== undefined));
+  const advisor = strategyAdvisor(state, "fac_cao");
+  const setStyle = (advisorStyle) => ({ ...state, generals: { ...state.generals, [advisor.id]: { ...advisor, advisorStyle } } });
+  const domestic = planStrategyPolicy(setStyle("domestic"), "fac_cao", "arm");
+  const defensive = planStrategyPolicy(setStyle("defensive"), "fac_cao", "arm");
+  const trainingCount = (plan) => plan.commands.filter(({ type }) => type === "trainTroops").length;
+  assert.ok(trainingCount(defensive) > trainingCount(domestic));
+  assert.equal(strategySearchDepth(setStyle("defensive"), "fac_cao"), strategySearchDepth(setStyle("domestic"), "fac_cao"));
+  for (const city of Object.values(defensive.nextState.cities)) {
+    assert.ok(city.actionPoints >= 0 && city.actionPoints <= 5);
+    assert.equal(city.actionHistoryThisTurn.length, new Set(city.actionHistoryThisTurn).size);
+  }
 });

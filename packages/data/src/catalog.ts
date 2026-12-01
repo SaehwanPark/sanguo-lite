@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 import { listLegalCommands } from "../../core/src/game.js";
-import type { CityEventTable, CityId, EventId, FactionId, ScenarioData } from "../../core/src/model.js";
+import { advisorStyles, type CityEventTable, type CityId, type EventId, type FactionId, type ScenarioData } from "../../core/src/model.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import { createInitialState } from "../../core/src/state.js";
 
@@ -9,7 +9,7 @@ const number = z.number().int().nonnegative();
 const fileName = z.string().regex(/^[a-z0-9-]+\.json$/);
 const indexSchema = z.object({
   formatVersion: z.literal(1),
-  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName, battlefields: fileName.optional(), cityEvents: fileName.optional(), cityActions: z.literal("ap5").optional() })).min(1),
+  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName, battlefields: fileName.optional(), cityEvents: fileName.optional(), cityActions: z.literal("ap5").optional(), advisorStyles: z.literal("styles-v1").optional() })).min(1),
 });
 const mapCity = z.object({ id, name: id, region: id, x: number, y: number });
 const mapLayout = z.object({ width: number.positive(), height: number.positive(), cities: z.array(mapCity) });
@@ -75,7 +75,7 @@ const personnel = z.object({
   version: z.literal(1),
   traits: z.array(z.object({ id }).passthrough()),
   generals: z.array(z.object({
-    id, hanzi: id, birthYear: number, lastYear: number.nullable().optional(), reference: id.optional(),
+    id, hanzi: id, birthYear: number, advisorStyle: z.enum(advisorStyles), lastYear: number.nullable().optional(), reference: id.optional(),
     freeAppearances: z.record(id, z.object({ year: number.min(1).max(9999), month: number.min(1).max(12), homeCityId: id })).optional(),
   }).passthrough()),
 });
@@ -95,7 +95,7 @@ const placement = z.object({
 export interface CampaignAsset {
   readonly scenario: ScenarioData;
   readonly source: string;
-  readonly previousRules?: { readonly scenario: ScenarioData; readonly source: string };
+  readonly previousRules?: readonly { readonly scenario: ScenarioData; readonly source: string }[];
   readonly world: boolean;
   readonly description: string;
   readonly epilogue: { readonly victory: string; readonly defeat: string } | null;
@@ -162,7 +162,8 @@ function buildWorld(
       || (definition.lastYear != null && appearance.year > definition.lastYear))) {
       throw new Error(`${files.generals}: $.generals (${item.id}).freeAppearances.${start.id} needs an eligible date and the neutral placement's home city.`);
     }
-    return { ...definition, ...item, ...(appearance === undefined ? {} : { appearance }) };
+    const { advisorStyle, ...figure } = definition;
+    return { ...figure, ...item, ...(appearance === undefined ? {} : { appearance }) };
   });
   const parsed = parseScenarioFile(files.placement, { ...start, cities, generals, traits: figures.traits });
   const layouts = files.battlefields === undefined ? null : decode(sources, files.battlefields, battlefieldSchema).layouts;
@@ -188,8 +189,12 @@ function buildWorld(
   };
   const baseScenario: ScenarioData = files.cityEvents === undefined ? withTactics
     : { ...withTactics, cityEvents: readCityEvents(sources, files.cityEvents, parsed) };
-  const scenario: ScenarioData = files.cityActions === undefined ? baseScenario
+  const apScenario: ScenarioData = files.cityActions === undefined ? baseScenario
     : { ...baseScenario, campaignRules: { ...baseScenario.campaignRules, cityActions: files.cityActions } };
+  const scenario: ScenarioData = files.advisorStyles === undefined ? apScenario : {
+    ...apScenario, campaignRules: { ...apScenario.campaignRules, advisorStyles: files.advisorStyles },
+    generals: apScenario.generals.map((general) => ({ ...general, advisorStyle: definitions.get(general.id)!.advisorStyle })),
+  };
   const capitals: Record<string, CityId> = {};
   for (const [index, faction] of start.factions.entries()) {
     const home = scenario.cities.find((city) => city.id === faction.capitalCityId);
@@ -230,15 +235,21 @@ function buildWorld(
     }
     return { ...item, factionId: faction.id };
   });
-  const sourceFiles = [sources[files.placement], sources[files.map], sources[files.generals],
+  const sourceFiles = [sources[files.placement], sources[files.map], sources[files.generals]!,
     ...(files.battlefields === undefined ? [] : [sources[files.battlefields]]),
     ...(files.cityEvents === undefined ? [] : [sources[files.cityEvents]]),
   ];
-  const source = JSON.stringify(sourceFiles);
+  // Catalog v1 inserts this field after each figure id. Preserve the original bytes for old replay digests.
+  const legacyFiles = sourceFiles.map((source, index) => index === 2 ? source!.replace(/("id": "gen_[^"]+", )"advisorStyle": "[a-z]+", /g, "$1") : source);
+  const apRules = files.cityActions === undefined ? [] : [{ cityActions: files.cityActions }];
   return {
     scenario,
-    source: files.cityActions === undefined ? source : JSON.stringify([...sourceFiles, { cityActions: files.cityActions }]),
-    ...(files.cityActions === undefined ? {} : { previousRules: { scenario: baseScenario, source } }),
+    source: files.advisorStyles === undefined ? JSON.stringify([...legacyFiles, ...apRules])
+      : JSON.stringify([...sourceFiles, ...apRules, { advisorStyles: files.advisorStyles }]),
+    previousRules: [
+      ...(files.cityActions === undefined ? [] : [{ scenario: baseScenario, source: JSON.stringify(legacyFiles) }]),
+      ...(files.advisorStyles === undefined ? [] : [{ scenario: apScenario, source: JSON.stringify([...legacyFiles, ...apRules]) }]),
+    ],
     world: true, description: start.description, epilogue: start.epilogue ?? null, map, roads: map.roads, briefings, capitals,
   };
 }

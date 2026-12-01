@@ -7,7 +7,8 @@
       "generals": "han-generals-v1.json",
       "battlefields": "battlefields-v1.json",
       "cityEvents": "events-v1.json",
-      "cityActions": "ap5"
+      "cityActions": "ap5",
+      "advisorStyles": "styles-v1"
     },
     {
       "placement": "coalition-realm-190.json",
@@ -15,7 +16,8 @@
       "generals": "han-generals-v1.json",
       "battlefields": "battlefields-v1.json",
       "cityEvents": "events-v1.json",
-      "cityActions": "ap5"
+      "cityActions": "ap5",
+      "advisorStyles": "styles-v1"
     },
     {
       "placement": "red-cliffs-realm-208.json",
@@ -23,7 +25,8 @@
       "generals": "han-generals-v1.json",
       "battlefields": "battlefields-v1.json",
       "cityEvents": "events-v1.json",
-      "cityActions": "ap5"
+      "cityActions": "ap5",
+      "advisorStyles": "styles-v1"
     }
   ]
 }

@@ -29,6 +29,7 @@ export interface CampaignRules {
   readonly strategyBriefing?: "directives" | "lookahead";
   readonly recruitment?: "envoys";
   readonly cityActions?: "ap5";
+  readonly advisorStyles?: "styles-v1";
   readonly tactics?: TacticalRules;
 }
 
@@ -85,6 +86,9 @@ export interface City {
 
 export type CityDefinition = Omit<City, "actedThisTurn" | "delegationPolicy" | "actionPoints" | "actionHistoryThisTurn">;
 
+export const advisorStyles = ["offensive", "domestic", "defensive", "diplomatic", "balanced"] as const;
+export type AdvisorStyle = typeof advisorStyles[number];
+
 export interface General {
   readonly id: GeneralId;
   readonly name: string;
@@ -95,6 +99,7 @@ export interface General {
   readonly factionId: FactionId | null;
   readonly loyalty: number;
   readonly isKnown: boolean;
+  readonly advisorStyle?: AdvisorStyle;
   readonly actedThisTurn: boolean;
   readonly appearance?: { readonly year: number; readonly month: number };
 }
@@ -395,7 +400,7 @@ export type DomainError =
 
 export type DomainEvent =
   | { readonly type: "troopsTrained"; readonly cityId: CityId; readonly factionId: FactionId; readonly previousTraining: number; readonly newTraining: number; readonly goldSpent: number }
-  | { readonly type: "strategyPolicyApproved"; readonly factionId: FactionId; readonly policy: StrategyPolicy; readonly actionCount: number }
+  | { readonly type: "strategyPolicyApproved"; readonly factionId: FactionId; readonly policy: StrategyPolicy; readonly actionCount: number; readonly orders?: readonly FactionActionCommand[] }
   | { readonly type: "battleDeploymentConfirmed"; readonly battleId: BattleId; readonly control: BattleControl }
   | { readonly type: "generalMoved"; readonly factionId: FactionId; readonly generalId: GeneralId; readonly sourceCityId: CityId; readonly targetCityId: CityId }
   | { readonly type: "hostilityDeclared"; readonly factionId: FactionId; readonly targetFactionId: FactionId }
