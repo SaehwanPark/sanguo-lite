@@ -1,6 +1,26 @@
 import type { CityId, DomainEvent, FactionId, GameCommand, GameState, GeneralId } from "../../core/src/model.js";
 
-export type TurnSpeed = "standard" | "fast" | "instant";
+export const TURN_SPEED_PRESETS = ["x1", "x2", "x4", "x8"] as const;
+export type TurnSpeed = (typeof TURN_SPEED_PRESETS)[number];
+export const DEFAULT_TURN_SPEED: TurnSpeed = "x2";
+
+export const TURN_SPEED_MULTIPLIERS: Readonly<Record<TurnSpeed, number>> = {
+  x1: 1,
+  x2: 2,
+  x4: 4,
+  x8: 8,
+};
+
+export const TURN_SPEED_LABELS: Readonly<Record<TurnSpeed, string>> = {
+  x1: "x1",
+  x2: "x2",
+  x4: "x4",
+  x8: "x8",
+};
+
+/** Legacy "standard" pace maps to x4; default x2 provides twice the breathing room. */
+const BASE_TURN_SPEED_MULTIPLIER = 4;
+
 export interface PresentationSettings {
   readonly music: boolean;
   readonly effects: boolean;
@@ -11,17 +31,43 @@ export interface PresentationSettings {
   readonly pauseOnQuarterlyBriefing: boolean;
 }
 
-export const automaticTurnInterval: Readonly<Record<TurnSpeed, number>> = { standard: 4_000, fast: 2_000, instant: 750 };
+export const automaticTurnInterval: Readonly<Record<TurnSpeed, number>> = {
+  x1: 16_000,
+  x2: 8_000,
+  x4: 4_000,
+  x8: 2_000,
+};
+
+/** Returns the delay multiplier relative to legacy standard (x4 = 1.0). */
+export function turnSpeedScale(speed: TurnSpeed, reducedMotion = false): number {
+  const scale = BASE_TURN_SPEED_MULTIPLIER / TURN_SPEED_MULTIPLIERS[speed];
+  return reducedMotion ? Math.min(scale, 0.5) : scale;
+}
+
+/** Normalizes current and legacy persisted speed values into the x1..x8 preset set. */
+export function parseTurnSpeed(value: unknown): TurnSpeed {
+  if (value === "x1" || value === "x2" || value === "x4" || value === "x8") return value;
+  if (value === "standard") return "x4";
+  if (value === "fast" || value === "instant") return "x8";
+  return DEFAULT_TURN_SPEED;
+}
+
+/** Steps the active speed preset up or down within x1..x8 bounds. */
+export function stepTurnSpeed(current: TurnSpeed, delta: -1 | 1): TurnSpeed {
+  const index = TURN_SPEED_PRESETS.indexOf(current);
+  const nextIndex = Math.max(0, Math.min(TURN_SPEED_PRESETS.length - 1, index + delta));
+  return TURN_SPEED_PRESETS[nextIndex]!;
+}
 
 const SETTINGS_KEY = "sanguo-lite:presentation";
 const defaultSettings: PresentationSettings = {
-  music: true, effects: true, musicVolume: 0.48, effectsVolume: 0.7, speed: "standard", reducedMotion: false, pauseOnQuarterlyBriefing: false,
+  music: true, effects: true, musicVolume: 0.48, effectsVolume: 0.7, speed: DEFAULT_TURN_SPEED, reducedMotion: false, pauseOnQuarterlyBriefing: false,
 };
 const volume = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value)
   ? Math.max(0, Math.min(value, 1)) : fallback;
 
 export function loadPresentationSettings(): PresentationSettings {
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   try {
     const value = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<PresentationSettings>;
     return {
@@ -29,7 +75,7 @@ export function loadPresentationSettings(): PresentationSettings {
       effects: typeof value.effects === "boolean" ? value.effects : true,
       musicVolume: volume(value.musicVolume, defaultSettings.musicVolume),
       effectsVolume: volume(value.effectsVolume, defaultSettings.effectsVolume),
-      speed: value.speed === "fast" || value.speed === "instant" ? value.speed : "standard",
+      speed: parseTurnSpeed(value.speed),
       pauseOnQuarterlyBriefing: value.pauseOnQuarterlyBriefing === true,
       reducedMotion: typeof value.reducedMotion === "boolean" ? value.reducedMotion : reducedMotion,
     };
@@ -46,7 +92,28 @@ export type MusicMode = "title" | "strategy" | "diplomacy" | "battle" | "victory
 export type Sound = "select" | "confirm" | "reject" | "event" | "move" | "attack"
   | "enemy-start" | "enemy-march" | "enemy-response" | "enemy-end";
 
-const localMusic = import.meta.glob<string>("./audio-local/*.mp3", { eager: true, import: "default", query: "?url" });
+export const SFX_THROTTLE_MS: Readonly<Record<Sound, number>> = {
+  select: 70,
+  confirm: 90,
+  reject: 120,
+  event: 200,
+  move: 160,
+  attack: 160,
+  "enemy-start": 200,
+  "enemy-march": 160,
+  "enemy-response": 160,
+  "enemy-end": 200,
+};
+
+/** Checks whether a sound effect is outside its minimum per-sound playback cooldown. */
+export function canPlaySound(sound: Sound, nowMs: number, lastPlayedAt: ReadonlyMap<Sound, number>): boolean {
+  const previous = lastPlayedAt.get(sound);
+  return previous === undefined || nowMs - previous >= SFX_THROTTLE_MS[sound];
+}
+
+const localMusic = typeof import.meta.glob === "function"
+  ? import.meta.glob<string>("./audio-local/*.mp3", { eager: true, import: "default", query: "?url" })
+  : {};
 const battleMusic = localMusic["./audio-local/echoes_of_lumen-battle-cinematic-heroic-orchestra-586988.mp3"];
 const nonBattleMusic = localMusic["./audio-local/nastelbom-asian-asian-china-chinese-music-452940.mp3"];
 
@@ -61,6 +128,7 @@ export class CampaignAudio {
   private musicOutput: GainNode | null = null;
   private effectsOutput: GainNode | null = null;
   private readonly buffers = new Map<string, Promise<AudioBuffer>>();
+  private readonly lastPlayedAt = new Map<Sound, number>();
   private current: PlayingTrack | null = null;
   private loading: MusicMode | null = null;
   private ended: MusicMode | null = null;
@@ -68,6 +136,8 @@ export class CampaignAudio {
   private settings = defaultSettings;
   private gesture = 0;
   private consumedGesture = -1;
+
+  constructor(private readonly now: () => number = () => globalThis.performance?.now() ?? Date.now()) {}
 
   private buffer(context: AudioContext, track: MusicMode | Sound): Promise<AudioBuffer> {
     const cached = this.buffers.get(track);
@@ -135,6 +205,9 @@ export class CampaignAudio {
     const context = this.context;
     const output = this.effectsOutput;
     if (context === null || output === null || document.hidden || !this.settings.effects || this.settings.effectsVolume === 0) return;
+    const timestamp = this.now();
+    if (!canPlaySound(sound, timestamp, this.lastPlayedAt)) return;
+    this.lastPlayedAt.set(sound, timestamp);
     void this.buffer(context, sound).then((buffer) => {
       if (this.context !== context || context.state !== "running" || document.hidden || !this.settings.effects) return;
       const source = context.createBufferSource();
@@ -228,7 +301,7 @@ export class TurnPacer {
       elapsed += now - previous;
       previous = now;
       const { speed, reducedMotion } = settings();
-      const scale = speed === "instant" ? 0 : speed === "fast" || reducedMotion ? 0.5 : 1;
+      const scale = turnSpeedScale(speed, reducedMotion);
       const remaining = standardMs * scale - elapsed;
       if (remaining <= 0) return;
       await this.untilChange(remaining);

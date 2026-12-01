@@ -1,13 +1,23 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { strategistEligible } from "../../core/src/advisor-court.js";
-import type { AdvisorDecisionOrder, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
+import type { AdvisorDecisionOrder, AdvisorStyle, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
 import { advisorStyleLabels, strategyPolicyLabels } from "./advice.js";
 
 const number = new Intl.NumberFormat("ko-KR");
 const intents = { reinforce: "접경 병력과 보급을 보강하겠습니다.", develop: "내정과 병력 훈련에 힘쓰겠습니다.", expand: "우세한 전선에서 다음 거점을 확보하겠습니다." };
+const styleSummaries: Record<AdvisorStyle, string> = {
+  balanced: "내정과 군비를 고르게 돌보고 기회가 열리면 출진합니다.",
+  domestic: "내정·훈련·보급을 우선하며 무리한 공세를 자제합니다.",
+  offensive: "군비와 전선 압박을 우선하며 적극적인 공세를 펼칩니다.",
+  defensive: "수비 병력과 훈련도를 다지며 방어 거점을 지킵니다.",
+  diplomatic: "외교 안정과 내정 성장을 병행하며 유리한 때를 노립니다.",
+};
 
-export function AdvisorCourt({ state, disabled, apply }: {
-  state: GameState; disabled: boolean; apply: (command: GameCommand) => void;
+export function AdvisorCourt({ state, disabled, apply, candidateRef }: {
+  state: GameState;
+  disabled: boolean;
+  apply: (command: GameCommand) => void;
+  candidateRef?: { current: HTMLSelectElement | null };
 }) {
   const faction = state.factions[state.playerFactionId]!;
   const advisor = faction.activeAdvisorId == null ? undefined : state.generals[faction.activeAdvisorId];
@@ -21,7 +31,7 @@ export function AdvisorCourt({ state, disabled, apply }: {
     <div className="subsection-heading"><span>{advisor === undefined ? "군주 친정" : `책사 · ${advisor.name}`}</span>
       {advisor !== undefined && <small>{advisorStyleLabels[advisor.advisorStyle ?? "balanced"]} · 지력 {advisor.stats.intellect}</small>}</div>
     <div className="advisor-court-actions">
-      <label className="compact-select"><span>{advisor === undefined ? "임명할 장수" : "교체할 장수"}</span><select aria-label="책사 후보"
+      <label className="compact-select"><span>{advisor === undefined ? "임명할 장수" : "교체할 장수"}</span><select {...(candidateRef === undefined ? {} : { ref: candidateRef })} aria-label="책사 후보"
         value={choice?.id ?? ""} disabled={disabled || eligible.length === 0} data-testid="advisor-candidate" data-state={disabled ? "waiting" : "ready"}
         onChange={(event) => setSelected(event.currentTarget.value as GeneralId)}>
         {eligible.length === 0 && <option value="">후보 없음</option>}
@@ -44,6 +54,75 @@ export function AdvisorCourt({ state, disabled, apply }: {
       </>}
     </section>
   </section>;
+}
+
+/** Replacement card shown in place of hidden manual command panels while delegated to an advisor. */
+export function AdvisorDelegationCard({
+  state,
+  autoPlaying,
+  recentLogs,
+  disabled,
+  onSwitchAdvisor,
+  onDismissAdvisor,
+  compact = false,
+}: {
+  state: GameState;
+  autoPlaying: boolean;
+  recentLogs: readonly string[];
+  disabled: boolean;
+  onSwitchAdvisor: () => void;
+  onDismissAdvisor: () => void;
+  compact?: boolean;
+}) {
+  const faction = state.factions[state.playerFactionId];
+  const advisor = faction?.activeAdvisorId == null ? undefined : state.generals[faction.activeAdvisorId];
+  const style = advisor?.advisorStyle ?? "balanced";
+  const quarter = state.quarterlyBriefing;
+  const currentIntent = quarter === undefined ? styleSummaries[style] : intents[quarter.intent];
+  return (
+    <section
+      className={`advisor-delegation-card${compact ? " compact" : ""}`}
+      aria-label="책사 자동 위임 현황"
+      data-testid="advisor-delegation-card"
+      data-state={autoPlaying ? "playing" : "paused"}
+    >
+      <div className="subsection-heading">
+        <span>{advisor === undefined ? "책사 위임 중" : `${advisor.name} 위임 운영`}</span>
+        <small>{autoPlaying ? "자동 진행 중" : "일시 정지"} · {advisorStyleLabels[style]}</small>
+      </div>
+      <p className="advisor-delegation-stance" data-testid="advisor-delegation-stance">
+        {currentIntent}
+      </p>
+      {!compact && (
+        <div className="advisor-delegation-logs" data-testid="advisor-recent-summary">
+          <span className="eyebrow">최근 자동 실행 요약</span>
+          {recentLogs.length === 0
+            ? <p className="muted-note">자동 진행이 시작되면 책사의 내정·보급·출진 기록이 여기에 표시됩니다.</p>
+            : <ul>{recentLogs.map((entry, index) => <li key={index}>{entry}</li>)}</ul>}
+        </div>
+      )}
+      <div className="advisor-delegation-actions">
+        <button
+          type="button"
+          className="quiet-button small"
+          disabled={disabled}
+          onClick={onSwitchAdvisor}
+          data-testid="advisor-card-switch"
+        >
+          책사 교체
+        </button>
+        <button
+          type="button"
+          className="secondary-button small"
+          disabled={disabled}
+          onClick={onDismissAdvisor}
+          data-testid="advisor-card-dismiss"
+        >
+          직접 조종(해임)
+        </button>
+      </div>
+    </section>
+  );
 }
 
 function describeOrder(state: GameState, order: AdvisorDecisionOrder): string {
