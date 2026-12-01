@@ -1114,4 +1114,26 @@ test("summarizeBattleEnd produces deterministic player and carryover summaries a
   }]);
   assert.equal(syntheticCarryover?.carriedOver, true);
   assert.equal(syntheticCarryover?.outcomeForAttacker, "carryover");
+
+  // Same-step fatal damage reports exact 0 remaining attacker troops rather than pre-damage half.
+  const fatalBefore = {
+    ...opened.nextState,
+    battle: {
+      ...opened.nextState.battle,
+      activeFactionId: "fac_yuan",
+      units: {
+        ...opened.nextState.battle.units,
+        gen_xuhuang: { ...opened.nextState.battle.units.gen_xuhuang, position: { q: 3, r: 2 }, troops: 1_000 },
+      },
+    },
+  };
+  const fatalAfter = stepGame(fatalBefore, {
+    type: "attackBattleUnit",
+    attackerGeneralId: fatalBefore.battle.defenderGeneralId,
+    targetGeneralId: "gen_xuhuang",
+  }, opened.nextRng);
+  if (fatalAfter.ok && fatalAfter.events.some((e) => e.type === "battleResolved")) {
+    const fatalSummary = summarizeBattleEnd(fatalBefore, fatalAfter.nextState, fatalAfter.events);
+    assert.equal(fatalSummary?.remainingAttackerTroops, 0);
+  }
 });

@@ -2797,14 +2797,18 @@ export function summarizeBattleEnd(
 
   let remainingAttackerTroops = resolved.attackerSurvivors;
   let remainingDefenderTroops = resolved.defenderSurvivors;
+  const captureEvent = events.find((event): event is Extract<DomainEvent, { type: "cityCaptured" }> =>
+    event.type === "cityCaptured" && event.cityId === targetCityId);
   if (remainingAttackerTroops === undefined) {
     if (resolved.cause === "empty") remainingAttackerTroops = initialAttackerTroops;
     else if (retreat !== undefined && retreat.factionId === attackerFactionId) remainingAttackerTroops = retreat.survivors;
-    else if (battle !== null) {
-      const attackerUnit = battle.units[battle.attackerGeneralId];
-      remainingAttackerTroops = resolved.winnerFactionId === attackerFactionId
-        ? attackerUnit?.troops ?? 0
-        : Math.floor((attackerUnit?.troops ?? 0) / 2);
+    else if (captureEvent !== undefined) remainingAttackerTroops = captureEvent.survivingTroops;
+    else if (battle !== null && resolved.winnerFactionId === attackerFactionId) {
+      remainingAttackerTroops = after.cities[targetCityId]?.troops ?? 0;
+    } else if (battle !== null) {
+      const sourceBefore = before.cities[sourceCityId]?.troops ?? 0;
+      const sourceAfter = after.cities[sourceCityId]?.troops ?? 0;
+      remainingAttackerTroops = Math.max(0, sourceAfter - sourceBefore);
     } else {
       remainingAttackerTroops = 0;
     }
@@ -2812,7 +2816,7 @@ export function summarizeBattleEnd(
   if (remainingDefenderTroops === undefined) {
     if (resolved.cause === "empty" || capturedCity) remainingDefenderTroops = 0;
     else if (retreat !== undefined && retreat.factionId === defenderFactionId) remainingDefenderTroops = retreat.survivors;
-    else if (battle !== null) remainingDefenderTroops = battle.units[battle.defenderGeneralId]?.troops ?? 0;
+    else if (battle !== null) remainingDefenderTroops = after.cities[targetCityId]?.troops ?? battle.units[battle.defenderGeneralId]?.troops ?? 0;
     else remainingDefenderTroops = after.cities[targetCityId]?.troops ?? 0;
   }
 
