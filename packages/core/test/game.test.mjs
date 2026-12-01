@@ -41,6 +41,13 @@ function findSeedForRolls(maxRolls) {
   throw new Error("No seed found for requested deterministic rolls.");
 }
 
+function findSeedForRollAbove(minimumRoll) {
+  for (let candidate = 1; candidate < 100_000; candidate += 1) {
+    if (nextInt(createRng(candidate), 1, 100).value > minimumRoll) return candidate;
+  }
+  throw new Error("No seed found for a failed negotiation.");
+}
+
 function findSeedForBattleRoll(maxRoll) {
   for (let seed = 1; seed < 100_000; seed += 1) {
     const terrain = nextInt(createRng(seed), 0, 2);
@@ -259,6 +266,79 @@ test("successful diplomacy creates a six-month truce and expiry restores hostili
   assert.equal(expired.nextState.diplomacy[0].status, "hostile");
   assert.equal(expired.events.some((event) => event.type === "truceExpired"), true);
   assert.equal(expired.nextState.factions.fac_cao.diplomacyUsedThisTurn, false);
+});
+
+test("failed diplomacy records a target-specific AI cooldown without restricting player commands", () => {
+  const campaign = {
+    ...scenario,
+    campaignRules: { ...scenario.campaignRules, strategy: "realm", aiPressure: true },
+  };
+  const initial = createInitialState(campaign, "fac_cao");
+  const successChance = estimateDiplomacySuccessChance(initial, "fac_yuan", "truce");
+  const failed = stepGame(initial, {
+    type: "negotiate", targetFactionId: "fac_yuan", objective: "truce",
+  }, createRng(findSeedForRollAbove(successChance)));
+
+  assert.equal(failed.ok, true);
+  assert.equal(failed.events[0].type, "diplomacyFailed");
+  assert.equal(failed.nextState.factions.fac_cao.gold, initial.factions.fac_cao.gold - 200);
+  assert.equal(
+    failed.nextState.factions.fac_cao.diplomacyRetryAfter.fac_yuan.truce,
+    initial.year * 12 + initial.month + 4,
+  );
+
+  const nextDiplomaticTurn = {
+    ...failed.nextState,
+    factions: {
+      ...failed.nextState.factions,
+      fac_cao: { ...failed.nextState.factions.fac_cao, diplomacyUsedThisTurn: false },
+    },
+  };
+  assert.ok(listLegalCommands(nextDiplomaticTurn, "fac_cao").some((command) =>
+    command.type === "negotiate" && command.targetFactionId === "fac_yuan" && command.objective === "truce"));
+
+  const succeeded = stepGame(nextDiplomaticTurn, {
+    type: "negotiate", targetFactionId: "fac_yuan", objective: "truce",
+  }, createRng(findSeedForRolls([successChance])));
+  assert.equal(succeeded.ok, true);
+  assert.equal(succeeded.nextState.factions.fac_cao.diplomacyRetryAfter, undefined);
+});
+
+test("automatic diplomacy waits three full months before retrying the same offer", () => {
+  const campaign = {
+    ...scenario,
+    campaignRules: { ...scenario.campaignRules, strategy: "realm", aiPressure: true },
+  };
+  const initial = createInitialState(campaign, "fac_cao");
+  const month = initial.year * 12 + initial.month;
+  const state = automaticDiplomacyState(initial, {
+    fac_cao: {
+      truce: month + 4,
+    },
+  });
+  const choose = (given) => nextMonthCommand(given, beginMonthClose("auto", "automatic"))?.command;
+
+  assert.equal(choose(state).type, "endTurn");
+  assert.equal(choose(atDiplomaticMonth(state, month + 3)).type, "endTurn");
+  assert.deepEqual(choose(atDiplomaticMonth(state, month + 4)), {
+    type: "aiAction",
+    factionId: "fac_yuan",
+    command: { type: "negotiate", targetFactionId: "fac_cao", objective: "truce" },
+  });
+
+  const otherObjective = automaticDiplomacyState(initial, { fac_cao: { alliance: month + 4 } });
+  assert.deepEqual(choose(otherObjective), {
+    type: "aiAction",
+    factionId: "fac_yuan",
+    command: { type: "negotiate", targetFactionId: "fac_cao", objective: "truce" },
+  });
+
+  const alternateEnemy = automaticDiplomacyState(initial, { fac_cao: { truce: month + 4 } }, true);
+  assert.deepEqual(choose(alternateEnemy), {
+    type: "aiAction",
+    factionId: "fac_yuan",
+    command: { type: "negotiate", targetFactionId: "fac_extra", objective: "truce" },
+  });
 });
 
 test("breaking an alliance spends one diplomacy action and restores legal sorties", () => {
@@ -855,6 +935,72 @@ test("a strategy directive projects exact legal city effects against a shared bu
 
 function lookaheadScenario() {
   return { ...scenario, campaignRules: { ...scenario.campaignRules, strategyBriefing: "lookahead" } };
+}
+
+function automaticDiplomacyState(initial, retryAfter, includeAlternateEnemy = false) {
+  let cities = Object.fromEntries(Object.entries(initial.cities).map(([id, city]) => [id, {
+    ...city,
+    actedThisTurn: true,
+    delegationPolicy: null,
+    troops: city.factionId === "fac_yuan" ? 1_000 : 25_000,
+  }]));
+  let factions = {
+    ...initial.factions,
+    fac_yuan: {
+      ...initial.factions.fac_yuan,
+      gold: 5_000,
+      diplomacyUsedThisTurn: false,
+      ...(Object.keys(retryAfter).length === 0 ? {} : { diplomacyRetryAfter: retryAfter }),
+    },
+  };
+  let diplomacy = initial.diplomacy.map((relation) => ({ ...relation, status: "hostile", expiresAtMonth: null }));
+
+  if (includeAlternateEnemy) {
+    const neighbor = cities.city_ye;
+    cities = {
+      ...cities,
+      city_ye: { ...neighbor, adjacentCityIds: [...neighbor.adjacentCityIds, "city_extra"] },
+      city_extra: {
+        ...neighbor,
+        id: "city_extra",
+        name: "추가 접경",
+        factionId: "fac_extra",
+        adjacentCityIds: [neighbor.id],
+        troops: 150_000,
+      },
+    };
+    factions = {
+      ...factions,
+      fac_extra: {
+        ...initial.factions.fac_yuan,
+        id: "fac_extra",
+        name: "추가 세력",
+        capitalCityId: "city_extra",
+        gold: 5_000,
+        food: 5_000,
+        delegatedCityIds: [],
+        diplomacyUsedThisTurn: false,
+      },
+    };
+    diplomacy = [...diplomacy, {
+      factionA: "fac_yuan", factionB: "fac_extra", status: "hostile", expiresAtMonth: null,
+    }];
+  }
+
+  return { ...initial, cities, factions, diplomacy };
+}
+
+function atDiplomaticMonth(state, absoluteMonth) {
+  const year = Math.floor((absoluteMonth - 1) / 12);
+  return {
+    ...state,
+    year,
+    month: absoluteMonth - year * 12,
+    factions: Object.fromEntries(Object.entries(state.factions).map(([id, faction]) => [id, {
+      ...faction,
+      diplomacyUsedThisTurn: false,
+    }])),
+  };
 }
 
 test("strategy search uses intelligence to choose a reproducible projection horizon", () => {

@@ -104,6 +104,7 @@ export class GameSessionManager {
       seed,
       activeFactionId: state.activeFactionId,
       ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
+      diplomacyRetryRulesVersion: 1,
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -331,7 +332,9 @@ export class GameSessionManager {
       if (recorded.index !== index) {
         return { ok: true, value: { matches: false, mismatch: { kind: "command-index", expected: index, actual: recorded.index } } };
       }
-      const result = stepGame(state, recorded.command, rng);
+      const result = stepGame(state, recorded.command, rng, {
+        diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
+      });
       const actualOutcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (stableJson(recorded.outcome) !== stableJson(actualOutcome)) {
         return {
@@ -448,6 +451,7 @@ const replaySchema = z.object({
   seed: z.number().int().min(0).max(0xffff_ffff),
   activeFactionId: z.string().min(1),
   difficulty: z.enum(campaignDifficulties).optional(),
+  diplomacyRetryRulesVersion: z.literal(1).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),
     command: replayCommandSchema,

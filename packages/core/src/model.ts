@@ -11,6 +11,8 @@ export type EventId = Brand<string, "EventId">;
 export type BattleId = Brand<string, "BattleId">;
 
 export type RelationStatus = "allied" | "hostile" | "neutral";
+export type DiplomacyObjective = "alliance" | "truce";
+export type DiplomacyRetryAfter = Readonly<Partial<Record<FactionId, Readonly<Partial<Record<DiplomacyObjective, number>>>>>>;
 export type GamePhase = "strategy" | "battle" | "event" | "ended";
 export const campaignDifficulties = ["easy", "normal", "hard"] as const;
 export type CampaignDifficulty = typeof campaignDifficulties[number];
@@ -62,9 +64,10 @@ export interface Faction {
   readonly lastAdvisorDecisionMonth?: number;
   readonly diplomacyUsedThisTurn: boolean;
   readonly truceReviewAfter?: number;
+  readonly diplomacyRetryAfter?: DiplomacyRetryAfter;
 }
 
-export type FactionDefinition = Omit<Faction, "delegatedCityIds" | "diplomacyUsedThisTurn" | "activeAdvisorId" | "advisorCooldownTurns" | "lastAdvisorDecisionMonth">;
+export type FactionDefinition = Omit<Faction, "delegatedCityIds" | "diplomacyUsedThisTurn" | "activeAdvisorId" | "advisorCooldownTurns" | "lastAdvisorDecisionMonth" | "diplomacyRetryAfter">;
 
 export type CityAction = "developCity" | "improveCityCommerce" | "improveCityIrrigation"
   | "recruitTroops" | "trainTroops" | "transportTroops" | "moveGeneral" | "searchGeneral" | "recruitGeneral"

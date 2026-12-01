@@ -1,6 +1,6 @@
 {
   "name": "sanguo-lite",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "music:setup": "node scripts/download-local-music.mjs",
     "audit:release": "npm run build && node scripts/audit-release.mjs",
     "audit:simulations": "npm run build && node scripts/audit-simulations.mjs",
+    "audit:diplomacy": "npm run build && node scripts/audit-diplomacy.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
