@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { loadScenarioCatalog } from "../../../dist/packages/mcp/src/session-manager.js";
+import { createInitialState } from "../../../dist/packages/core/src/state.js";
+import { stepGame } from "../../../dist/packages/core/src/game.js";
+import { createRng } from "../../../dist/packages/core/src/rng.js";
+import { presentBattleSummary } from "../../../dist/packages/web/src/BattleSummaryModal.js";
 import {
   automaticTurnInterval,
   canPlaySound,
+  combatAnimationDurationMs,
   DEFAULT_TURN_SPEED,
+  extractCombatAnimation,
   parseTurnSpeed,
   SFX_THROTTLE_MS,
   stepTurnSpeed,
@@ -50,4 +57,109 @@ test("sound effects throttle rapid duplicate calls while allowing distinct sound
   assert.equal(canPlaySound("attack", 1_000 + SFX_THROTTLE_MS.attack - 1, lastPlayed), false);
   assert.equal(canPlaySound("move", 1_050, lastPlayed), true);
   assert.equal(canPlaySound("attack", 1_000 + SFX_THROTTLE_MS.attack, lastPlayed), true);
+});
+
+test("combat animation duration scales inversely with speed and extracts melee, ranged, and fire attacks", async () => {
+  assert.equal(combatAnimationDurationMs("x1"), 720);
+  assert.equal(combatAnimationDurationMs("x2"), 360);
+  assert.equal(combatAnimationDurationMs("x4"), 180);
+  assert.equal(combatAnimationDurationMs("x8"), 90);
+  assert.equal(combatAnimationDurationMs("x1", true), 90);
+
+  const { scenario } = (await loadScenarioCatalog()).get("scen_guandu_realm_200");
+  const initial = createInitialState(scenario, "fac_cao");
+  const opened = stepGame(initial, {
+    type: "march",
+    sourceCityId: "city_guandu",
+    targetCityId: "city_ye",
+    generalId: "gen_caoren",
+    troops: 6_000,
+  }, createRng(809));
+  assert.equal(opened.ok, true);
+  const confirmed = stepGame(opened.nextState, { type: "setBattleControl", control: "manual" }, opened.nextRng);
+  assert.equal(confirmed.ok, true);
+  const { battle } = confirmed.nextState;
+  const targetId = battle.defenderGeneralId;
+  const meleeState = {
+    ...confirmed.nextState,
+    battle: {
+      ...battle,
+      units: {
+        ...battle.units,
+        gen_caoren: { ...battle.units.gen_caoren, position: { q: 2, r: 3 } },
+        [targetId]: { ...battle.units[targetId], position: { q: 3, r: 3 } },
+      },
+    },
+  };
+  const meleeFx = extractCombatAnimation("sess-1", meleeState, [{
+    type: "battleAttackResolved",
+    battleId: battle.id,
+    attackerGeneralId: "gen_caoren",
+    targetGeneralId: targetId,
+    casualties: 420,
+    moraleLoss: 8,
+    roll: 100,
+    counterCasualties: 95,
+  }], "x2", false, "fx-1");
+  assert.equal(meleeFx?.kind, "melee");
+  assert.equal(meleeFx?.casualties, 420);
+  assert.equal(meleeFx?.counterCasualties, 95);
+  assert.equal(meleeFx?.durationMs, 360);
+
+  const rangedFx = extractCombatAnimation("sess-1", meleeState, [{
+    type: "battleAttackResolved",
+    battleId: battle.id,
+    attackerGeneralId: "gen_caoren",
+    targetGeneralId: targetId,
+    casualties: 310,
+    moraleLoss: 6,
+    roll: 100,
+    ranged: true,
+  }], "x8", false, "fx-2");
+  assert.equal(rangedFx?.kind, "ranged");
+  assert.equal(rangedFx?.durationMs, 90);
+
+  const fireFx = extractCombatAnimation("sess-1", meleeState, [{
+    type: "battleTacticResolved",
+    battleId: battle.id,
+    generalId: "gen_caoren",
+    targetGeneralId: targetId,
+    tactic: "fire",
+    success: true,
+    casualties: 540,
+    moraleChange: -12,
+    roll: 50,
+    powerRoll: 100,
+  }], "x4", false, "fx-3");
+  assert.equal(fireFx?.kind, "fire");
+  assert.equal(fireFx?.durationMs, 180);
+});
+
+test("presentBattleSummary maps victory, defense, defeat, and carryover headers for the player", () => {
+  const base = {
+    battleId: "b1",
+    sourceCityId: "city_guandu",
+    targetCityId: "city_ye",
+    attackerFactionId: "fac_cao",
+    defenderFactionId: "fac_yuan",
+    winnerFactionId: "fac_cao",
+    loserFactionId: "fac_yuan",
+    cause: "objective",
+    outcomeForAttacker: "capture",
+    carriedOver: false,
+    initialAttackerTroops: 8000,
+    remainingAttackerTroops: 6500,
+    initialDefenderTroops: 7000,
+    remainingDefenderTroops: 1200,
+    initialAttackerMorale: 85,
+    attackerMorale: 80,
+    initialDefenderMorale: 80,
+    defenderMorale: 42,
+    capturedCity: true,
+    generalFates: [],
+  };
+  assert.equal(presentBattleSummary(base, "fac_cao").header, "승리 (거점 점령)");
+  assert.equal(presentBattleSummary(base, "fac_yuan").header, "패배");
+  assert.equal(presentBattleSummary({ ...base, winnerFactionId: "fac_yuan", loserFactionId: "fac_cao", capturedCity: false, cause: "routed" }, "fac_yuan").header, "방어 성공");
+  assert.equal(presentBattleSummary({ ...base, winnerFactionId: "fac_yuan", loserFactionId: "fac_cao", capturedCity: false, cause: "timeLimit", carriedOver: true, outcomeForAttacker: "carryover" }, "fac_cao").header, "전투 이월 (다음 달 계속)");
 });

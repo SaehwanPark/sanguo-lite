@@ -1,10 +1,12 @@
+import type { JSX } from "preact";
 import { advisorActive } from "../../core/src/advisor-court.js";
 import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard } from "./AdvisorCourt.js";
 import { cityActionCost, cityActionError, cityActionPoints, cityImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { BattleId, CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
+import type { BattleId, BattleState, BattleSummary, CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import { coordinateKey, hexDistance } from "../../core/src/battle-map.js";
 import {
+  isPlayerInvolvedBattleSummary,
   listBattleTargets,
   type BattleTargetAction,
   estimateFormationRetreat,
@@ -15,6 +17,7 @@ import {
   listLegalCommands,
   listRecruitableTroopCounts,
   maximumMarchTroops,
+  summarizeBattleEnd,
 } from "../../core/src/game.js";
 import { compactReplay, type ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
@@ -23,15 +26,16 @@ import { findVulnerableFronts } from "./frontline.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignName, defaultCampaign, recommendedFaction } from "./campaigns.js";
 import { PresentationOptions, SpeedPicker } from "./PresentationOptions.js";
-import { allottedTurnDelay, automaticTurnInterval, CampaignAudio, commandSound, describeTurnBeat, eventMapCity, loadPresentationSettings, mapImpact, savePresentationSettings,
-  stepTurnSpeed, TurnPacer, type MapImpact, type PresentationSettings, type TurnBeat, type TurnSpeed } from "./presentation.js";
+import { allottedTurnDelay, automaticTurnInterval, CampaignAudio, commandSound, describeTurnBeat, eventMapCity, extractCombatAnimation, loadPresentationSettings, mapImpact, savePresentationSettings,
+  stepTurnSpeed, TurnPacer, type CombatAnimationEffect, type MapImpact, type PresentationSettings, type TurnBeat, type TurnSpeed } from "./presentation.js";
 import { CampaignHelp } from "./CampaignHelp.js";
 import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
 import { StrategyBriefing } from "./StrategyBriefing.js";
 import { RecruitmentPanel } from "./RecruitmentPanel.js";
 import { BattleDeployment, battlefieldLabels } from "./BattleDeployment.js";
-import { battleTerrainDetails, battleTerrainName, battleUnitStatus, FireMark, TerrainMark } from "./BattleMarkers.js";
+import { battleTerrainDetails, battleTerrainName, battleUnitStatus, CombatEffectOverlay, FireMark, TerrainMark } from "./BattleMarkers.js";
+import { BattleSummaryModal } from "./BattleSummaryModal.js";
 import {
   advanceBrowserCommand,
   canSaveManually,
@@ -343,6 +347,12 @@ function MonthCloseResumeNotice({ onResume, manualDefenseEnabled, onToggleManual
   </div>;
 }
 
+interface PendingBattleSummary {
+  readonly summary: BattleSummary;
+  readonly battleSnapshot: BattleState | null;
+  readonly shouldResumeMonthClose: boolean;
+}
+
 export function App() {
   const [session, setSession] = useState<BrowserGameSession | null>(null);
   const [choosing, setChoosing] = useState(defaultCampaign);
@@ -355,11 +365,18 @@ export function App() {
   const settingsRef = useRef(settings);
   const [turnBeat, setTurnBeat] = useState<TurnBeat | null>(null);
   const [fireImpact, setFireImpact] = useState<FireImpact | null>(null);
+  const [combatFx, setCombatFx] = useState<CombatAnimationEffect | null>(null);
+  const combatFxSeqRef = useRef(0);
+  const combatFxTimerRef = useRef<number | null>(null);
+  const [pendingBattleSummary, setPendingBattleSummary] = useState<PendingBattleSummary | null>(null);
   useEffect(() => {
     if (fireImpact === null) return;
     const timer = window.setTimeout(() => setFireImpact(null), 2200);
     return () => window.clearTimeout(timer);
   }, [fireImpact]);
+  useEffect(() => () => {
+    if (combatFxTimerRef.current !== null) window.clearTimeout(combatFxTimerRef.current);
+  }, []);
   const [paused, setPaused] = useState(false);
   const [autoPlaying, setAutoPlaying] = useState(false);
   const [advisorPulses, setAdvisorPulses] = useState<ReadonlyMap<CityId, string> | null>(null);
@@ -462,6 +479,8 @@ export function App() {
   const activate = (restored: BrowserGameSession, campaign: CampaignAsset, play: boolean) => {
     setAutoPlaying(restored.restoreMode === "new" && restored.state.campaignRules.advisorCourt !== undefined && advisorActive(restored.state));
     setAdvisorPulses(null);
+    setPendingBattleSummary(null);
+    setCombatFx(null);
     activeSessionIdRef.current = restored.persistence.sessionId;
     activeCommitIdRef.current = restored.commitId;
     resumeOnLoad.current = play;
@@ -615,16 +634,22 @@ export function App() {
   const activeReplay = pageMode === "audit" ? reviewReplay : null;
   const reviewState = activeReplay?.snapshots[replayStep]?.state ?? null;
   const state = (pageMode === "audit" ? reviewState : liveState) ?? liveState;
-  const visibleBattle = state?.phase === "battle" && (state.battle?.attackerFactionId === state.playerFactionId
-    || state.battle?.defenderFactionId === state.playerFactionId);
+  const activeBattleSummary = pageMode === "game" ? pendingBattleSummary : null;
+  const displayedState = activeBattleSummary?.battleSnapshot != null && state !== null
+    ? { ...state, phase: "battle" as const, battle: activeBattleSummary.battleSnapshot }
+    : state;
+  const visibleBattle = displayedState?.phase === "battle" && (displayedState.battle?.attackerFactionId === displayedState.playerFactionId
+    || displayedState.battle?.defenderFactionId === displayedState.playerFactionId);
   const visibleFire = fireImpact !== null && fireImpact.sessionId === session?.persistence.sessionId
-    && fireImpact.battleId === state?.battle?.id ? fireImpact : null;
+    && fireImpact.battleId === displayedState?.battle?.id ? fireImpact : null;
+  const visibleCombatFx = combatFx !== null && combatFx.sessionId === session?.persistence.sessionId
+    && combatFx.battleId === displayedState?.battle?.id ? combatFx : null;
   const selectedCity = state?.cities[selectedCityId] ?? (state === null ? undefined : Object.values(state.cities).find((city) => city.factionId === state.playerFactionId));
   const playerFaction = state?.factions[state.playerFactionId];
   const courtEnabled = liveState?.campaignRules.advisorCourt !== undefined && pageMode === "game";
   const advisorRunning = courtEnabled && liveState !== null && advisorActive(liveState);
   const advisorDecision = pageMode === "game" ? liveState?.pendingDecision : null;
-  const storyBlocked = liveState?.phase !== "strategy" || advisorDecision != null;
+  const storyBlocked = liveState?.phase !== "strategy" || advisorDecision != null || activeBattleSummary !== null;
   const legalCommands = state === null || pageMode === "audit"
     ? []
     : listLegalCommands(state, state.phase === "battle" ? state.battle?.activeFactionId ?? state.playerFactionId : state.playerFactionId);
@@ -835,6 +860,25 @@ export function App() {
             const position = before.battle?.units[fire.targetGeneralId]?.position;
             if (position !== undefined) setFireImpact({ sessionId: current.persistence.sessionId, battleId: fire.battleId, position, casualties: fire.casualties });
           }
+          const fx = extractCombatAnimation(
+            current.persistence.sessionId,
+            before,
+            boundary.events,
+            settingsRef.current.speed,
+            settingsRef.current.reducedMotion,
+            `fx-${++combatFxSeqRef.current}`,
+          );
+          if (fx !== null) {
+            setCombatFx(fx);
+            if (combatFxTimerRef.current !== null) window.clearTimeout(combatFxTimerRef.current);
+            combatFxTimerRef.current = window.setTimeout(() => setCombatFx(null), fx.durationMs + 40);
+          }
+          const resolvedSummary = summarizeBattleEnd(before, current.state, boundary.events);
+          const playerBattleSummary = resolvedSummary !== null
+            && isPlayerInvolvedBattleSummary(resolvedSummary, current.state.playerFactionId)
+            && current.state.phase !== "ended"
+            ? resolvedSummary
+            : null;
           pendingSave = save.record;
           showCommittedProgress();
           if (boundary.automatic) {
@@ -857,6 +901,18 @@ export function App() {
             await pacer.wait(delay, () => settingsRef.current);
           } else if (boundary.command.type !== "endTurn" && boundary.outcome.ok) {
             audio.play(commandSound(boundary.command));
+            if (fx !== null && playerBattleSummary !== null) {
+              await pacer.wait(fx.durationMs, () => settingsRef.current);
+            }
+          }
+          if (playerBattleSummary !== null) {
+            setAutoPlaying(false);
+            setPendingBattleSummary({
+              summary: playerBattleSummary,
+              battleSnapshot: before.battle,
+              shouldResumeMonthClose: current.monthProgress !== null,
+            });
+            break;
           }
           if (current.state.phase === "event"
             && boundary.events.some((event) => event.type === "eventTriggered") && !cues.has("event")) {
@@ -866,9 +922,12 @@ export function App() {
           step = actions.next();
         }
         showCommittedProgress();
-        if (step.value !== null) audio.play("reject");
-        else if (opponentsShown && !cues.has("event") && current.state.phase !== "ended") audio.play("enemy-end");
-        showResult(current, events, step.value);
+        const error = step.done ? step.value : null;
+        if (error !== null) audio.play("reject");
+        else if (opponentsShown && !cues.has("event") && current.state.phase !== "ended" && !step.done) {
+          // Battle summary modal paused mid-month; skip enemy-end cue until month closes.
+        } else if (opponentsShown && !cues.has("event") && current.state.phase !== "ended") audio.play("enemy-end");
+        showResult(current, events, error);
       } finally {
         setTurnBeat(null);
         setPaused(false);
@@ -1221,7 +1280,7 @@ export function App() {
     || (session === null && (saveStatus.kind === "recovery" || saveStatus.kind === "unavailable"));
   const isCampaignOutcomeOpen = pageMode === "game" && state?.phase === "ended";
 
-  const backgroundInactive = advisorDecision != null || isEventDialogOpen || isSaveDialogOpen || confirmNewGame || isCampaignOutcomeOpen;
+  const backgroundInactive = advisorDecision != null || isEventDialogOpen || isSaveDialogOpen || confirmNewGame || isCampaignOutcomeOpen || activeBattleSummary !== null;
   const backgroundAccessibility = { inert: backgroundInactive, "aria-hidden": backgroundInactive ? "true" as const : undefined };
 
   useEffect(() => {
@@ -1347,8 +1406,8 @@ export function App() {
           <div className="map-stage" data-testid="main-viewport" data-state={state?.phase ?? "loading"}>
             {isLoading || state === null ? <LoadingState /> : pageMode === "audit" && activeReplay !== null
               ? <ReplayView replay={activeReplay} step={replayStep} onStep={setReplayStep} state={state} />
-              : visibleBattle
-                ? <BattleMap key={state.battle?.id} targetAction={targetAction} onApplyTarget={apply} onCancelTarget={() => setTargetMode(null)} advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} fire={visibleFire} state={state} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={(id) => { setTargetMode(null); setSelectedGeneralId(id); }} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
+              : visibleBattle && displayedState !== null
+                ? <BattleMap key={displayedState.battle?.id} targetAction={targetAction} onApplyTarget={apply} onCancelTarget={() => setTargetMode(null)} advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} fire={visibleFire} combatFx={visibleCombatFx} state={displayedState} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={(id) => { setTargetMode(null); setSelectedGeneralId(id); }} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
                 : viewMode === "map" || state.phase === "event"
                 ? <StrategicMap advisorPulses={pageMode === "game" ? advisorPulses : null} highlights={mapHighlights} recruits={availableRecruits} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
                   : viewMode === "people"
@@ -1384,8 +1443,8 @@ export function App() {
           )}
           {pageMode === "game" && (visibleBattle ? <div className="map-legend battle-legend" aria-label="전술 지도 범례">
             <span><i className="legend-move" />이동 가능</span><span><i className="legend-target" />지정 가능</span>
-            {state?.battle?.formation !== undefined && <span><i className="legend-objective" />점령 목표</span>}
-            {state?.battle?.formation?.stronghold !== undefined && <span><i className="legend-stronghold" />수비 성</span>}
+            {displayedState?.battle?.formation !== undefined && <span><i className="legend-objective" />점령 목표</span>}
+            {displayedState?.battle?.formation?.stronghold !== undefined && <span><i className="legend-stronghold" />수비 성</span>}
             <span><i className="legend-morale" />부대 사기</span>
           </div> : (
             <div className="map-legend" aria-label="지도 범례">
@@ -1399,14 +1458,14 @@ export function App() {
         </section>
 
         <aside className="context-panel panel" aria-label="명령과 선택 정보" data-testid="context-panel">
-          {courtEnabled && state?.phase === "strategy" && <AdvisorCourt state={state} disabled={monthClosePending || isApplying || advisorDecision != null || saveStatus.kind === "conflict"} apply={apply} candidateRef={advisorCandidateRef} />}
-          {!courtEnabled && pageMode === "game" && state?.phase === "strategy" && state.campaignRules.strategyBriefing !== undefined
-            && !monthClosePending && <StrategyBriefing key={`${state.scenarioId}:${state.playerFactionId}:${state.year}:${state.month}`} state={state} disabled={isApplying || saveStatus.kind === "conflict"} apply={apply} recruits={availableRecruits} onRecruit={openRecruitment} />}
+          {courtEnabled && displayedState?.phase === "strategy" && <AdvisorCourt state={state!} disabled={monthClosePending || isApplying || advisorDecision != null || saveStatus.kind === "conflict"} apply={apply} candidateRef={advisorCandidateRef} />}
+          {!courtEnabled && pageMode === "game" && displayedState?.phase === "strategy" && displayedState.campaignRules.strategyBriefing !== undefined
+            && !monthClosePending && <StrategyBriefing key={`${displayedState.scenarioId}:${displayedState.playerFactionId}:${displayedState.year}:${displayedState.month}`} state={displayedState} disabled={isApplying || saveStatus.kind === "conflict"} apply={apply} recruits={availableRecruits} onRecruit={openRecruitment} />}
           {pageMode === "audit" && activeReplay !== null
             ? <AuditInspector replay={activeReplay} step={replayStep} />
             : advisorDecision != null
               ? null
-              : monthClosePending
+              : monthClosePending && activeBattleSummary === null
               ? <MonthCloseResumeNotice
                   onResume={() => apply(endTurnCommand, { manualPlayerDefense: advisorRunning || manualPlayerDefense })}
                   manualDefenseEnabled={manualPlayerDefense}
@@ -1416,11 +1475,11 @@ export function App() {
               ? <LoadingState />
               : state.phase === "event"
                 ? null
-              : visibleBattle
-                ? state.battle?.formation?.control === "pending" && !isApplying
-                    && (state.battle.attackerFactionId === state.playerFactionId || state.battle.defenderFactionId === state.playerFactionId)
-                  ? <BattleDeployment key={state.battle.id} state={state} apply={apply} />
-                  : <BattleInspector targetAction={targetAction} onTargetMode={(actor, action) => setTargetMode(action === null || state.battle === null ? null : { battle: state.battle.id, actor, action })} advice={currentBattleAdvice} advisor={battleAdvisor} state={state} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
+              : visibleBattle && displayedState !== null
+                ? displayedState.battle?.formation?.control === "pending" && !isApplying
+                    && (displayedState.battle.attackerFactionId === displayedState.playerFactionId || displayedState.battle.defenderFactionId === displayedState.playerFactionId)
+                  ? <BattleDeployment key={displayedState.battle.id} state={displayedState} apply={apply} />
+                  : <BattleInspector targetAction={targetAction} onTargetMode={(actor, action) => setTargetMode(action === null || displayedState.battle === null ? null : { battle: displayedState.battle.id, actor, action })} advice={currentBattleAdvice} advisor={battleAdvisor} state={displayedState} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
                 : viewMode === "people"
                   ? <PeopleInspector state={state} cityId={selectedCity?.id} generalId={selectedGeneralId} legal={legalCommands} apply={apply}
                       disabled={isApplying || saveStatus.kind === "conflict"} onSelectCity={setSelectedCityId} searchCityRef={searchCityRef} delegation={delegationView} />
@@ -1492,7 +1551,25 @@ export function App() {
         </ol>
       </footer>
 
-      {state !== null && advisorDecision != null && !isSaveDialogOpen && <AdvisorDecisionDialog state={state}
+      {state !== null && activeBattleSummary !== null && !isSaveDialogOpen && (
+        <BattleSummaryModal
+          summary={activeBattleSummary.summary}
+          state={state}
+          onConfirm={() => {
+            const { summary, shouldResumeMonthClose } = activeBattleSummary;
+            setPendingBattleSummary(null);
+            if (state.cities[summary.targetCityId]?.factionId === state.playerFactionId) {
+              setSelectedCityId(summary.targetCityId);
+            } else if (state.cities[summary.sourceCityId]?.factionId === state.playerFactionId) {
+              setSelectedCityId(summary.sourceCityId);
+            }
+            if (shouldResumeMonthClose && session?.monthProgress != null) {
+              apply(null);
+            }
+          }}
+        />
+      )}
+      {state !== null && advisorDecision != null && !isSaveDialogOpen && activeBattleSummary === null && <AdvisorDecisionDialog state={state}
         decision={advisorDecision} disabled={isApplying} apply={apply} />}
       {state?.phase === "event" && event !== undefined && pageMode === "game" && (
         <EventDialog state={state} cityName={pendingMapCity === undefined ? undefined : state.cities[pendingMapCity]?.name} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} onOpenTitle={showCampaignTitle} />
@@ -2375,13 +2452,14 @@ function battleTargetActionOf(command: GameCommand): BattleTargetAction | null {
   return command.type === "useBattleTactic" && command.tactic !== "rally" ? command.tactic : null;
 }
 
-function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, onSelectHex, legal, highlight, fire, targetAction, onApplyTarget, onCancelTarget }: {
+function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, onSelectHex, legal, highlight, fire, combatFx, targetAction, onApplyTarget, onCancelTarget }: {
   targetAction: BattleTargetAction | null;
   onApplyTarget: (command: GameCommand) => void;
   onCancelTarget: () => void;
   advice: Advice | null;
   highlight: readonly GeneralId[];
   fire: FireImpact | null;
+  combatFx: CombatAnimationEffect | null;
   state: GameState;
   playerColor: string;
   selectedGeneralId: GeneralId | null;
@@ -2497,6 +2575,19 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
           const status = battleUnitStatus(unit, battle.round);
           const lowMorale = unit.morale < 35;
           const impacted = highlight.includes(unit.generalId);
+          const isLunging = combatFx !== null && combatFx.kind === "melee" && combatFx.attackerGeneralId === unit.generalId;
+          const isHit = combatFx !== null && combatFx.targetGeneralId === unit.generalId;
+          const lungeTarget = isLunging ? axialCenter(combatFx.to) : center;
+          const lungeDx = lungeTarget.x - center.x;
+          const lungeDy = lungeTarget.y - center.y;
+          const lungeLen = Math.hypot(lungeDx, lungeDy) || 1;
+          const motionStyle = (isLunging || isHit) && combatFx !== null ? {
+            "--fx-duration": `${combatFx.durationMs}ms`,
+            ...(isLunging ? {
+              "--lunge-x": `${(lungeDx / lungeLen * 18).toFixed(1)}px`,
+              "--lunge-y": `${(lungeDy / lungeLen * 18).toFixed(1)}px`,
+            } : {}),
+          } as JSX.IntrinsicElements["g"]["style"] : undefined;
           const ready = friendly && isActivePlayer && battle.formation?.control !== "pending" && status.state === "ready";
           const interaction = canTarget ? "지정 가능" : isActor ? "행동 부대" : isTarget ? "선택한 적" : "";
           const key = coordinateKey(unit.position);
@@ -2510,17 +2601,20 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
             onMouseEnter={() => { setHoveredHex(key); setHoverTarget(canTarget ? unit.generalId : null); }} onMouseLeave={() => { setHoveredHex(null); setHoverTarget(null); }}
             onFocus={() => { inspectFocusedHex(key); setHoverTarget(canTarget ? unit.generalId : null); }} onBlur={() => { setFocusedHex(null); setHoverTarget(null); }}
             onClick={(event) => { event.stopPropagation(); chooseUnit(unit.generalId); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseUnit(unit.generalId); } }}>
-              <rect className="unit-selection-ring" x="-35" y="-39" width="70" height="62" rx={friendly ? 11 : 4} />
-              <rect className="unit-token" x="-31" y="-35" width="62" height="54" rx={friendly ? 8 : 2} />
-              <path className="unit-banner" d="M-22-35h44" stroke={faction?.color ?? playerColor} />
-              <text className="unit-status" y="-20">{allegiance}·{status.label}</text>
-              <text className="unit-name" y="-3">{general?.name ?? "수비대"}</text>
-              <text className="unit-count" y="12">{formatNumber(unit.troops)}</text>
-              <rect x="-24" y="15" width="48" height="4" rx="2" className="morale-track" />
-              <rect x="-24" y="15" width={48 * unit.morale / 100} height="4" rx="2" className="morale-fill" />
+              <g className={`battle-unit-motion${isLunging ? " combat-lunge" : ""}${isHit ? " combat-hit-shake" : ""}`} style={motionStyle}>
+                <rect className="unit-selection-ring" x="-35" y="-39" width="70" height="62" rx={friendly ? 11 : 4} />
+                <rect className="unit-token" x="-31" y="-35" width="62" height="54" rx={friendly ? 8 : 2} />
+                <path className="unit-banner" d="M-22-35h44" stroke={faction?.color ?? playerColor} />
+                <text className="unit-status" y="-20">{allegiance}·{status.label}</text>
+                <text className="unit-name" y="-3">{general?.name ?? "수비대"}</text>
+                <text className="unit-count" y="12">{formatNumber(unit.troops)}</text>
+                <rect x="-24" y="15" width="48" height="4" rx="2" className="morale-track" />
+                <rect x="-24" y="15" width={48 * unit.morale / 100} height="4" rx="2" className="morale-fill" />
+              </g>
             </g>;
         })}
         {fire !== null && <FireMark center={axialCenter(fire.position)} />}
+        {combatFx !== null && <CombatEffectOverlay effect={combatFx} centerOf={axialCenter} />}
       </svg>
       <div className="battle-map-caption">
         <div data-testid="battle-terrain-details">

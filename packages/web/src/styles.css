@@ -762,3 +762,46 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .advisor-delegation-logs ul { margin: 0; padding-inline-start: 16px; display: grid; gap: 4px; color: #b7c2ba; font-size: var(--text-small); line-height: 1.4; }
 .advisor-delegation-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
 .advisor-delegation-actions button { flex: 1; min-width: 110px; min-height: 30px; padding: 0 9px; font-size: var(--text-small); }
+
+.battle-combat-fx { pointer-events: none; }
+.battle-unit-motion.combat-lunge { animation: combat-lunge var(--fx-duration, 360ms) ease-out forwards; }
+.battle-unit-motion.combat-hit-shake { animation: combat-hit-shake var(--fx-duration, 360ms) ease-in-out; }
+.combat-slash-burst { animation: combat-pop var(--fx-duration, 360ms) ease-out forwards; }
+.combat-flash-ring { fill: rgba(255, 232, 179, .22); stroke: #f7d996; stroke-width: 2.5; }
+.combat-slash-stroke { fill: none; stroke: #fff4d2; stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(255, 204, 110, .85)); }
+.combat-arrow-trail { stroke: rgba(246, 217, 146, .48); stroke-width: 2; stroke-dasharray: 5 5; animation: combat-fade var(--fx-duration, 360ms) ease-out forwards; }
+.combat-arrow-flight { animation: combat-arrow-fly var(--fx-duration, 360ms) cubic-bezier(.22, .61, .36, 1) forwards; }
+.combat-arrow-shaft { fill: none; stroke: #f8e5b4; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px rgba(247, 203, 112, .75)); }
+.combat-impact-spark { opacity: 0; animation: combat-spark var(--fx-duration, 360ms) ease-out forwards; }
+.combat-spark-lines { stroke: #ffd88a; stroke-width: 2.5; stroke-linecap: round; }
+.combat-fire-burst { animation: combat-fire-wave var(--fx-duration, 360ms) ease-out forwards; }
+.combat-fire-glow { fill: rgba(240, 92, 42, .24); stroke: rgba(255, 142, 66, .75); stroke-width: 2; }
+.combat-fire-wave { fill: rgba(255, 134, 52, .3); stroke: #ffad5c; stroke-width: 2.5; }
+.combat-fire-flame { fill: #ff7c3a; stroke: #ffd79e; stroke-width: 1.5; }
+.combat-damage-float { fill: #ffdf9a; stroke: #121b20; stroke-width: 4px; paint-order: stroke; font: 800 15px var(--mono); text-anchor: middle; animation: combat-damage-rise var(--fx-duration, 360ms) ease-out forwards; }
+.combat-damage-float.counter { fill: #f49b93; font-size: 13px; }
+@keyframes combat-lunge { 0% { transform: translate(0, 0); } 38% { transform: translate(var(--lunge-x, 16px), var(--lunge-y, 0)); } 100% { transform: translate(0, 0); } }
+@keyframes combat-hit-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 55% { transform: translateX(5px); } 80% { transform: translateX(-3px); } }
+@keyframes combat-pop { 0% { opacity: 0; transform: scale(.65); } 35% { opacity: 1; transform: scale(1.08); } 100% { opacity: 0; transform: scale(1.22); } }
+@keyframes combat-fade { 0% { opacity: .85; } 100% { opacity: 0; } }
+@keyframes combat-arrow-fly {
+  0% { opacity: 0; transform: translate(var(--fx-from-x), var(--fx-from-y)) rotate(var(--fx-angle)); }
+  15% { opacity: 1; }
+  75% { opacity: 1; transform: translate(var(--fx-to-x), var(--fx-to-y)) rotate(var(--fx-angle)); }
+  100% { opacity: 0; transform: translate(var(--fx-to-x), var(--fx-to-y)) rotate(var(--fx-angle)); }
+}
+@keyframes combat-spark { 0%, 58% { opacity: 0; transform: scale(.5); } 76% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: scale(1.25); } }
+@keyframes combat-fire-wave { 0% { opacity: .2; transform: scale(.65); } 45% { opacity: 1; transform: scale(1.12); } 100% { opacity: 0; transform: scale(1.3); } }
+@keyframes combat-damage-rise { 0% { opacity: 0; transform: translateY(6px); } 22% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-18px); } }
+
+.battle-summary-modal { width: min(560px, calc(100vw - 32px)); display: grid; gap: 12px; }
+.battle-summary-modal[data-outcome="victory"] h2 { color: var(--gold-bright); }
+.battle-summary-modal[data-outcome="defeat"] h2 { color: #e28d85; }
+.battle-summary-modal[data-outcome="carryover"] h2 { color: #9fc7d3; }
+.battle-summary-territory { margin: 0; color: #c7d1ca; font-size: var(--text-support); }
+.battle-summary-forces { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.battle-summary-side { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(11, 18, 23, .46); display: grid; gap: 4px; }
+.battle-summary-side p { margin: 0; font-size: var(--text-support); color: var(--cream); }
+.battle-summary-side p span { color: #d98e86; font-size: var(--text-small); }
+.battle-summary-fates { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(15, 24, 30, .55); display: grid; gap: 6px; }
+.battle-summary-fates ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; font-size: var(--text-support); }

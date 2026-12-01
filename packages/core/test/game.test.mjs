@@ -6,10 +6,12 @@ import { beginMonthClose, nextMonthCommand, planAutomaticActions, planAutomaticB
 import {
   estimateCityImprovementIncomeChange,
   estimateDiplomacySuccessChance,
+  isPlayerInvolvedBattleSummary,
   listLegalCommands,
   listRecruitableTroopCounts,
   planStrategyPolicy,
   strategyAdvisor,
+  summarizeBattleEnd,
   previewNegotiation,
   stepGame,
 } from "../../../dist/packages/core/src/game.js";
@@ -1076,4 +1078,40 @@ test("the advisor keeps a reserve against hostile cities outside its march targe
   assert.equal(selected?.command.type, "march");
   assert.equal(selected.command.sourceCityId, "city_luoyang");
   assert.ok(selected.command.troops <= 23_000);
+});
+
+test("summarizeBattleEnd produces deterministic player and carryover summaries and ignores AI-only battles", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const opened = stepGame(initial, {
+    type: "march",
+    sourceCityId: "city_luoyang",
+    targetCityId: "city_ye",
+    generalId: "gen_xuhuang",
+    troops: 5_000,
+  }, createRng(101));
+  assert.equal(opened.ok, true);
+
+  const retreated = stepGame(opened.nextState, { type: "retreatBattle" }, opened.nextRng);
+  assert.equal(retreated.ok, true);
+  const summary = summarizeBattleEnd(opened.nextState, retreated.nextState, retreated.events);
+  assert.ok(summary !== null);
+  assert.equal(summary.outcomeForAttacker, "retreat");
+  assert.equal(summary.carriedOver, false);
+  assert.equal(summary.initialAttackerTroops, 5_000);
+  assert.equal(summary.remainingAttackerTroops, 4_500);
+  assert.equal(isPlayerInvolvedBattleSummary(summary, "fac_cao"), true);
+  assert.equal(isPlayerInvolvedBattleSummary(summary, "fac_sun"), false);
+
+  const syntheticCarryover = summarizeBattleEnd(opened.nextState, retreated.nextState, [{
+    type: "battleResolved",
+    battleId: opened.nextState.battle.id,
+    winnerFactionId: "fac_yuan",
+    loserFactionId: "fac_cao",
+    targetCityId: "city_ye",
+    cause: "timeLimit",
+    attackerSurvivors: 4_000,
+    defenderSurvivors: 18_000,
+  }]);
+  assert.equal(syntheticCarryover?.carriedOver, true);
+  assert.equal(syntheticCarryover?.outcomeForAttacker, "carryover");
 });
