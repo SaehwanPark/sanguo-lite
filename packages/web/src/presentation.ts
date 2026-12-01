@@ -496,3 +496,80 @@ export function extractCombatAnimation(
 
   return null;
 }
+
+export type ControlOwner = "advisor" | "manual";
+export type TimeFlow = "running" | "paused";
+export type SystemPhase = "player_turn" | "ai_turn" | "decision_wait" | "battle_summary";
+export type GameControlDataMode =
+  | "advisor-running"
+  | "advisor-paused"
+  | "manual-waiting"
+  | "ai-turn"
+  | "decision-wait"
+  | "battle-summary";
+
+export interface GameControlModeInput {
+  readonly state: GameState | null;
+  readonly advisorDelegated: boolean;
+  readonly autoPlaying: boolean;
+  readonly isApplying: boolean;
+  readonly hasTurnBeat: boolean;
+  readonly monthClosePending: boolean;
+  readonly hasBattleSummary: boolean;
+  readonly uiBlocked: boolean;
+}
+
+export interface GameControlMode {
+  readonly owner: ControlOwner;
+  readonly flow: TimeFlow;
+  readonly systemPhase: SystemPhase;
+  readonly blocked: boolean;
+  readonly canAutoTick: boolean;
+  readonly dataMode: GameControlDataMode;
+  readonly badgeLabel: string;
+}
+
+/**
+ * Derives the unified player control axis, time-flow axis, system phase, and strict auto-tick gate.
+ * Manual mode (`owner === "manual"`) never enters `running` flow and never fires auto-ticks.
+ */
+export function deriveGameControlMode(input: GameControlModeInput): GameControlMode {
+  const { state, advisorDelegated, autoPlaying, isApplying, hasTurnBeat, monthClosePending, hasBattleSummary, uiBlocked } = input;
+  const manualBattle = state?.phase === "battle" && state.battle?.formation?.control !== "automatic";
+  const owner: ControlOwner = advisorDelegated && !manualBattle ? "advisor" : "manual";
+  const systemPhase: SystemPhase = hasBattleSummary
+    ? "battle_summary"
+    : state?.pendingDecision != null
+      || state?.phase === "event"
+      || (state?.phase === "battle" && state.battle?.formation?.control === "pending")
+      ? "decision_wait"
+      : hasTurnBeat
+        || (state?.phase === "battle"
+          && (state.battle?.activeFactionId !== state.playerFactionId || state.battle?.formation?.control === "automatic"))
+        ? "ai_turn"
+        : "player_turn";
+  const flow: TimeFlow = owner === "advisor" && autoPlaying ? "running" : "paused";
+  const blocked = uiBlocked || systemPhase !== "player_turn" || state?.phase !== "strategy" || monthClosePending;
+  const canAutoTick = owner === "advisor" && flow === "running" && !blocked && !isApplying;
+
+  if (systemPhase === "battle_summary") {
+    return { owner, flow, systemPhase, blocked, canAutoTick, dataMode: "battle-summary", badgeLabel: "전투 결산 확인" };
+  }
+  if (systemPhase === "decision_wait") {
+    const badgeLabel = state?.phase === "event"
+      ? "결재 대기 · 사건"
+      : state?.phase === "battle"
+        ? "결재 대기 · 편성"
+        : "결재 대기";
+    return { owner, flow, systemPhase, blocked, canAutoTick, dataMode: "decision-wait", badgeLabel };
+  }
+  if (systemPhase === "ai_turn") {
+    return { owner, flow, systemPhase, blocked, canAutoTick, dataMode: "ai-turn", badgeLabel: "타 세력 턴 진행 중" };
+  }
+  if (owner === "advisor") {
+    return flow === "running"
+      ? { owner, flow, systemPhase, blocked, canAutoTick, dataMode: "advisor-running", badgeLabel: "책사 위임 · 자동 진행 중 ▶" }
+      : { owner, flow, systemPhase, blocked, canAutoTick, dataMode: "advisor-paused", badgeLabel: "책사 위임 · 일시정지 ⏸" };
+  }
+  return { owner, flow, systemPhase, blocked, canAutoTick, dataMode: "manual-waiting", badgeLabel: "직접 조종 · 명령 대기" };
+}

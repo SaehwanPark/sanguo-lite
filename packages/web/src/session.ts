@@ -20,6 +20,39 @@ import type {
   ScenarioData,
 } from "../../core/src/model.js";
 import { compactReplay, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
+import {
+  deriveGameControlMode,
+  type ControlOwner,
+  type GameControlDataMode,
+  type GameControlMode,
+  type GameControlModeInput,
+  type SystemPhase,
+  type TimeFlow,
+} from "./presentation.js";
+
+export {
+  deriveGameControlMode,
+  type ControlOwner,
+  type GameControlDataMode,
+  type GameControlMode,
+  type GameControlModeInput,
+  type SystemPhase,
+  type TimeFlow,
+};
+
+/** Returns true only when advisor delegation is active, auto-flow is running, and strategy turn is unblocked. */
+export function canExecuteAutoTick(
+  session: BrowserGameSession | null,
+  mode: GameControlMode,
+): boolean {
+  return session !== null
+    && mode.owner === "advisor"
+    && mode.flow === "running"
+    && !mode.blocked
+    && mode.canAutoTick
+    && session.state.phase === "strategy"
+    && session.monthProgress === null;
+}
 
 const SAVED_REPLAY_KEY = "sanguo-lite:last-replay";
 const SAVED_GAME_KEY = "sanguo-lite:current-game";

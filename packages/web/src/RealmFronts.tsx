@@ -43,7 +43,7 @@ export function RealmFronts({ state, replay, selected, onCity, onApply, busy, au
         <button className="quiet-button small" type="button" disabled={!canEdit || shown.length === 0} onClick={() => setChecked(shown.map(({ city }) => city.id))}>표시 도시 선택</button>
         <button className="quiet-button small" type="button" disabled={checked.length === 0} onClick={() => setChecked([])}>선택 해제</button>
         <label>위임 정책 <select value={policy ?? ""} onChange={(event) => setPolicy((event.currentTarget.value || null) as DelegationPolicy | null)} data-testid="bulk-policy">
-          <option value="">직접 명령</option><option value="economy">경제</option><option value="military">군사</option><option value="balanced">균형</option>
+          <option value="">직접 조종</option><option value="economy">경제</option><option value="military">군사</option><option value="balanced">균형</option>
         </select></label>
         <button className="turn-button" type="button" disabled={!canEdit || targets.length === 0} data-testid="bulk-delegate"
           onClick={() => onApply({ type: "setCitiesDelegation", cityIds: targets, policy })}>{targets.length}곳 적용</button>
@@ -57,7 +57,7 @@ export function RealmFronts({ state, replay, selected, onCity, onApply, busy, au
         }} />}
         <button className="quiet-button small" type="button" aria-pressed={selected === city.id} onClick={() => onCity(city.id)}>{city.name}</button>
         <span>{front ? "적 접경" : "후방"} · {city.isSupplied ? "보급" : "미보급"}</span>
-        <span>{city.troops.toLocaleString("ko-KR")}명 · {city.delegationPolicy === null ? "직접" : "위임"}</span>
+        <span>{city.troops.toLocaleString("ko-KR")}명 · {city.delegationPolicy === null ? "직접 조종" : "책사 위임"}</span>
       </div>)}
     </div>
     {notable.length > 0 && <section className="front-reports"><h3>최근 영토와 보급</h3>

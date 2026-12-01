@@ -10,6 +10,7 @@ import {
   canPlaySound,
   combatAnimationDurationMs,
   DEFAULT_TURN_SPEED,
+  deriveGameControlMode,
   extractCombatAnimation,
   parseTurnSpeed,
   SFX_THROTTLE_MS,
@@ -162,4 +163,77 @@ test("presentBattleSummary maps victory, defense, defeat, and carryover headers 
   assert.equal(presentBattleSummary(base, "fac_yuan").header, "패배");
   assert.equal(presentBattleSummary({ ...base, winnerFactionId: "fac_yuan", loserFactionId: "fac_cao", capturedCity: false, cause: "routed" }, "fac_yuan").header, "방어 성공");
   assert.equal(presentBattleSummary({ ...base, winnerFactionId: "fac_yuan", loserFactionId: "fac_cao", capturedCity: false, cause: "timeLimit", carriedOver: true, outcomeForAttacker: "carryover" }, "fac_cao").header, "전투 이월 (다음 달 계속)");
+});
+
+test("deriveGameControlMode unifies owner, flow, phase and blocks manual auto-tick leaks", async () => {
+  const { scenario } = (await loadScenarioCatalog()).get("scen_guandu_realm_200");
+  const initial = createInitialState(scenario, "fac_cao");
+  const baseInput = {
+    state: initial,
+    advisorDelegated: true,
+    autoPlaying: true,
+    isApplying: false,
+    hasTurnBeat: false,
+    monthClosePending: false,
+    hasBattleSummary: false,
+    uiBlocked: false,
+  };
+
+  const advisorRunning = deriveGameControlMode(baseInput);
+  assert.equal(advisorRunning.owner, "advisor");
+  assert.equal(advisorRunning.flow, "running");
+  assert.equal(advisorRunning.systemPhase, "player_turn");
+  assert.equal(advisorRunning.canAutoTick, true);
+  assert.equal(advisorRunning.dataMode, "advisor-running");
+  assert.equal(advisorRunning.badgeLabel, "책사 위임 · 자동 진행 중 ▶");
+
+  const advisorPaused = deriveGameControlMode({ ...baseInput, autoPlaying: false });
+  assert.equal(advisorPaused.flow, "paused");
+  assert.equal(advisorPaused.canAutoTick, false);
+  assert.equal(advisorPaused.dataMode, "advisor-paused");
+  assert.equal(advisorPaused.badgeLabel, "책사 위임 · 일시정지 ⏸");
+
+  // Manual mode MUST keep flow paused and canAutoTick false even if autoPlaying flag were stale true.
+  const manualLeakGuard = deriveGameControlMode({ ...baseInput, advisorDelegated: false, autoPlaying: true });
+  assert.equal(manualLeakGuard.owner, "manual");
+  assert.equal(manualLeakGuard.flow, "paused");
+  assert.equal(manualLeakGuard.canAutoTick, false);
+  assert.equal(manualLeakGuard.dataMode, "manual-waiting");
+  assert.equal(manualLeakGuard.badgeLabel, "직접 조종 · 명령 대기");
+
+  // Non-interactive transition intervals.
+  const aiTurn = deriveGameControlMode({ ...baseInput, advisorDelegated: false, hasTurnBeat: true });
+  assert.equal(aiTurn.systemPhase, "ai_turn");
+  assert.equal(aiTurn.canAutoTick, false);
+  assert.equal(aiTurn.dataMode, "ai-turn");
+  assert.equal(aiTurn.badgeLabel, "타 세력 턴 진행 중");
+
+  const decisionWait = deriveGameControlMode({
+    ...baseInput,
+    state: { ...initial, pendingDecision: { kind: "strategy", order: { type: "approveStrategyPolicy", policy: "stabilize" } } },
+  });
+  assert.equal(decisionWait.systemPhase, "decision_wait");
+  assert.equal(decisionWait.canAutoTick, false);
+  assert.equal(decisionWait.dataMode, "decision-wait");
+
+  const battleSummary = deriveGameControlMode({ ...baseInput, hasBattleSummary: true });
+  assert.equal(battleSummary.systemPhase, "battle_summary");
+  assert.equal(battleSummary.canAutoTick, false);
+  assert.equal(battleSummary.dataMode, "battle-summary");
+  assert.equal(battleSummary.badgeLabel, "전투 결산 확인");
+
+  // Manual tactical battle switches effective owner to manual even during an advisor campaign.
+  const opened = stepGame(initial, {
+    type: "march",
+    sourceCityId: "city_guandu",
+    targetCityId: "city_ye",
+    generalId: "gen_caoren",
+    troops: 6_000,
+  }, createRng(809));
+  const manualBattle = stepGame(opened.nextState, { type: "setBattleControl", control: "manual" }, opened.nextRng);
+  const manualBattleMode = deriveGameControlMode({ ...baseInput, state: manualBattle.nextState });
+  assert.equal(manualBattleMode.owner, "manual");
+  assert.equal(manualBattleMode.flow, "paused");
+  assert.equal(manualBattleMode.canAutoTick, false);
+  assert.equal(manualBattleMode.badgeLabel, "직접 조종 · 명령 대기");
 });

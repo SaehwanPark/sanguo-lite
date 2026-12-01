@@ -9,10 +9,13 @@ import {
 } from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { loadScenarioCatalog, GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
+import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
 import {
   applyBrowserCommand,
+  canExecuteAutoTick,
   clearSavedGameSession,
   createBrowserSession,
+  deriveGameControlMode,
   hasSavedGameSession,
   readSavedReplay,
   readSavedGameSession,
@@ -436,4 +439,34 @@ test("browser session records prisonerLoyaltyRulesVersion and replays reward and
   assert.ok(restored !== null);
   assert.deepEqual(restored.state, browser.state);
   await auditBrowserReplay(browser.replay);
+});
+
+test("canExecuteAutoTick strictly permits auto-tick only for unblocked advisor running sessions", async () => {
+  const { scenario: realmScenario, source: realmSource } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const browser = await createBrowserSession(realmScenario, realmSource, 809, "fac_cao");
+  const runningMode = deriveGameControlMode({
+    state: browser.state,
+    advisorDelegated: true,
+    autoPlaying: true,
+    isApplying: false,
+    hasTurnBeat: false,
+    monthClosePending: false,
+    hasBattleSummary: false,
+    uiBlocked: false,
+  });
+  assert.equal(canExecuteAutoTick(browser, runningMode), true);
+
+  const dismissed = apply(browser, { type: "dismissAdvisor" }).session;
+  const manualMode = deriveGameControlMode({
+    state: dismissed.state,
+    advisorDelegated: false,
+    autoPlaying: true,
+    isApplying: false,
+    hasTurnBeat: false,
+    monthClosePending: false,
+    hasBattleSummary: false,
+    uiBlocked: false,
+  });
+  assert.equal(canExecuteAutoTick(dismissed, manualMode), false);
+  assert.equal(canExecuteAutoTick({ ...browser, monthProgress: { aiPolicy: "auto", defensePolicy: "player", factionIndex: 0, remainingCities: null, marched: false, battleCommands: 0 } }, runningMode), false);
 });

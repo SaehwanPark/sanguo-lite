@@ -28,10 +28,10 @@ export function AdvisorCourt({ state, disabled, apply, candidateRef }: {
   const quarter = state.quarterlyBriefing;
   const cooldown = faction.advisorCooldownTurns ?? 0;
   return <section className="strategy-briefing advisor-court" data-testid="advisor-court" data-state={advisor === undefined ? "manual" : "delegated"}>
-    <div className="subsection-heading"><span>{advisor === undefined ? "군주 친정" : `책사 · ${advisor.name}`}</span>
+    <div className="subsection-heading"><span>{advisor === undefined ? "직접 조종 (친정)" : `책사 위임 · ${advisor.name}`}</span>
       {advisor !== undefined && <small>{advisorStyleLabels[advisor.advisorStyle ?? "balanced"]} · 지력 {advisor.stats.intellect}</small>}</div>
     <div className="advisor-court-actions">
-      <label className="compact-select"><span>{advisor === undefined ? "임명할 장수" : "교체할 장수"}</span><select {...(candidateRef === undefined ? {} : { ref: candidateRef })} aria-label="책사 후보"
+      <label className="compact-select"><span>{advisor === undefined ? "위임할 책사" : "교체할 책사"}</span><select {...(candidateRef === undefined ? {} : { ref: candidateRef })} aria-label="책사 후보"
         value={choice?.id ?? ""} disabled={disabled || eligible.length === 0} data-testid="advisor-candidate" data-state={disabled ? "waiting" : "ready"}
         onChange={(event) => setSelected(event.currentTarget.value as GeneralId)}>
         {eligible.length === 0 && <option value="">후보 없음</option>}
@@ -41,9 +41,9 @@ export function AdvisorCourt({ state, disabled, apply, candidateRef }: {
       </select></label>
       <button type="button" className="quiet-button small" data-testid="assign-advisor" data-state={cooldown > 0 ? "cooldown" : "ready"}
         disabled={disabled || choice === undefined || cooldown > 0}
-        onClick={() => choice && apply({ type: "assignAdvisor", generalId: choice.id })}>{advisor === undefined ? "임명" : "교체"}</button>
+        onClick={() => choice && apply({ type: "assignAdvisor", generalId: choice.id })}>{advisor === undefined ? "책사에게 위임" : "책사 교체"}</button>
       {advisor !== undefined && <button type="button" className="quiet-button small" data-testid="dismiss-advisor" data-state="ready"
-        disabled={disabled} onClick={() => apply({ type: "dismissAdvisor" })}>해임</button>}
+        disabled={disabled} onClick={() => apply({ type: "dismissAdvisor" })}>직접 조종으로 전환</button>}
     </div>
     {cooldown > 0 && <p className="muted-note">재임명까지 {cooldown}개월</p>}
     <section className="quarterly-brief" aria-label="분기 보고" data-testid="quarterly-briefing" data-state={quarter === undefined ? "waiting" : "reported"} aria-live="polite">
@@ -88,13 +88,13 @@ export function AdvisorDelegationCard({
   return (
     <section
       className={`advisor-delegation-card${compact ? " compact" : ""}`}
-      aria-label="책사 자동 위임 현황"
+      aria-label="책사 위임 현황"
       data-testid="advisor-delegation-card"
       data-state={autoPlaying ? "playing" : "paused"}
     >
       <div className="subsection-heading">
-        <span>{advisor === undefined ? "책사 위임 중" : `${advisor.name} 위임 운영`}</span>
-        <small>{autoPlaying ? "자동 진행 중" : "일시 정지"} · {advisorStyleLabels[style]}</small>
+        <span>{advisor === undefined ? "책사 위임" : `책사 위임 · ${advisor.name}`}</span>
+        <small>{autoPlaying ? "자동 진행 중 ▶" : "일시정지 ⏸"} · {advisorStyleLabels[style]}</small>
       </div>
       <p className="advisor-delegation-stance" data-testid="advisor-delegation-stance">
         {currentIntent}
@@ -106,9 +106,9 @@ export function AdvisorDelegationCard({
       )}
       {!compact && (
         <div className="advisor-delegation-logs" data-testid="advisor-recent-summary">
-          <span className="eyebrow">최근 자동 실행 요약</span>
+          <span className="eyebrow">최근 위임 실행 요약</span>
           {recentLogs.length === 0
-            ? <p className="muted-note">자동 진행이 시작되면 책사의 내정·보급·출진 기록이 여기에 표시됩니다.</p>
+            ? <p className="muted-note">자동 진행이 켜지면 책사의 내정·보급·출진 기록이 여기에 표시됩니다.</p>
             : <ul>{recentLogs.map((entry, index) => <li key={index}>{entry}</li>)}</ul>}
         </div>
       )}
@@ -129,7 +129,7 @@ export function AdvisorDelegationCard({
           onClick={onDismissAdvisor}
           data-testid="advisor-card-dismiss"
         >
-          직접 조종(해임)
+          직접 조종으로 전환
         </button>
       </div>
     </section>
