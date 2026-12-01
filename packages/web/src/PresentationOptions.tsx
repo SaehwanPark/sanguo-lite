@@ -1,10 +1,55 @@
 import { useEffect, useRef } from "preact/hooks";
-import type { PresentationSettings, TurnSpeed } from "./presentation.js";
+import { TURN_SPEED_LABELS, TURN_SPEED_PRESETS, type PresentationSettings, type TurnSpeed } from "./presentation.js";
 
-export function SpeedPicker({ value, onChange }: { value: TurnSpeed; onChange: (speed: TurnSpeed) => void }) {
-  return <label className="speed-picker">진행 속도 <select value={value} onChange={(event) => onChange(event.currentTarget.value as TurnSpeed)} data-testid="turn-speed">
-    <option value="standard">표준</option><option value="fast">빠름</option><option value="instant">즉시</option>
-  </select></label>;
+/** Renders a 4-step snap slider and clickable preset labels (x1/x2/x4/x8). */
+export function SpeedPicker({
+  value,
+  onChange,
+  testId = "turn-speed",
+  compact = false,
+}: {
+  value: TurnSpeed;
+  onChange: (speed: TurnSpeed) => void;
+  testId?: string;
+  compact?: boolean;
+}) {
+  const index = Math.max(0, TURN_SPEED_PRESETS.indexOf(value));
+  return (
+    <div className={`speed-picker${compact ? " compact" : ""}`} data-testid={`${testId}-control`} data-state={value}>
+      <div className="speed-picker-header">
+        <span className="speed-picker-label">속도</span>
+        <span className="speed-picker-value" data-testid={`${testId}-value`}>{TURN_SPEED_LABELS[value]}</span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={TURN_SPEED_PRESETS.length - 1}
+        step={1}
+        value={index}
+        aria-label="진행 속도"
+        aria-valuetext={TURN_SPEED_LABELS[value]}
+        data-testid={testId}
+        onInput={(event) => {
+          const next = TURN_SPEED_PRESETS[event.currentTarget.valueAsNumber];
+          if (next !== undefined && next !== value) onChange(next);
+        }}
+      />
+      <div className="speed-steps" role="group" aria-label="배속 프리셋">
+        {TURN_SPEED_PRESETS.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            className={preset === value ? "is-active" : ""}
+            aria-pressed={preset === value}
+            data-testid={`${testId}-${preset}`}
+            onClick={() => onChange(preset)}
+          >
+            {TURN_SPEED_LABELS[preset]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function PresentationOptions({ settings, onChange, onClose }: {
