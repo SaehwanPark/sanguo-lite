@@ -1,6 +1,6 @@
 [package]
 name = "sanguo-lite"
-version = "1.12.0"
+version = "1.13.0"
 description = "A lightweight Three Kingdoms strategy game"
 authors = ["Sanguo Lite contributors"]
 edition = "2021"
