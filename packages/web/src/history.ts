@@ -214,6 +214,31 @@ export function summarizeDomainEvent(
     return `${cityName(event.cityId)} · ${generalName(event.generalId)} ${outcome} · 사신 ${generalName(event.envoyId)} · 금 ${signed(-event.goldSpent)}`;
   }
   if (event.type === "generalDiscovered" || event.type === "generalRecruited") return generalName(event.generalId);
+  if (event.type === "generalFateResolved") {
+    const fateText = event.fate === "captured" ? "포획" : event.fate === "kia" ? "전사" : "도주";
+    const destination = event.destinationCityId === undefined ? "" : ` (${cityName(event.destinationCityId)})`;
+    return `${generalName(event.generalId)} (${factionName(event.factionId)}) ${fateText}${destination}`;
+  }
+  if (event.type === "prisonerResolved") {
+    const result = event.disposition === "recruit"
+      ? event.success ? "등용 합류" : "등용 거절"
+      : event.disposition === "execute" ? "처형" : "석방";
+    return `${factionName(event.factionId)} · 포로 ${generalName(event.generalId)} ${result}`;
+  }
+  if (event.type === "rulerSucceeded") {
+    return `${factionName(event.factionId)} · ${generalName(event.previousRulerId)} 뒤를 이어 ${generalName(event.newRulerId)} 즉위`;
+  }
+  if (event.type === "generalRewarded") {
+    return `${factionName(event.factionId)} · ${generalName(event.generalId)} 포상 (충성 ${event.previousLoyalty}→${event.newLoyalty} · 금 -${formatNumber(event.goldSpent)})`;
+  }
+  if (event.type === "keyRetainerDesignated") {
+    const roleLabel = event.role === "retainer" ? "중신" : "태수";
+    const actionLabel = event.assigned ? "지정" : "해제";
+    return `${factionName(event.factionId)} · ${generalName(event.generalId)} ${roleLabel} ${actionLabel}`;
+  }
+  if (event.type === "generalLoyaltyAdjusted") {
+    return `${factionName(event.factionId)} · ${generalName(event.generalId)} 충성 ${event.previousLoyalty}→${event.newLoyalty}`;
+  }
   if (event.type === "eventTriggered") {
     const gameEvent = stateBefore?.events.find((candidate) => candidate.id === event.eventId)
       ?? stateAfter?.events.find((candidate) => candidate.id === event.eventId);

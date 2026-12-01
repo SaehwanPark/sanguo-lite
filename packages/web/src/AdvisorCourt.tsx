@@ -79,6 +79,12 @@ export function AdvisorDelegationCard({
   const style = advisor?.advisorStyle ?? "balanced";
   const quarter = state.quarterlyBriefing;
   const currentIntent = quarter === undefined ? styleSummaries[style] : intents[quarter.intent];
+  const lowLoyaltyGenerals = Object.values(state.generals)
+    .filter((general) => general.factionId === state.playerFactionId
+      && (general.status === undefined || general.status === "active")
+      && general.id !== faction?.rulerGeneralId
+      && general.loyalty < 75)
+    .sort((left, right) => left.loyalty - right.loyalty || left.id.localeCompare(right.id));
   return (
     <section
       className={`advisor-delegation-card${compact ? " compact" : ""}`}
@@ -93,6 +99,11 @@ export function AdvisorDelegationCard({
       <p className="advisor-delegation-stance" data-testid="advisor-delegation-stance">
         {currentIntent}
       </p>
+      {lowLoyaltyGenerals.length > 0 && (
+        <p className="loyalty-warning-alert" role="status" data-testid="loyalty-warning-alert">
+          충성도 주의 ({lowLoyaltyGenerals.map((general) => `${general.name} ${general.loyalty}`).join(", ")}) — 여유 자금 시 책사가 자동 포상합니다.
+        </p>
+      )}
       {!compact && (
         <div className="advisor-delegation-logs" data-testid="advisor-recent-summary">
           <span className="eyebrow">최근 자동 실행 요약</span>

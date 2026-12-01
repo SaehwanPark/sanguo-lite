@@ -6,6 +6,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { BattleId, BattleState, BattleSummary, CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import { coordinateKey, hexDistance } from "../../core/src/battle-map.js";
 import {
+  MAX_KEY_RETAINERS,
+  REWARD_GENERAL_GOLD,
+  isGeneralActive,
   isPlayerInvolvedBattleSummary,
   listBattleTargets,
   type BattleTargetAction,
@@ -14,6 +17,7 @@ import {
   previewNegotiation,
   estimateGeneralRecruitmentSuccessChance,
   estimateGeneralSearchSuccessChance,
+  estimatePrisonerRecruitChance,
   listLegalCommands,
   listRecruitableTroopCounts,
   maximumMarchTroops,
@@ -314,6 +318,12 @@ function labelForEvent(type: string): string {
     monthlySettlement: "월간 결산",
     citySupplyChanged: "보급 변화",
     battleRetreated: "퇴각",
+    generalFateResolved: "전후 처우",
+    prisonerResolved: "포로 처분",
+    rulerSucceeded: "군주 계승",
+    generalRewarded: "장수 포상",
+    keyRetainerDesignated: "중신·태수",
+    generalLoyaltyAdjusted: "충성 변동",
     turnAdvanced: "새 달 시작",
   };
   return labels[type] ?? type;
@@ -700,7 +710,8 @@ export function App() {
   const selectedGeneral = selectedCity === undefined || state === null
     ? undefined
     : Object.values(state.generals).find((general) => general.id === selectedGeneralId)
-      ?? Object.values(state.generals).find((general) => general.cityId === selectedCity.id && general.factionId === selectedCity.factionId);
+      ?? Object.values(state.generals).find((general) =>
+        general.cityId === selectedCity.id && general.factionId === selectedCity.factionId && isGeneralActive(general));
   const factionCityCount = state === null
     ? 0
     : Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).length;
@@ -784,7 +795,8 @@ export function App() {
     if (session === null || pageMode === "audit" || saveConflictRef.current || isApplyingRef.current) return;
     setTargetMode(null);
     if (command !== null) audio.consumeSelection();
-    if (monthClosePending && command !== null && command.type !== "endTurn" && command.type !== "advisorDecision") {
+    if (monthClosePending && command !== null && command.type !== "endTurn"
+      && command.type !== "advisorDecision" && command.type !== "resolvePrisoner") {
       audio.play("reject");
       setNotice("전투 후 월 마감을 이어가세요. 남은 상대 행동과 결산이 기다리고 있습니다.");
       return;
@@ -1558,6 +1570,8 @@ export function App() {
         <BattleSummaryModal
           summary={activeBattleSummary.summary}
           state={state}
+          apply={apply}
+          busy={isApplying}
           onConfirm={() => {
             const { summary, shouldResumeMonthClose } = activeBattleSummary;
             setPendingBattleSummary(null);
@@ -1833,12 +1847,30 @@ function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSele
   );
 }
 
+function generalRoleBadges(state: GameState, general: General): string[] {
+  const badges: string[] = [];
+  if (general.status === "dead") return ["전사"];
+  if (general.status === "captured") return ["포로"];
+  const faction = general.factionId === null ? undefined : state.factions[general.factionId];
+  if (faction === undefined) return badges;
+  if (faction.rulerGeneralId === general.id) badges.push("군주");
+  if (faction.activeAdvisorId === general.id) badges.push("책사");
+  if (faction.keyRetainerIds?.includes(general.id)) badges.push("중신");
+  if (state.cities[general.cityId]?.governorGeneralId === general.id) badges.push("태수");
+  return badges;
+}
+
 function PeopleView({ state, playerFactionId, selectedGeneralId, onSelectCity, onSelectGeneral, canJumpToCommands, onJumpToCommands, commandsRef }: { state: GameState; playerFactionId: FactionId; selectedGeneralId: GeneralId | null; onSelectCity: (cityId: CityId) => void; onSelectGeneral: (generalId: GeneralId) => void; canJumpToCommands: boolean; onJumpToCommands: () => void; commandsRef: { current: HTMLButtonElement | null } }) {
   const [query, setQuery] = useState("");
   const name = query.trim().toLocaleLowerCase("ko-KR");
-  const roster = Object.values(state.generals).filter((general) => general.isKnown || general.factionId !== null);
+  const roster = Object.values(state.generals).filter((general) =>
+    general.status !== "dead" && (general.isKnown || general.factionId !== null || (general.status === "captured" && general.capturedByFactionId === playerFactionId)));
   const generals = roster.filter((general) => general.name.toLocaleLowerCase("ko-KR").includes(name))
-    .sort((left, right) => left.cityId.localeCompare(right.cityId) || right.stats.charisma - left.stats.charisma);
+    .sort((left, right) => {
+      const leftCaptured = left.status === "captured" && left.capturedByFactionId === playerFactionId ? 0 : 1;
+      const rightCaptured = right.status === "captured" && right.capturedByFactionId === playerFactionId ? 0 : 1;
+      return leftCaptured - rightCaptured || left.cityId.localeCompare(right.cityId) || right.stats.charisma - left.stats.charisma;
+    });
   return (
     <div className="people-view" data-testid="general-roster">
       <div className="roster-controls">
@@ -1851,9 +1883,23 @@ function PeopleView({ state, playerFactionId, selectedGeneralId, onSelectCity, o
         {generals.map((general) => {
           const faction = general.factionId === null ? undefined : state.factions[general.factionId];
           const city = state.cities[general.cityId];
-          return <button type="button" className={`general-row ${general.id === selectedGeneralId ? "is-selected" : ""}`} key={general.id} aria-pressed={general.id === selectedGeneralId} onClick={() => { onSelectGeneral(general.id); if (faction?.id === playerFactionId) onSelectCity(general.cityId); }} data-testid={`general-${general.id}`} data-state={general.id === selectedGeneralId ? "selected" : general.id === state.factions[playerFactionId]?.rulerGeneralId ? "ruler" : faction === undefined ? "neutral" : "known"}>
+          const roles = generalRoleBadges(state, general);
+          const isCaptured = general.status === "captured";
+          const lowLoyalty = faction?.id === playerFactionId && isGeneralActive(general) && faction.rulerGeneralId !== general.id && general.loyalty < 75;
+          const locationLabel = isCaptured
+            ? `${state.factions[general.capturedByFactionId ?? ""]?.name ?? "아군"} 포로`
+            : `${faction?.name ?? "재야 인재"} · ${city?.name ?? "위치 미상"}`;
+          return <button type="button" className={`general-row ${general.id === selectedGeneralId ? "is-selected" : ""}`} key={general.id} aria-pressed={general.id === selectedGeneralId} onClick={() => { onSelectGeneral(general.id); if (faction?.id === playerFactionId) onSelectCity(general.cityId); }} data-testid={`general-${general.id}`} data-state={general.id === selectedGeneralId ? "selected" : isCaptured ? "captured" : general.id === state.factions[playerFactionId]?.rulerGeneralId ? "ruler" : faction === undefined ? "neutral" : "known"}>
               <span className="general-seal" style={{ borderColor: faction?.color ?? "#c29d64", color: faction?.color ?? "#c29d64" }}>{general.name.slice(0, 1)}</span>
-              <span className="general-name"><strong>{general.name}</strong><small>{faction?.name ?? "재야 인재"} · {city?.name ?? "위치 미상"}</small></span>
+              <span className="general-name">
+                <strong>{general.name}{roles.map((role) => <span key={role} className="role-tag">{role}</span>)}</strong>
+                <small>{locationLabel}</small>
+              </span>
+              {faction !== undefined && isGeneralActive(general) && (
+                <span className={`stat-mini loyalty-chip${lowLoyalty ? " is-low" : ""}`} data-testid={`general-loyalty-${general.id}`}>
+                  <b>{general.loyalty}</b><small>충</small>
+                </span>
+              )}
               <span className="stat-mini"><b>{general.stats.might}</b><small>무</small></span>
               <span className="stat-mini"><b>{general.stats.intellect}</b><small>지</small></span>
               <span className="stat-mini"><b>{general.stats.charisma}</b><small>매</small></span>
@@ -1955,6 +2001,32 @@ function PeopleInspector({ state, cityId, generalId, legal, apply, disabled, onS
   const playerFaction = state.factions[state.playerFactionId];
   const advisor = campaignAdvisor(state);
   const envoyRecruitment = state.campaignRules.recruitment === "envoys";
+  const selectedRoles = selectedGeneral === undefined ? [] : generalRoleBadges(state, selectedGeneral);
+  const isCapturedByPlayer = selectedGeneral !== undefined
+    && selectedGeneral.status === "captured"
+    && selectedGeneral.capturedByFactionId === state.playerFactionId;
+  const prisonerRecruitChance = isCapturedByPlayer && selectedGeneral !== undefined && !selectedGeneral.recruitRefused
+    ? estimatePrisonerRecruitChance(state, state.playerFactionId, selectedGeneral.id)
+    : null;
+  const isActiveOwnedOfficer = selectedGeneral !== undefined
+    && selectedGeneral.factionId === state.playerFactionId
+    && isGeneralActive(selectedGeneral)
+    && selectedGeneral.id !== playerFaction?.rulerGeneralId;
+  const isRetainer = selectedGeneral !== undefined && (playerFaction?.keyRetainerIds?.includes(selectedGeneral.id) ?? false);
+  const generalStationCity = selectedGeneral === undefined ? undefined : state.cities[selectedGeneral.cityId];
+  const isGovernor = selectedGeneral !== undefined && generalStationCity?.governorGeneralId === selectedGeneral.id;
+  const rewardCmd: GameCommand | null = isActiveOwnedOfficer && selectedGeneral !== undefined
+    ? { type: "rewardGeneral", generalId: selectedGeneral.id }
+    : null;
+  const rewardAvailable = rewardCmd !== null && !disabled && commandIsAvailable(legal, rewardCmd);
+  const retainerCmd: GameCommand | null = isActiveOwnedOfficer && selectedGeneral !== undefined
+    ? { type: "designateKeyRetainer", generalId: selectedGeneral.id, role: "retainer", assign: !isRetainer }
+    : null;
+  const retainerAvailable = retainerCmd !== null && !disabled && commandIsAvailable(legal, retainerCmd);
+  const governorCmd: GameCommand | null = isActiveOwnedOfficer && selectedGeneral !== undefined
+    ? { type: "designateKeyRetainer", generalId: selectedGeneral.id, role: "governor", assign: !isGovernor }
+    : null;
+  const governorAvailable = governorCmd !== null && !disabled && commandIsAvailable(legal, governorCmd);
 
   return (
     <div className="context-content people-inspector" data-testid="people-inspector">
@@ -1964,16 +2036,23 @@ function PeopleInspector({ state, cityId, generalId, legal, apply, disabled, onS
         <h3>{selectedGeneral?.name ?? "장수 명령"}</h3>
         <p>{selectedGeneral === undefined
           ? `${cityOwner?.name ?? "선택된 세력 없음"} · ${city?.name ?? "도시를 선택하세요"}`
-          : `${selectedGeneralFaction?.name ?? "재야 인재"} · ${state.cities[selectedGeneral.cityId]?.name ?? "위치 미상"}`}</p>
+          : isCapturedByPlayer
+            ? `${playerFaction?.name ?? "아군"} 포로 · 구금 중`
+            : `${selectedGeneralFaction?.name ?? "재야 인재"} · ${state.cities[selectedGeneral.cityId]?.name ?? "위치 미상"}`}</p>
       </div>
 
       {advisor !== undefined && <p className="muted-note" data-testid="current-advisor">책사 {advisor.name} · 지력 {advisor.stats.intellect}</p>}
       {selectedGeneral !== undefined && (
-        <section className="selected-person-card" data-testid="selected-general" data-state={selectedGeneralFaction === undefined ? "neutral" : "known"}>
+        <section className="selected-person-card" data-testid="selected-general" data-state={isCapturedByPlayer ? "captured" : selectedGeneralFaction === undefined ? "neutral" : "known"}>
           <span className="general-seal" style={{ borderColor: selectedGeneralFaction?.color ?? "#c29d64", color: selectedGeneralFaction?.color ?? "#c29d64" }}>{selectedGeneral.name.slice(0, 1)}</span>
           <div className="selected-person-main">
-            <strong>{selectedGeneral.name}</strong>
-            <small>열람 중인 장수 · {selectedGeneralFaction?.name ?? "재야 인재"} · {state.cities[selectedGeneral.cityId]?.name ?? "위치 미상"}</small>
+            <strong>{selectedGeneral.name}{selectedRoles.map((role) => <span key={role} className="role-tag">{role}</span>)}</strong>
+            <small>{isCapturedByPlayer ? "포로 구금 중" : `${selectedGeneralFaction?.name ?? "재야 인재"} · ${state.cities[selectedGeneral.cityId]?.name ?? "위치 미상"}`}</small>
+            {selectedGeneralFaction !== undefined && isGeneralActive(selectedGeneral) && (
+              <small className={isActiveOwnedOfficer && selectedGeneral.loyalty < 75 ? "loyalty-warning-text" : ""} data-testid="selected-general-loyalty">
+                충성 {selectedGeneral.loyalty}{isActiveOwnedOfficer && selectedGeneral.loyalty < 75 ? " · 이반 주의" : ""}
+              </small>
+            )}
           </div>
           <div className="selected-person-stats"><span>무 <b>{selectedGeneral.stats.might}</b></span><span>지 <b>{selectedGeneral.stats.intellect}</b></span><span>매 <b>{selectedGeneral.stats.charisma}</b></span></div>
         </section>
@@ -1983,6 +2062,49 @@ function PeopleInspector({ state, cityId, generalId, legal, apply, disabled, onS
         <AdvisorDelegationCard {...delegation} compact />
       ) : (
         <>
+          {isCapturedByPlayer && selectedGeneral !== undefined && (
+            <section className="people-command-feature prisoner-management" aria-label="포로 처분" data-testid="prisoner-actions">
+              <div className="people-feature-heading">
+                <div><span className="eyebrow">포로 처분</span><strong>{selectedGeneral.name}</strong></div>
+                <span className="feature-cost">{selectedGeneral.recruitRefused ? "등용 거절" : `등용 ${prisonerRecruitChance ?? 0}%`}</span>
+              </div>
+              <div className="loyalty-actions-grid">
+                {!selectedGeneral.recruitRefused && (
+                  <button type="button" className="secondary-button small" disabled={disabled} onClick={() => apply({ type: "resolvePrisoner", generalId: selectedGeneral.id, disposition: "recruit" })} data-testid="inspector-prisoner-recruit">
+                    등용 ({prisonerRecruitChance ?? 0}%)
+                  </button>
+                )}
+                <button type="button" className="quiet-button small" disabled={disabled} onClick={() => apply({ type: "resolvePrisoner", generalId: selectedGeneral.id, disposition: "execute" })} data-testid="inspector-prisoner-execute">
+                  처형
+                </button>
+                <button type="button" className="quiet-button small" disabled={disabled} onClick={() => apply({ type: "resolvePrisoner", generalId: selectedGeneral.id, disposition: "release" })} data-testid="inspector-prisoner-release">
+                  석방
+                </button>
+              </div>
+            </section>
+          )}
+
+          {isActiveOwnedOfficer && selectedGeneral !== undefined && (
+            <section className="people-command-feature loyalty-management" aria-label="포상 및 예우" data-testid="loyalty-management">
+              <div className="people-feature-heading">
+                <div><span className="eyebrow">포상 및 중신 예우</span><strong>{selectedGeneral.name}</strong></div>
+                <span className="feature-cost">중신 {(playerFaction?.keyRetainerIds?.length ?? 0)}/{MAX_KEY_RETAINERS}</span>
+              </div>
+              <button type="button" className="secondary-button people-action-button" disabled={!rewardAvailable} onClick={() => rewardCmd && apply(rewardCmd)} data-testid="reward-general" data-state={rewardAvailable ? "ready" : "disabled"}>
+                <strong>하사품 포상</strong>
+                <small>{selectedGeneral.rewardedThisTurn ? "이번 달 이미 포상함" : selectedGeneral.loyalty >= 100 ? "충성도 최대 (100)" : (playerFaction?.gold ?? 0) < REWARD_GENERAL_GOLD ? `금 ${REWARD_GENERAL_GOLD} 필요` : `충성 +12 · 금 ${REWARD_GENERAL_GOLD}`}</small>
+              </button>
+              <div className="loyalty-actions-grid">
+                <button type="button" className="quiet-button small" disabled={!retainerAvailable} onClick={() => retainerCmd && apply(retainerCmd)} data-testid="designate-retainer">
+                  {isRetainer ? "중신 해제" : "중신 지정 (분기 +4)"}
+                </button>
+                <button type="button" className="quiet-button small" disabled={!governorAvailable} onClick={() => governorCmd && apply(governorCmd)} data-testid="designate-governor">
+                  {isGovernor ? "태수 해제" : `${generalStationCity?.name ?? "도시"} 태수 지정`}
+                </button>
+              </div>
+            </section>
+          )}
+
           {!envoyRecruitment && <section className="people-command-feature" aria-label="장수 탐색">
             <div className="people-feature-heading"><div><span className="eyebrow">탐색 명령 도시</span><strong>{cityOwner?.name ?? "아군 도시를 선택하세요"} · {city?.name ?? "지도에서 선택"}</strong></div><span className="feature-cost">금 50</span></div>
             <label className="compact-select people-city-select"><span>탐색할 아군 도시</span><select ref={searchCityRef} aria-label="탐색할 아군 도시" value={city?.id ?? ""} disabled={playerCities.length === 0} onChange={(event) => onSelectCity(event.currentTarget.value as CityId)} data-testid="search-city">

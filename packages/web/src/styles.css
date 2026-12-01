@@ -804,4 +804,16 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .battle-summary-side p { margin: 0; font-size: var(--text-support); color: var(--cream); }
 .battle-summary-side p span { color: #d98e86; font-size: var(--text-small); }
 .battle-summary-fates { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(15, 24, 30, .55); display: grid; gap: 6px; }
-.battle-summary-fates ul { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; font-size: var(--text-support); }
+.battle-summary-fates ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: var(--text-support); }
+.prisoner-fate-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border: 1px solid rgba(201, 184, 145, .14); border-radius: 8px; background: rgba(10, 18, 23, .38); }
+.prisoner-fate-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.prisoner-fate-info span { color: #b5beb7; font-size: var(--text-small); }
+.prisoner-fate-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.prisoner-outcome-badge { padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(207, 172, 110, .35); color: var(--gold-bright); font-size: var(--text-small); }
+.prisoner-outcome-badge.refused { border-color: rgba(217, 115, 108, .4); color: #e28d85; }
+.role-tag { display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 999px; border: 1px solid rgba(207, 172, 110, .35); color: var(--gold-bright); font-size: 11px; font-weight: 500; vertical-align: middle; }
+.loyalty-chip.is-low b, .loyalty-warning-text { color: #e28d85; }
+.loyalty-management, .prisoner-management { display: grid; gap: 8px; }
+.loyalty-actions-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.loyalty-actions-grid button { flex: 1 1 0; }
+.loyalty-warning-alert { margin: 0; padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(226, 141, 133, .4); background: rgba(226, 141, 133, .1); color: #f0b1aa; font-size: var(--text-small); line-height: 1.4; }

@@ -331,6 +331,18 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       command: { type: "march", cityId: "city_xuchang" },
     });
     assert.equal(invalid.isError, true);
+
+    const prisoners = await callTool(client, "list_prisoners", { sessionId: integrated.value.sessionId });
+    assert.ok(Array.isArray(prisoners.value));
+    const retainerRes = await callTool(client, "apply_command", {
+      sessionId: integrated.value.sessionId,
+      command: { type: "designateKeyRetainer", generalId: "gen_tianfeng", role: "retainer", assign: true },
+    });
+    assert.equal(retainerRes.value.outcome.ok, true);
+    assert.ok(retainerRes.value.state.factions.fac_yuan.keyRetainerIds.includes("gen_tianfeng"));
+    const loyaltyAudit = await callTool(client, "export_replay", { sessionId: integrated.value.sessionId });
+    const auditedLoyalty = await callTool(client, "audit_replay", { replayJson: loyaltyAudit.value.json });
+    assert.equal(auditedLoyalty.value.matches, true);
   } finally {
     await client.close().catch(() => {});
   }

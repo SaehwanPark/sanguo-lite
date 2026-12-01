@@ -404,3 +404,36 @@ test("direct defense resumes the exact remaining month in the browser and MCP", 
   run(listLegalCommands(browser.state, browser.state.playerFactionId)[0]);
   assert.equal(manager.auditReplay(JSON.stringify(browser.replay)).value.matches, true);
 });
+
+test("browser session records prisonerLoyaltyRulesVersion and replays reward and retainer commands", async () => {
+  let browser = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  assert.equal(browser.replay.prisonerLoyaltyRulesVersion, 1);
+
+  const retained = apply(browser, {
+    type: "designateKeyRetainer",
+    generalId: "gen_xuhuang",
+    role: "retainer",
+    assign: true,
+  });
+  browser = retained.session;
+  assert.ok(browser.state.factions.fac_cao.keyRetainerIds.includes("gen_xuhuang"));
+
+  const gov = apply(browser, {
+    type: "designateKeyRetainer",
+    generalId: "gen_xunyu",
+    role: "governor",
+    assign: true,
+  });
+  browser = gov.session;
+  const xunyuCity = browser.state.generals.gen_xunyu.cityId;
+  assert.equal(browser.state.cities[xunyuCity].governorGeneralId, "gen_xunyu");
+
+  const reward = apply(browser, { type: "rewardGeneral", generalId: "gen_zhangliao" });
+  browser = reward.session;
+  assert.equal(browser.state.generals.gen_zhangliao.rewardedThisTurn, true);
+
+  const restored = await restoreBrowserSession(scenario, scenarioSource, browser.replay);
+  assert.ok(restored !== null);
+  assert.deepEqual(restored.state, browser.state);
+  await auditBrowserReplay(browser.replay);
+});
