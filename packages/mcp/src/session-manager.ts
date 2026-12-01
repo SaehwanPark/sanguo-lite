@@ -20,7 +20,7 @@ import { compactReplay, type ReplayCommand, type ReplayDocument, type ReplayEven
 export interface ScenarioAsset {
   readonly scenario: ScenarioData;
   readonly digest: string;
-  readonly previousRules?: ScenarioAsset;
+  readonly previousRules?: readonly ScenarioAsset[];
 }
 
 type SessionReplay = Omit<ReplayDocument, "commands" | "domainEvents" | "snapshots"> & {
@@ -55,7 +55,7 @@ export async function loadScenarioCatalog(): Promise<ReadonlyMap<string, Scenari
   const toAsset = ({ scenario, source }: { scenario: ScenarioData; source: string }): ScenarioAsset =>
     ({ scenario, digest: createHash("sha256").update(source).digest("hex") });
   return new Map([...campaigns].map(([id, campaign]) => [
-    id, { ...toAsset(campaign), ...(campaign.previousRules === undefined ? {} : { previousRules: toAsset(campaign.previousRules) }) },
+    id, { ...toAsset(campaign), ...(campaign.previousRules === undefined ? {} : { previousRules: campaign.previousRules.map(toAsset) }) },
   ]));
 }
 
@@ -287,7 +287,7 @@ export class GameSessionManager {
     if (current === undefined) {
       return { ok: false, error: `Replay references unknown scenario '${replay.scenarioId}'.` };
     }
-    const asset = current.previousRules?.digest === replay.scenarioDigest ? current.previousRules : current;
+    const asset = current.previousRules?.find(({ digest }) => digest === replay.scenarioDigest) ?? current;
     if (asset.digest !== replay.scenarioDigest) {
       return {
         ok: true,

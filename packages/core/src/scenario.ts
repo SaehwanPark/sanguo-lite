@@ -1,3 +1,4 @@
+import { advisorStyles } from "./model.js";
 import type {
   Brand,
   CampaignRules,
@@ -71,6 +72,7 @@ function parseCampaignRules(input: unknown, path: string, issues: SchemaIssue[])
     ...(value.strategyBriefing === undefined ? {} : {
       strategyBriefing: enumAt(value.strategyBriefing, `${path}.strategyBriefing`, issues, ["directives", "lookahead"]),
     }),
+    ...(value.advisorStyles === undefined ? {} : { advisorStyles: enumAt(value.advisorStyles, `${path}.advisorStyles`, issues, ["styles-v1"]) }),
     ...(value.cityActions === undefined ? {} : { cityActions: enumAt(value.cityActions, `${path}.cityActions`, issues, ["ap5"]) }),
     ...(value.recruitment === undefined ? {} : { recruitment: enumAt(value.recruitment, `${path}.recruitment`, issues, ["envoys"]) }),
   };
@@ -130,6 +132,7 @@ function parseGeneral(input: unknown, path: string, issues: SchemaIssue[]): Gene
     factionId,
     loyalty: integerAt(value.loyalty, `${path}.loyalty`, issues, 0, 100),
     isKnownAtStart,
+    ...(value.advisorStyle === undefined ? {} : { advisorStyle: enumAt(value.advisorStyle, `${path}.advisorStyle`, issues, advisorStyles) }),
     ...(appearance === undefined ? {} : { appearance: {
       year: integerAt(appearance.year, `${path}.appearance.year`, issues, 1, 9999),
       month: integerAt(appearance.month, `${path}.appearance.month`, issues, 1, 12),

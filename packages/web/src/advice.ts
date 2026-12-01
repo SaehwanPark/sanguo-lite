@@ -1,5 +1,5 @@
 import type { StrategyAssessment } from "../../core/src/strategy.js";
-import type { City, GameCommand, GameState, GeneralId, StrategyPolicy } from "../../core/src/model.js";
+import type { AdvisorStyle, City, GameCommand, GameState, GeneralId, StrategyPolicy } from "../../core/src/model.js";
 import { coordinateKey, findBattleObjectiveMove } from "../../core/src/battle-map.js";
 import {
   estimateBattleAttackCasualties, estimateBattleTacticSuccessChance, estimateCityImprovementIncomeChange, strategyAdvisor,
@@ -13,6 +13,10 @@ export interface Advice {
 
 export const strategyPolicyLabels: Record<StrategyPolicy, string> = {
   stabilize: "내정 안정", arm: "군비 확충", muster: "전선 집결",
+};
+
+export const advisorStyleLabels: Record<AdvisorStyle, string> = {
+  offensive: "패도·속전", domestic: "왕도·내실", defensive: "정병·수성", diplomatic: "종횡·모략", balanced: "균형·실리",
 };
 
 export function describeStrategyForecast(state: GameState, assessment: StrategyAssessment): string {

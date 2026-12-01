@@ -2,7 +2,7 @@ import { useMemo, useState } from "preact/hooks";
 import { defaultStrategyPolicy, planStrategyPolicy } from "../../core/src/automation.js";
 import { assessStrategyPolicies } from "../../core/src/strategy.js";
 import { strategyPolicies, type GameCommand, type GameState, type General, type StrategyPolicy } from "../../core/src/model.js";
-import { appearedThisMonth, campaignAdvisor, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
+import { advisorStyleLabels, appearedThisMonth, campaignAdvisor, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
 
 const number = new Intl.NumberFormat("ko-KR");
 
@@ -43,7 +43,7 @@ export function StrategyBriefing({ state, disabled, apply, recruits, onRecruit }
   const arrivals = recruits.filter((general) => appearedThisMonth(state, general));
   return <section className="strategy-briefing" aria-label="책사 전략 브리핑" data-testid="strategy-briefing"
     data-state={approved ? "approved" : recommended === null ? "unavailable" : "ready"}>
-    <div className="subsection-heading"><span>전략 브리핑</span><small>{advisor === undefined ? "책사" : `${advisor.name} · 지력 ${advisor.stats.intellect}`}</small></div>
+    <div className="subsection-heading"><span>전략 브리핑</span><small>{advisor === undefined ? "책사" : `${advisor.name} · 지력 ${advisor.stats.intellect}${advisor.advisorStyle === undefined ? "" : ` · ${advisorStyleLabels[advisor.advisorStyle]}`}`}</small></div>
     {recruits.length > 0 && <details className="recruitment-briefing" data-testid="recruitment-briefing" data-state={arrivals.length > 0 ? "new" : "available"}>
       <summary>{arrivals.length > 0
         ? `${state.cities[arrivals[0]!.cityId]?.name} · ${arrivals[0]!.name} 출현${arrivals.length > 1 ? ` 외 ${arrivals.length - 1}명` : ""}`
