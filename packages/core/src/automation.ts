@@ -2,7 +2,19 @@ import { advisorActive, canAskAdvisorDecision, decisiveBattle } from "./advisor-
 import { assessStrategyPolicies } from "./strategy.js";
 import { trainingDamageMultiplier } from "./city-actions.js";
 import { hexDistance } from "./battle-map.js";
-import { advisorProfile, defaultStrategyPolicy, estimateBattleAttackCasualties, listDelegatedActions, listLegalCommands, planStrategyPolicy, stepGame } from "./game.js";
+import {
+  REWARD_GENERAL_GOLD,
+  advisorProfile,
+  defaultStrategyPolicy,
+  estimateBattleAttackCasualties,
+  estimatePrisonerRecruitChance,
+  isGeneralActive,
+  listDelegatedActions,
+  listLegalCommands,
+  planStrategyPolicy,
+  stepGame,
+  strategyAdvisor,
+} from "./game.js";
 import type {
   AdvisorDecisionOrder,
   DomainError,
@@ -106,6 +118,36 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
   for (; factionIndex < factionIds.length; factionIndex += 1) {
     const factionId = factionIds[factionIndex]!;
     const aiState = { ...state, activeFactionId: factionId };
+    const prisonerAction = chooseAiPrisonerAction(aiState, factionId);
+    if (prisonerAction !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: prisonerAction },
+        progress: {
+          ...progress,
+          ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
+          factionIndex,
+          remainingCities,
+          marched,
+          battleCommands: 0,
+          ...(realm ? { marches } : {}),
+        },
+      };
+    }
+    const rewardAction = chooseRewardGeneralAction(aiState, factionId);
+    if (rewardAction !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: rewardAction },
+        progress: {
+          ...progress,
+          ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
+          factionIndex,
+          remainingCities,
+          marched,
+          battleCommands: 0,
+          ...(realm ? { marches } : {}),
+        },
+      };
+    }
     const legal = listLegalCommands(aiState, factionId);
     const cityIds = remainingCities ?? Object.values(state.cities)
       .filter((city) => city.factionId === factionId)
@@ -188,6 +230,10 @@ function nextCourtOrder(state: GameState, progress: MonthProgress): MonthCommand
         major = selected.troops >= 12_000 || state.factions[target.factionId]?.capitalCityId === target.id;
       }
     } else if (stage === 2) {
+      const reward = chooseRewardGeneralAction(state, player);
+      if (reward !== null) {
+        return { command: reward, progress: { ...progress, advisorStage: stage, battleCommands: 0 } };
+      }
       order = selectAdvisorRecruitment(state, player, legal);
       if (order?.type === "recruitGeneral") {
         const stats = state.generals[order.generalId]!.stats;
@@ -225,7 +271,7 @@ function selectAdvisorRecruitment(state: GameState, factionId: FactionId, legal:
     .sort((a, b) => quality(b.generalId) - quality(a.generalId) || a.generalId.localeCompare(b.generalId))[0];
   if (recruit === undefined) return undefined;
   const envoy = Object.values(state.generals).filter((general) => general.cityId === recruit.cityId
-    && general.factionId === factionId && !general.actedThisTurn).sort((a, b) => b.stats.charisma - a.stats.charisma || a.id.localeCompare(b.id))[0];
+    && general.factionId === factionId && isGeneralActive(general) && !general.actedThisTurn).sort((a, b) => b.stats.charisma - a.stats.charisma || a.id.localeCompare(b.id))[0];
   return envoy === undefined ? recruit : { ...recruit, offer: { envoyId: envoy.id, terms: "standard" as const } };
 }
 
@@ -253,7 +299,7 @@ export function nextRequestedAutoBattleCommand(state: GameState): GameCommand | 
 function flankOrders(state: GameState, action: FactionActionCommand): FactionActionCommand {
   if (state.campaignRules.tactics === undefined || action.type !== "march" || action.troops < 4_000) return action;
   const officers = Object.values(state.generals).filter((general) => general.id !== action.generalId
-    && general.cityId === action.sourceCityId && general.factionId === state.activeFactionId && !general.actedThisTurn)
+    && general.cityId === action.sourceCityId && general.factionId === state.activeFactionId && isGeneralActive(general) && !general.actedThisTurn)
     .sort((a, b) => b.stats.might - a.stats.might || a.id.localeCompare(b.id)).slice(0, action.troops >= 9_000 ? 2 : 1);
   const share = Math.floor(action.troops / (officers.length + 1) / 1_000) * 1_000;
   return officers.length === 0 ? action : { ...action, wings: officers.map(({ id }) => ({ generalId: id, troops: share })) };
@@ -367,10 +413,11 @@ function chooseAiCityAction(
   if (expansion && enemyCities.length === 0) {
     const threatens = (id: CityId) => state.cities[id]?.adjacentCityIds.some((neighbor) =>
       hostile(state, factionId, state.cities[neighbor]!.factionId)) ?? false;
-    const officers = Object.values(state.generals).filter((general) => general.cityId === cityId && general.factionId === factionId);
+    const officers = Object.values(state.generals).filter((general) =>
+      general.cityId === cityId && general.factionId === factionId && isGeneralActive(general));
     const transfer = officers.length >= 2 && legal.find((command) => command.type === "moveGeneral" && command.sourceCityId === cityId
       && threatens(command.targetCityId) && !Object.values(state.generals).some((general) =>
-        general.cityId === command.targetCityId && general.factionId === factionId));
+        general.cityId === command.targetCityId && general.factionId === factionId && isGeneralActive(general)));
     if (transfer) return transfer as Extract<FactionActionCommand, { type: "moveGeneral" }>;
     const reinforce = city.troops >= 12_000 && legal.find((command) => command.type === "transportTroops"
       && command.sourceCityId === cityId && command.count === 4_000 && threatens(command.targetCityId)
@@ -568,4 +615,50 @@ export function chooseAutomaticBattleCommand(
     return moves[0];
   }
   return { type: "endBattleTurn" };
+}
+
+function chooseAiPrisonerAction(state: GameState, factionId: FactionId): FactionActionCommand | null {
+  const prisoners = Object.values(state.generals)
+    .filter((general) => general.status === "captured" && general.capturedByFactionId === factionId)
+    .sort((left, right) => {
+      const rightBest = Math.max(right.stats.might, right.stats.intellect, right.stats.charisma);
+      const leftBest = Math.max(left.stats.might, left.stats.intellect, left.stats.charisma);
+      return rightBest - leftBest || left.id.localeCompare(right.id);
+    });
+  const prisoner = prisoners[0];
+  if (prisoner === undefined) return null;
+  const maxStat = Math.max(prisoner.stats.might, prisoner.stats.intellect, prisoner.stats.charisma);
+  const recruitChance = estimatePrisonerRecruitChance(state, factionId, prisoner.id) ?? 0;
+  if (!prisoner.recruitRefused && (maxStat >= 65 || recruitChance >= 45)) {
+    return { type: "resolvePrisoner", generalId: prisoner.id, disposition: "recruit" };
+  }
+  const style = strategyAdvisor(state, factionId)?.advisorStyle;
+  if (style === "offensive") {
+    return { type: "resolvePrisoner", generalId: prisoner.id, disposition: "execute" };
+  }
+  return { type: "resolvePrisoner", generalId: prisoner.id, disposition: "release" };
+}
+
+function chooseRewardGeneralAction(
+  state: GameState,
+  factionId: FactionId,
+): Extract<FactionActionCommand, { readonly type: "rewardGeneral" }> | null {
+  const faction = state.factions[factionId];
+  if (faction === undefined || faction.gold < REWARD_GENERAL_GOLD + 400) return null;
+  const candidates = Object.values(state.generals)
+    .filter((general) =>
+      general.factionId === factionId
+      && isGeneralActive(general)
+      && general.id !== faction.rulerGeneralId
+      && !general.rewardedThisTurn
+      && general.loyalty < 75,
+    )
+    .sort((left, right) => {
+      if (left.loyalty !== right.loyalty) return left.loyalty - right.loyalty;
+      const rightBest = Math.max(right.stats.might, right.stats.intellect, right.stats.charisma);
+      const leftBest = Math.max(left.stats.might, left.stats.intellect, left.stats.charisma);
+      return rightBest - leftBest || left.id.localeCompare(right.id);
+    });
+  const target = candidates[0];
+  return target === undefined ? null : { type: "rewardGeneral", generalId: target.id };
 }

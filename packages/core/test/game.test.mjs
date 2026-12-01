@@ -4,8 +4,10 @@ import test from "node:test";
 import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
 import { beginMonthClose, nextMonthCommand, planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
 import {
+  REWARD_GENERAL_GOLD,
   estimateCityImprovementIncomeChange,
   estimateDiplomacySuccessChance,
+  estimatePrisonerRecruitChance,
   isPlayerInvolvedBattleSummary,
   listLegalCommands,
   listRecruitableTroopCounts,
@@ -1136,4 +1138,277 @@ test("summarizeBattleEnd produces deterministic player and carryover summaries a
     const fatalSummary = summarizeBattleEnd(fatalBefore, fatalAfter.nextState, fatalAfter.events);
     assert.equal(fatalSummary?.remainingAttackerTroops, 0);
   }
+});
+
+test("defeated generals resolve deterministic fates, never die on timeLimit, and handle ruler succession", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const setup = {
+    ...initial,
+    cities: {
+      ...initial.cities,
+      city_chenliu: { ...initial.cities.city_chenliu, troops: 20_000, morale: 95 },
+      city_puyang: { ...initial.cities.city_puyang, factionId: "fac_yuan", troops: 200, morale: 5 },
+    },
+    generals: {
+      ...initial.generals,
+      gen_yanliang: { ...initial.generals.gen_yanliang, cityId: "city_puyang", factionId: "fac_yuan" },
+    },
+  };
+  const opened = stepGame(setup, {
+    type: "march",
+    sourceCityId: "city_chenliu",
+    targetCityId: "city_puyang",
+    generalId: "gen_caoren",
+    troops: 12_000,
+  }, createRng(700));
+  assert.equal(opened.ok, true);
+
+  // Auto-resolve the rout and assert generalFateResolved fired cleanly.
+  const battlePlan = planAutomaticBattleActions(opened.nextState, opened.nextRng);
+  assert.equal(battlePlan.ok, true);
+  assert.equal(battlePlan.nextState.phase, "strategy");
+  const allBattleEvents = battlePlan.commands.flatMap((cmd, idx) => {
+    const prev = battlePlan.commands.slice(0, idx).reduce(
+      (acc, c) => stepGame(acc.nextState, c, acc.nextRng),
+      { ok: true, nextState: opened.nextState, nextRng: opened.nextRng, events: [] },
+    );
+    return stepGame(prev.nextState, cmd, prev.nextRng).events ?? [];
+  });
+  const fateEvent = allBattleEvents.find((e) => e.type === "generalFateResolved");
+  assert.ok(fateEvent !== undefined);
+  assert.ok(["escaped", "captured", "kia"].includes(fateEvent.fate));
+
+  // Time-limit resolution on round 12 never sets status = "dead".
+  const timedBattle = {
+    ...opened.nextState,
+    battle: {
+      ...opened.nextState.battle,
+      round: 12,
+      formation: { control: "manual", road: "plain", objective: { q: 4, r: 2 }, stronghold: { q: 4, r: 2 }, attackerHeld: false },
+    },
+  };
+  const timedEnd = stepGame(timedBattle, { type: "endBattleTurn" }, createRng(42));
+  assert.equal(timedEnd.ok, true);
+  assert.equal(timedEnd.events.some((e) => e.type === "generalFateResolved" && e.fate === "kia"), false);
+
+  // Ruler loss in a multi-city faction triggers ruler succession to highest-charisma officer.
+  const successionSetup = {
+    ...initial,
+    cities: {
+      ...initial.cities,
+      city_chenliu: { ...initial.cities.city_chenliu, troops: 20_000, morale: 95 },
+      city_puyang: { ...initial.cities.city_puyang, factionId: "fac_yuan", troops: 200, morale: 5 },
+      city_ye: { ...initial.cities.city_ye, factionId: "fac_yuan", troops: 12_000 },
+    },
+    generals: {
+      ...initial.generals,
+      gen_yuanshang: { ...initial.generals.gen_yuanshang, cityId: "city_ye" },
+      gen_zhanghe: { ...initial.generals.gen_zhanghe, cityId: "city_ye" },
+      gen_gaolan: { ...initial.generals.gen_gaolan, cityId: "city_ye" },
+      gen_yuanshao: { ...initial.generals.gen_yuanshao, cityId: "city_puyang", factionId: "fac_yuan" },
+    },
+  };
+  const vsRuler = stepGame(successionSetup, {
+    type: "march",
+    sourceCityId: "city_chenliu",
+    targetCityId: "city_puyang",
+    generalId: "gen_caoren",
+    troops: 12_000,
+  }, createRng(100));
+  assert.equal(vsRuler.ok, true);
+  assert.equal(vsRuler.nextState.battle.defenderGeneralId, "gen_yuanshao");
+  // Find a seed step where gen_yuanshao is captured/kia (not escaped) and verify rulerSucceeded fires.
+  let foundSuccession = false;
+  for (let seedOffset = 1; seedOffset <= 80 && !foundSuccession; seedOffset += 1) {
+    const curState = {
+      ...vsRuler.nextState,
+      battle: {
+        ...vsRuler.nextState.battle,
+        units: {
+          ...vsRuler.nextState.battle.units,
+          gen_caoren: { ...vsRuler.nextState.battle.units.gen_caoren, position: { q: 2, r: 2 } },
+          gen_yuanshao: { ...vsRuler.nextState.battle.units.gen_yuanshao, position: { q: 3, r: 2 }, troops: 200 },
+        },
+      },
+    };
+    const res = stepGame(curState, { type: "attackBattleUnit", attackerGeneralId: "gen_caoren", targetGeneralId: "gen_yuanshao" }, createRng(seedOffset));
+    assert.equal(res.ok, true);
+    if (res.events.some((e) => e.type === "rulerSucceeded")) {
+      foundSuccession = true;
+      const ev = res.events.find((e) => e.type === "rulerSucceeded");
+      assert.equal(ev.factionId, "fac_yuan");
+      assert.equal(ev.previousRulerId, "gen_yuanshao");
+      assert.notEqual(res.nextState.factions.fac_yuan.rulerGeneralId, "gen_yuanshao");
+    }
+  }
+  assert.equal(foundSuccession, true);
+});
+
+test("prisoner disposition handles recruit, refusal, execute penalty, and release bonus", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const withPrisoner = {
+    ...initial,
+    generals: {
+      ...initial.generals,
+      gen_yanliang: {
+        ...initial.generals.gen_yanliang,
+        factionId: null,
+        cityId: "city_xuchang",
+        status: "captured",
+        capturedByFactionId: "fac_cao",
+        originFactionId: "fac_yuan",
+        loyalty: 50,
+        recruitRefused: false,
+      },
+      gen_wenchou: {
+        ...initial.generals.gen_wenchou,
+        factionId: null,
+        cityId: "city_xuchang",
+        status: "captured",
+        capturedByFactionId: "fac_cao",
+        originFactionId: "fac_yuan",
+        loyalty: 85,
+        recruitRefused: false,
+      },
+    },
+  };
+
+  const baseChance = estimatePrisonerRecruitChance(withPrisoner, "fac_cao", "gen_yanliang");
+  assert.ok(baseChance !== null && baseChance > 0 && baseChance <= 90);
+
+  // Executing lowers future recruit probability (-5 per execution).
+  const exec = stepGame(withPrisoner, { type: "resolvePrisoner", generalId: "gen_wenchou", disposition: "execute" }, createRng(10));
+  assert.equal(exec.ok, true);
+  assert.equal(exec.nextState.generals.gen_wenchou.status, "dead");
+  assert.equal(exec.nextState.factions.fac_cao.executionCount, 1);
+  assert.equal(estimatePrisonerRecruitChance(exec.nextState, "fac_cao", "gen_yanliang"), Math.max(15, baseChance - 5));
+
+  // Releasing returns prisoner to surviving origin faction (or free if eliminated) and eases execution penalty.
+  const rel = stepGame(exec.nextState, { type: "resolvePrisoner", generalId: "gen_yanliang", disposition: "release" }, exec.nextRng);
+  assert.equal(rel.ok, true);
+  assert.equal(rel.nextState.generals.gen_yanliang.status, "active");
+  assert.equal(rel.nextState.generals.gen_yanliang.factionId, "fac_yuan");
+  assert.equal(rel.nextState.factions.fac_cao.releaseCount, 1);
+  assert.equal(rel.nextState.factions.fac_cao.executionCount, 0);
+
+  // Recruiting can either succeed (becomes active in captor faction) or refuse (locks retry).
+  let sawSuccess = false;
+  let sawRefusal = false;
+  for (let s = 1; s <= 50 && (!sawSuccess || !sawRefusal); s += 1) {
+    const attempt = stepGame(withPrisoner, { type: "resolvePrisoner", generalId: "gen_yanliang", disposition: "recruit" }, createRng(s));
+    assert.equal(attempt.ok, true);
+    const ev = attempt.events.find((e) => e.type === "prisonerResolved");
+    assert.ok(ev !== undefined);
+    if (ev.success) {
+      sawSuccess = true;
+      assert.equal(attempt.nextState.generals.gen_yanliang.status, "active");
+      assert.equal(attempt.nextState.generals.gen_yanliang.factionId, "fac_cao");
+    } else {
+      sawRefusal = true;
+      assert.equal(attempt.nextState.generals.gen_yanliang.status, "captured");
+      assert.equal(attempt.nextState.generals.gen_yanliang.recruitRefused, true);
+      const retry = stepGame(attempt.nextState, { type: "resolvePrisoner", generalId: "gen_yanliang", disposition: "recruit" }, attempt.nextRng);
+      assert.equal(retry.ok, false);
+      assert.equal(retry.error.code, "prisoner-recruit-refused");
+    }
+  }
+  assert.ok(sawSuccess && sawRefusal);
+});
+
+test("loyalty reward, key retainers max 3, quarterly bonus, and advisor auto-rewarding behave deterministically", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const officers = Object.values(initial.generals)
+    .filter((g) => g.factionId === "fac_cao" && g.id !== initial.factions.fac_cao.rulerGeneralId)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  assert.ok(officers.length >= 4);
+
+  let state = {
+    ...initial,
+    month: 3,
+    factions: {
+      ...initial.factions,
+      fac_cao: { ...initial.factions.fac_cao, gold: 5_000 },
+    },
+    generals: {
+      ...initial.generals,
+      [officers[0].id]: { ...officers[0], loyalty: 62 },
+    },
+  };
+  let rng = createRng(55);
+
+  // Reward costs 200 gold, raises loyalty +12, and blocks duplicate reward same turn.
+  const rewarded = stepGame(state, { type: "rewardGeneral", generalId: officers[0].id }, rng);
+  assert.equal(rewarded.ok, true);
+  assert.equal(rewarded.nextState.generals[officers[0].id].loyalty, 74);
+  assert.equal(rewarded.nextState.factions.fac_cao.gold, 5_000 - REWARD_GENERAL_GOLD);
+  const dupReward = stepGame(rewarded.nextState, { type: "rewardGeneral", generalId: officers[0].id }, rewarded.nextRng);
+  assert.equal(dupReward.ok, false);
+  assert.equal(dupReward.error.code, "general-reward-unavailable");
+
+  // Assign up to 3 key retainers; 4th must be rejected.
+  state = rewarded.nextState;
+  rng = rewarded.nextRng;
+  for (let i = 0; i < 3; i += 1) {
+    const res = stepGame(state, { type: "designateKeyRetainer", generalId: officers[i].id, role: "retainer", assign: true }, rng);
+    assert.equal(res.ok, true);
+    state = res.nextState;
+    rng = res.nextRng;
+  }
+  const fourth = stepGame(state, { type: "designateKeyRetainer", generalId: officers[3].id, role: "retainer", assign: true }, rng);
+  assert.equal(fourth.ok, false);
+  assert.equal(fourth.error.code, "key-retainer-limit-reached");
+
+  // Un-honored low-loyalty officer in an isolated unsupplied city (city_runan) decays -2 at quarterly turn (month 3 -> month 4),
+  // while key retainer gains quarterly +4.
+  const lowId = officers[3].id;
+  state = {
+    ...state,
+    factions: {
+      ...state.factions,
+      fac_cao: { ...state.factions.fac_cao, capitalCityId: "city_chenliu" },
+    },
+    cities: {
+      ...state.cities,
+      city_xuchang: { ...state.cities.city_xuchang, factionId: "fac_yuan" },
+      city_ye: { ...state.cities.city_ye, factionId: "fac_yuan" },
+      city_runan: { ...state.cities.city_runan, factionId: "fac_cao", isSupplied: false, governorGeneralId: null },
+    },
+    generals: {
+      ...state.generals,
+      [lowId]: { ...state.generals[lowId], cityId: "city_runan", loyalty: 65, honoredThisTurn: false },
+      [officers[0].id]: { ...state.generals[officers[0].id], cityId: "city_chenliu", loyalty: 80 },
+    },
+  };
+  const ended = stepGame(state, { type: "endTurn" }, rng);
+  assert.equal(ended.ok, true);
+  assert.equal(ended.nextState.month, 4);
+  assert.equal(ended.nextState.generals[officers[0].id].loyalty, 84);
+  assert.equal(ended.nextState.generals[lowId].loyalty, 63);
+  assert.equal(ended.nextState.generals[officers[0].id].rewardedThisTurn, false);
+
+  // Advisor auto-rewarding & AI prisoner resolution in nextMonthCommand.
+  const lowAi = Object.values(initial.generals).find((g) => g.factionId === "fac_yuan" && g.id !== initial.factions.fac_yuan.rulerGeneralId);
+  const autoState = {
+    ...initial,
+    factions: {
+      ...initial.factions,
+      fac_yuan: { ...initial.factions.fac_yuan, gold: 2_000 },
+    },
+    generals: {
+      ...initial.generals,
+      [lowAi.id]: { ...lowAi, loyalty: 60 },
+      gen_xuhuang: {
+        ...initial.generals.gen_xuhuang,
+        factionId: null,
+        status: "captured",
+        capturedByFactionId: "fac_yuan",
+        originFactionId: "fac_cao",
+        recruitRefused: true,
+      },
+    },
+  };
+  const aiMonthCmd = nextMonthCommand(autoState, beginMonthClose("auto", "automatic"));
+  assert.ok(aiMonthCmd !== null && aiMonthCmd.command.type === "aiAction");
+  assert.equal(aiMonthCmd.command.factionId, "fac_yuan");
+  assert.equal(aiMonthCmd.command.command.type, "resolvePrisoner");
 });

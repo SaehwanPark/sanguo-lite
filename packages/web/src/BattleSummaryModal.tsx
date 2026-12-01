@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "preact/hooks";
-import type { BattleSummary, FactionId, GameState } from "../../core/src/model.js";
+import { estimatePrisonerRecruitChance } from "../../core/src/game.js";
+import type { BattleSummary, FactionId, GameCommand, GameState } from "../../core/src/model.js";
 
 const number = new Intl.NumberFormat("ko-KR");
 
@@ -63,10 +64,14 @@ export function BattleSummaryModal({
   summary,
   state,
   onConfirm,
+  apply,
+  busy = false,
 }: {
   summary: BattleSummary;
   state: GameState;
   onConfirm: () => void;
+  apply?: (command: GameCommand) => void;
+  busy?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -87,6 +92,13 @@ export function BattleSummaryModal({
   const defenderFaction = state.factions[summary.defenderFactionId]?.name ?? "수비군";
   const attackerLoss = Math.max(0, summary.initialAttackerTroops - summary.remainingAttackerTroops);
   const defenderLoss = Math.max(0, summary.initialDefenderTroops - summary.remainingDefenderTroops);
+  const hasUnresolvedPrisoner = summary.generalFates.some((entry) => {
+    const general = state.generals[entry.generalId];
+    return entry.fate === "captured"
+      && general?.status === "captured"
+      && general.capturedByFactionId === state.playerFactionId;
+  });
+  const confirmBlocked = hasUnresolvedPrisoner || busy;
 
   return (
     <dialog
@@ -102,7 +114,7 @@ export function BattleSummaryModal({
         if ((event.key === "Enter" || event.key === " ")
           && !(event.target instanceof HTMLButtonElement)) {
           event.preventDefault();
-          onConfirm();
+          if (!confirmBlocked) onConfirm();
         }
       }}
     >
@@ -147,13 +159,82 @@ export function BattleSummaryModal({
           <p className="muted-note">전투 참여 장수의 도주·포획·전사 변동이 없습니다.</p>
         ) : (
           <ul>
-            {summary.generalFates.map((entry) => (
-              <li key={entry.generalId}>
-                <strong>{state.generals[entry.generalId]?.name ?? entry.generalId}</strong>
-                <span> ({state.factions[entry.factionId]?.name ?? "무소속"}) · {fateLabels[entry.fate]}</span>
-              </li>
-            ))}
+            {summary.generalFates.map((entry) => {
+              const general = state.generals[entry.generalId];
+              const isPlayerPrisoner = entry.fate === "captured"
+                && general?.status === "captured"
+                && general.capturedByFactionId === state.playerFactionId;
+              const wasCapturedAndResolved = entry.fate === "captured"
+                && general !== undefined
+                && general.status !== "captured"
+                && apply !== undefined;
+              const recruitChance = isPlayerPrisoner && general !== undefined && !general.recruitRefused
+                ? estimatePrisonerRecruitChance(state, state.playerFactionId, general.id)
+                : null;
+              return (
+                <li key={entry.generalId} className="prisoner-fate-row" data-testid={`battle-fate-${entry.generalId}`} data-state={general?.status ?? entry.fate}>
+                  <div className="prisoner-fate-info">
+                    <strong>{general?.name ?? entry.generalId}</strong>
+                    <span>
+                      ({state.factions[entry.factionId]?.name ?? "무소속"}) · {fateLabels[entry.fate]}
+                      {general !== undefined && entry.fate === "captured" && ` · 무 ${general.stats.might} / 지 ${general.stats.intellect} / 매 ${general.stats.charisma}`}
+                    </span>
+                  </div>
+                  {isPlayerPrisoner && apply !== undefined && general !== undefined && (
+                    <div className="prisoner-fate-actions" data-testid={`prisoner-actions-${entry.generalId}`}>
+                      {!general.recruitRefused ? (
+                        <button
+                          type="button"
+                          className="secondary-button small"
+                          disabled={busy}
+                          onClick={() => apply({ type: "resolvePrisoner", generalId: entry.generalId, disposition: "recruit" })}
+                          data-testid={`prisoner-recruit-${entry.generalId}`}
+                        >
+                          등용 ({recruitChance ?? 0}%)
+                        </button>
+                      ) : (
+                        <span className="prisoner-outcome-badge refused" data-testid={`prisoner-refused-${entry.generalId}`}>등용 거절</span>
+                      )}
+                      <button
+                        type="button"
+                        className="quiet-button small"
+                        disabled={busy}
+                        onClick={() => apply({ type: "resolvePrisoner", generalId: entry.generalId, disposition: "execute" })}
+                        data-testid={`prisoner-execute-${entry.generalId}`}
+                      >
+                        처형
+                      </button>
+                      <button
+                        type="button"
+                        className="quiet-button small"
+                        disabled={busy}
+                        onClick={() => apply({ type: "resolvePrisoner", generalId: entry.generalId, disposition: "release" })}
+                        data-testid={`prisoner-release-${entry.generalId}`}
+                      >
+                        석방
+                      </button>
+                    </div>
+                  )}
+                  {wasCapturedAndResolved && general !== undefined && (
+                    <span className="prisoner-outcome-badge" data-testid={`prisoner-outcome-${entry.generalId}`}>
+                      {general.status === "active" && general.factionId === state.playerFactionId
+                        ? `등용 합류 (충성 ${general.loyalty})`
+                        : general.status === "dead"
+                          ? "처형됨"
+                          : general.factionId !== null
+                            ? `석방됨 (${state.factions[general.factionId]?.name ?? "원소속"} 복귀)`
+                            : "석방됨 (재야)"}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
+        )}
+        {hasUnresolvedPrisoner && (
+          <p className="muted-note loyalty-warning-text" data-testid="prisoner-resolution-required">
+            포획한 포로를 등용·처형·석방 중 하나로 처분한 뒤 확인할 수 있습니다.
+          </p>
         )}
       </section>
 
@@ -162,6 +243,7 @@ export function BattleSummaryModal({
           ref={confirmRef}
           type="button"
           className="turn-button"
+          disabled={confirmBlocked}
           onClick={onConfirm}
           data-testid="confirm-battle-summary"
         >

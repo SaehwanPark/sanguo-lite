@@ -3,7 +3,18 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { gunzipSync, gzipSync } from "node:zlib";
 import * as z from "zod/v4";
 import { campaignDifficulties, strategyPolicies, type GameCommand } from "../../core/src/model.js";
-import { advisorDecisionSchema, assignAdvisorSchema, dismissAdvisorSchema, endTurnSchema, GameSessionManager, loadScenarioCatalog, recruitGeneralCommandSchema } from "./session-manager.js";
+import {
+  advisorDecisionSchema,
+  assignAdvisorSchema,
+  designateKeyRetainerSchema,
+  dismissAdvisorSchema,
+  endTurnSchema,
+  GameSessionManager,
+  loadScenarioCatalog,
+  recruitGeneralCommandSchema,
+  resolvePrisonerSchema,
+  rewardGeneralSchema,
+} from "./session-manager.js";
 
 const gameCommandSchema = z.discriminatedUnion("type", [
   assignAdvisorSchema, dismissAdvisorSchema, advisorDecisionSchema,
@@ -22,6 +33,9 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
   recruitGeneralCommandSchema,
+  resolvePrisonerSchema,
+  rewardGeneralSchema,
+  designateKeyRetainerSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),
@@ -77,6 +91,15 @@ function createGameServer(manager: GameSessionManager): McpServer {
       inputSchema: z.object({ sessionId: z.string().min(1), factionId: z.string().min(1) }),
     },
     async ({ sessionId, factionId }) => serviceResult(manager.listLegalCommands(sessionId, factionId)),
+  );
+
+  server.registerTool(
+    "list_prisoners",
+    {
+      description: "List captured enemy generals held by a faction along with recruitment probabilities.",
+      inputSchema: z.object({ sessionId: z.string().min(1), factionId: z.string().min(1).optional() }),
+    },
+    async ({ sessionId, factionId }) => serviceResult(manager.listPrisoners(sessionId, factionId as never)),
   );
 
   server.registerTool(

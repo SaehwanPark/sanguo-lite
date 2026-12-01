@@ -142,6 +142,7 @@ export async function createBrowserSession(
     activeFactionId: playerFactionId,
     ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
     diplomacyRetryRulesVersion: 1,
+    prisonerLoyaltyRulesVersion: 1,
     commands: [],
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -175,6 +176,7 @@ export async function restoreBrowserSession(
       if (entry.index !== index) return null;
       const result = stepGame(state, entry.command, rng, {
         diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
+        prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
       });
       const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (!sameJson(outcome, entry.outcome)) return null;
@@ -261,7 +263,8 @@ export function* advanceBrowserCommand(
       monthProgress: { ...(current.monthProgress ?? beginMonthClose("auto", defensePolicy, command?.type === "endTurn" ? command.delegateRemaining : undefined)), defensePolicy },
     };
   } else if (command !== null) {
-    if (current.monthProgress !== null && current.state.phase === "strategy" && command.type !== "advisorDecision") {
+    if (current.monthProgress !== null && current.state.phase === "strategy"
+      && command.type !== "advisorDecision" && command.type !== "resolvePrisoner") {
       return "월 마감을 이어간 뒤 다른 전략 명령을 실행할 수 있습니다.";
     }
     const result = applyBoundary(current, command, false, current.monthProgress);
@@ -333,7 +336,10 @@ function appendCommand(
   command: GameCommand,
 ): { readonly session: BrowserGameSession; readonly outcome: ReplayOutcome; readonly events: readonly DomainEvent[] } {
   const commandIndex = session.replay.commands.length;
-  const result = stepGame(session.state, command, session.rng);
+  const result = stepGame(session.state, command, session.rng, {
+    diplomacyRetryCooldown: session.replay.diplomacyRetryRulesVersion === 1,
+    prisonerLoyaltyRules: session.replay.prisonerLoyaltyRulesVersion === 1,
+  });
   const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
   const nextState = result.ok ? result.nextState : session.state;
   const nextRng = result.ok ? result.nextRng : session.rng;
