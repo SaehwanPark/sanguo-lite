@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { listBattleTargets, listLegalCommands, stepGame, estimateBattleAttackCasualties } from "../../../dist/packages/core/src/game.js";
+import { planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
 import { createRng } from "../../../dist/packages/core/src/rng.js";
 import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
@@ -31,6 +32,9 @@ test("four road types open different complete battlefields", () => {
       const { formation, tiles, units, defenderGeneralId } = battle.nextState.battle;
       assert.equal(new Set(tiles.map(({ terrain }) => terrain)).size, 5);
       assert.deepEqual(units[defenderGeneralId].position, formation.stronghold);
+      assert.deepEqual(formation.objective, formation.stronghold);
+      assert.equal(formation.objectives.filter((entry) => entry.isVictoryObjective && entry.kind === "castle").length, 1);
+      assert.ok(formation.objectives.some((entry) => !entry.isVictoryObjective && entry.kind === "outpost"));
       assert.ok(tiles.some(({ position, terrain }) => terrain === "fort"
         && position.q === formation.stronghold.q && position.r === formation.stronghold.r));
       used.add(road.terrain);
@@ -146,4 +150,79 @@ test("only living defenders at the stronghold regain morale at the round boundar
   const { stronghold, ...legacyFormation } = battle.formation;
   const legacyState = { ...state, battle: { ...state.battle, formation: legacyFormation } };
   assert.equal(stepGame(legacyState, { type: "endBattleTurn" }, ready.nextRng).nextState.battle.units[defender.generalId].morale, 98);
+});
+
+test("occupying a tactical outpost grants cover and morale without ending the battle, unlike the castle", () => {
+  const opened = stepGame(createInitialState(scenario, "fac_cao"), march, createRng(809));
+  const ready = stepGame(opened.nextState, { type: "setBattleControl", control: "manual" }, opened.nextRng);
+  const { battle } = ready.nextState;
+  const outpost = battle.formation.objectives.find((entry) => !entry.isVictoryObjective);
+  assert.ok(outpost);
+
+  // Attacker holding tactical outpost through defender turn does NOT win the battle, and regains +3 morale.
+  const atOutpost = {
+    ...ready.nextState,
+    battle: {
+      ...battle,
+      units: {
+        ...battle.units,
+        gen_caochun: { ...battle.units.gen_caochun, position: { q: outpost.q, r: outpost.r }, morale: 70 },
+      },
+    },
+  };
+  const afterAttackerTurn = stepGame(atOutpost, { type: "endBattleTurn" }, ready.nextRng);
+  assert.equal(afterAttackerTurn.nextState.battle.formation.attackerHeld, false);
+  const afterDefenderTurn = stepGame(afterAttackerTurn.nextState, { type: "endBattleTurn" }, afterAttackerTurn.nextRng);
+  assert.equal(afterDefenderTurn.nextState.phase, "battle");
+  assert.equal(afterDefenderTurn.nextState.battle.round, 2);
+  assert.equal(afterDefenderTurn.nextState.battle.units.gen_caochun.morale, 73);
+
+  // Tactical outpost reduces incoming attack casualties compared to plain terrain, matching preview.
+  const defenderId = battle.defenderGeneralId;
+  const plainPos = { q: 1, r: 3 };
+  const plainAttackState = {
+    ...ready.nextState,
+    battle: {
+      ...battle,
+      activeFactionId: battle.defenderFactionId,
+      units: {
+        ...battle.units,
+        gen_caochun: { ...battle.units.gen_caochun, position: plainPos },
+        [defenderId]: { ...battle.units[defenderId], position: { q: 2, r: 3 } },
+      },
+    },
+  };
+  const outpostAttackState = {
+    ...ready.nextState,
+    battle: {
+      ...battle,
+      activeFactionId: battle.defenderFactionId,
+      units: {
+        ...battle.units,
+        gen_caochun: { ...battle.units.gen_caochun, position: { q: outpost.q, r: outpost.r } },
+        [defenderId]: { ...battle.units[defenderId], position: { q: outpost.q + 1, r: outpost.r } },
+      },
+    },
+  };
+  const plainEstimate = estimateBattleAttackCasualties(plainAttackState, defenderId, "gen_caochun", false);
+  const outpostEstimate = estimateBattleAttackCasualties(outpostAttackState, defenderId, "gen_caochun", false);
+  assert.ok(outpostEstimate.maximum < plainEstimate.maximum);
+  const resolvedOutpostHit = stepGame(
+    outpostAttackState,
+    { type: "attackBattleUnit", attackerGeneralId: defenderId, targetGeneralId: "gen_caochun" },
+    ready.nextRng,
+  );
+  const hitCasualties = resolvedOutpostHit.events[0].casualties;
+  assert.ok(hitCasualties >= outpostEstimate.minimum && hitCasualties <= outpostEstimate.maximum);
+
+  // Legacy replay option preserves old outpost objective behavior.
+  const legacyOpened = stepGame(createInitialState(scenario, "fac_cao"), march, createRng(809), { battleObjectiveRules: false });
+  assert.equal(legacyOpened.nextState.battle.formation.objectives, undefined);
+  assert.deepEqual(legacyOpened.nextState.battle.formation.objective, { q: outpost.q, r: outpost.r });
+
+  // Automatic formation AI pushes past the outpost toward the castle / enemy force and resolves deterministically.
+  const aiPlan = planAutomaticBattleActions(opened.nextState, opened.nextRng);
+  assert.equal(aiPlan.ok, true);
+  assert.notEqual(aiPlan.nextState.phase, "battle");
+  assert.ok(aiPlan.commands.some((command) => command.type === "moveBattleUnit"));
 });

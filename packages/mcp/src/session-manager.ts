@@ -106,6 +106,7 @@ export class GameSessionManager {
       ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
       diplomacyRetryRulesVersion: 1,
       prisonerLoyaltyRulesVersion: 1,
+      battleObjectiveRulesVersion: 1,
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -235,6 +236,7 @@ export class GameSessionManager {
     const result = stepGame(session.state, command, session.rng, {
       diplomacyRetryCooldown: session.replay.diplomacyRetryRulesVersion === 1,
       prisonerLoyaltyRules: session.replay.prisonerLoyaltyRulesVersion === 1,
+      battleObjectiveRules: session.replay.battleObjectiveRulesVersion === 1,
     });
     const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
     session.replay.commands.push({ index: commandIndex, command, outcome });
@@ -373,6 +375,7 @@ export class GameSessionManager {
       const result = stepGame(state, recorded.command, rng, {
         diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
         prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
+        battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,
       });
       const actualOutcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (stableJson(recorded.outcome) !== stableJson(actualOutcome)) {
@@ -514,6 +517,7 @@ const replaySchema = z.object({
   difficulty: z.enum(campaignDifficulties).optional(),
   diplomacyRetryRulesVersion: z.literal(1).optional(),
   prisonerLoyaltyRulesVersion: z.literal(1).optional(),
+  battleObjectiveRulesVersion: z.literal(1).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),
     command: replayCommandSchema,

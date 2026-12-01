@@ -164,10 +164,18 @@ export type BattleTerrain = "plain" | "forest" | "hill" | "river" | "fort";
 export type BattlefieldKind = "plain" | "mountain" | "crossing" | "fortress";
 export type BattleControl = "manual" | "automatic";
 
+export interface BattlefieldObjective {
+  readonly q: number;
+  readonly r: number;
+  readonly kind: "castle" | "outpost";
+  readonly isVictoryObjective: boolean;
+}
+
 export interface BattlefieldLayout {
   readonly kind: BattlefieldKind;
   readonly objective: HexCoordinate;
   readonly stronghold?: HexCoordinate;
+  readonly objectives?: readonly BattlefieldObjective[];
   readonly attacker: readonly HexCoordinate[];
   readonly defender: readonly HexCoordinate[];
   readonly terrain: readonly (HexCoordinate & { readonly terrain: BattleTerrain })[];
@@ -187,6 +195,7 @@ export interface FormationBattle {
   readonly kind: BattlefieldKind;
   readonly objective: HexCoordinate;
   readonly stronghold?: HexCoordinate;
+  readonly objectives?: readonly BattlefieldObjective[];
   readonly control: "pending" | BattleControl;
   readonly attackerHeld: boolean;
 }

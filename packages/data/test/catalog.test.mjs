@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
+import { loadCampaignCatalog } from "../../../dist/packages/data/src/catalog.js";
 import { loadScenarioCatalog, GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
 import { assessStrategyPolicies, strategySearchDepth } from "../../../dist/packages/core/src/strategy.js";
 import { listLegalCommands, planStrategyPolicy, previewGeneralRecruitment, stepGame, strategyAdvisor } from "../../../dist/packages/core/src/game.js";
@@ -412,4 +413,32 @@ test("a ruler can dismiss an advisor, fill leftover AP, and reappoint after thre
   assert.equal(state.factions.fac_cao.advisorCooldownTurns, 0);
   assert.ok(manager.exportReplay(sessionId).value.replay.commands.some(({ command }) => command.type === "delegateRemaining"));
   assert.equal(manager.auditReplay(manager.exportReplay(sessionId, "compact").value.json).value.matches, true);
+});
+
+test("battlefields validation requires exactly one castle victory objective per layout", async () => {
+  const campaignsDir = new URL("../campaigns/", import.meta.url);
+  const legacySource = await readFile(new URL("../scenarios/guandu-200.json", import.meta.url), "utf8");
+  const index = JSON.parse(await readFile(new URL("index.json", campaignsDir), "utf8"));
+  const fileNames = new Set(["guandu-local-map.json"]);
+  for (const world of index.worlds) {
+    for (const key of ["placement", "map", "generals", "battlefields", "cityEvents"]) {
+      if (world[key]) fileNames.add(world[key]);
+    }
+  }
+  const sources = { "index.json": JSON.stringify(index) };
+  for (const file of fileNames) {
+    sources[file] = await readFile(new URL(file, campaignsDir), "utf8");
+  }
+  const validBattlefields = JSON.parse(sources["battlefields-v1.json"]);
+  const noVictory = structuredClone(validBattlefields);
+  noVictory.layouts[0].objectives[0].isVictoryObjective = false;
+  noVictory.layouts[0].objectives[0].kind = "outpost";
+  assert.throws(() => loadCampaignCatalog(legacySource, { ...sources, "battlefields-v1.json": JSON.stringify(noVictory) }),
+    /exactly one castle victory objective/);
+
+  const twoVictories = structuredClone(validBattlefields);
+  twoVictories.layouts[0].objectives[1].isVictoryObjective = true;
+  twoVictories.layouts[0].objectives[1].kind = "castle";
+  assert.throws(() => loadCampaignCatalog(legacySource, { ...sources, "battlefields-v1.json": JSON.stringify(twoVictories) }),
+    /exactly one castle victory objective/);
 });

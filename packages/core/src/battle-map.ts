@@ -1,6 +1,19 @@
-import type { BattleState, BattleTerrain, BattleUnit, GameCommand, GameState, GeneralId, HexCoordinate } from "./model.js";
+import type { BattleState, BattleTerrain, BattleUnit, FormationBattle, GameCommand, GameState, GeneralId, HexCoordinate } from "./model.js";
 
 type BattleMove = Extract<GameCommand, { type: "moveBattleUnit" }>;
+
+/** Returns the victory objective tile (main castle) for a formation battle. */
+export function findVictoryObjective(formation: FormationBattle | undefined): HexCoordinate | undefined {
+  if (formation === undefined) return undefined;
+  const castle = formation.objectives?.find((entry) => entry.isVictoryObjective);
+  return castle === undefined ? formation.objective : { q: castle.q, r: castle.r };
+}
+
+/** Returns true when the coordinate is a non-victory tactical outpost on the battle map. */
+export function isTacticalOutpost(formation: FormationBattle | undefined, position: HexCoordinate): boolean {
+  return formation?.objectives?.some((entry) =>
+    !entry.isVictoryObjective && entry.q === position.q && entry.r === position.r) ?? false;
+}
 
 export function hexDistance(left: HexCoordinate, right: HexCoordinate): number {
   return Math.max(Math.abs(left.q - right.q), Math.abs(left.r - right.r), Math.abs(left.q + left.r - right.q - right.r));
@@ -64,7 +77,7 @@ export function battleTerrainMovementCost(terrain: BattleTerrain, fortified: boo
 
 /** Picks a legal attack move that reduces the remaining terrain-weighted cost to a vacant objective. */
 export function findBattleObjectiveMove(battle: BattleState, moves: readonly BattleMove[]): BattleMove | undefined {
-  const objective = battle.formation?.objective;
+  const objective = findVictoryObjective(battle.formation);
   if (objective === undefined || battle.activeFactionId !== battle.attackerFactionId || moves.length === 0) return undefined;
   const objectiveKey = coordinateKey(objective);
   const occupied = new Map(Object.values(battle.units).filter((unit) => unit.troops > 0 && unit.morale > 0)

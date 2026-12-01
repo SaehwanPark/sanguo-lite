@@ -143,6 +143,7 @@ export async function createBrowserSession(
     ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
     diplomacyRetryRulesVersion: 1,
     prisonerLoyaltyRulesVersion: 1,
+    battleObjectiveRulesVersion: 1,
     commands: [],
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -177,6 +178,7 @@ export async function restoreBrowserSession(
       const result = stepGame(state, entry.command, rng, {
         diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
         prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
+        battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,
       });
       const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (!sameJson(outcome, entry.outcome)) return null;
@@ -339,6 +341,7 @@ function appendCommand(
   const result = stepGame(session.state, command, session.rng, {
     diplomacyRetryCooldown: session.replay.diplomacyRetryRulesVersion === 1,
     prisonerLoyaltyRules: session.replay.prisonerLoyaltyRulesVersion === 1,
+    battleObjectiveRules: session.replay.battleObjectiveRulesVersion === 1,
   });
   const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
   const nextState = result.ok ? result.nextState : session.state;
@@ -837,6 +840,8 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && typeof replay.activeFactionId === "string"
     && (replay.difficulty === undefined || campaignDifficulties.includes(replay.difficulty))
     && (replay.diplomacyRetryRulesVersion === undefined || replay.diplomacyRetryRulesVersion === 1)
+    && (replay.prisonerLoyaltyRulesVersion === undefined || replay.prisonerLoyaltyRulesVersion === 1)
+    && (replay.battleObjectiveRulesVersion === undefined || replay.battleObjectiveRulesVersion === 1)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)
