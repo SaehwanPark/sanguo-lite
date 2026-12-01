@@ -649,7 +649,7 @@ export function App() {
   const delegatedCityCount = liveState === null
     ? 0
     : Object.values(liveState.cities).filter((city) => city.factionId === liveState.playerFactionId && city.delegationPolicy !== null).length;
-  const monthCloseDetails = liveState?.phase === "strategy"
+  const monthCloseDetails = advisorDecision != null ? "군주의 국운 결재를 기다리는 중" : liveState?.phase === "strategy"
     ? monthClosePending
       ? "직접 방어 완료 · 남은 상대 행동 → 결산"
       : `직접 ${liveManualActionCities.length}곳 · 위임 ${delegatedCityCount}곳 → 상대 행동 → 결산`
@@ -660,7 +660,7 @@ export function App() {
         : liveState?.phase === "ended"
           ? "캠페인이 종료되었습니다"
         : "현재 월을 마칠 수 없습니다";
-  const monthCloseAriaLabel = liveState?.phase === "strategy"
+  const monthCloseAriaLabel = advisorDecision != null ? monthCloseDetails : liveState?.phase === "strategy"
     ? monthClosePending
       ? "전투 후 월 마감 이어가기. 남은 상대 행동과 월간 결산을 진행합니다."
       : `이번 달 마치기. 직접 명령 가능한 도시 ${liveManualActionCities.length}곳이 남았습니다. 월 마감은 위임 행동, 상대 행동, 월간 결산을 진행합니다.`
@@ -1210,7 +1210,7 @@ export function App() {
 
   return (
     <div className={`app-shell${pageMode === "game" && visibleBattle ? " battle-shell" : ""}`} data-testid="game-shell" data-state={state?.phase ?? "loading"} aria-busy={isApplying}>
-      <header {...backgroundAccessibility} className="topbar">
+      <header {...backgroundAccessibility} className="topbar" data-court={courtEnabled}>
         <div className="brand-block">
           <div className="brand-seal" aria-hidden="true">SL</div>
           <div>
@@ -1241,7 +1241,7 @@ export function App() {
             disabled={isApplying} data-testid="delegate-remaining" data-state={isApplying ? "waiting" : "ready"}
             onClick={() => apply({ type: "endTurn", delegateRemaining: true }, { manualPlayerDefense })}>위임 마감</button>}
           <button ref={monthCloseButtonRef} className="turn-button month-close-button" type="button" disabled={!canEndTurn || isLoading || isApplying || saveStatus.kind === "conflict"} onClick={() => apply(endTurnCommand, { manualPlayerDefense: advisorRunning || manualPlayerDefense })} aria-label={monthCloseAriaLabel} title={monthCloseAriaLabel} data-testid="end-turn" data-state={canEndTurn ? monthClosePending ? "resume" : "ready" : "disabled"}>
-            <span className="turn-main">{monthClosePending ? "월 마감 이어가기" : "이번 달 마치기"} <span aria-hidden="true">↗</span></span>
+            <span className="turn-main">{advisorDecision != null ? "결재 대기" : monthClosePending ? "월 마감 이어가기" : "이번 달 마치기"} <span aria-hidden="true">↗</span></span>
             <span className="turn-details" data-testid="turn-guidance">{monthCloseDetails}</span>
           </button>
         </div>
@@ -1340,9 +1340,11 @@ export function App() {
             && !monthClosePending && <StrategyBriefing key={`${state.scenarioId}:${state.playerFactionId}:${state.year}:${state.month}`} state={state} disabled={isApplying || saveStatus.kind === "conflict"} apply={apply} recruits={availableRecruits} onRecruit={openRecruitment} />}
           {pageMode === "audit" && activeReplay !== null
             ? <AuditInspector replay={activeReplay} step={replayStep} />
-            : monthClosePending
+            : advisorDecision != null
+              ? null
+              : monthClosePending
               ? <MonthCloseResumeNotice
-                  onResume={() => apply(endTurnCommand, { manualPlayerDefense })}
+                  onResume={() => apply(endTurnCommand, { manualPlayerDefense: advisorRunning || manualPlayerDefense })}
                   manualDefenseEnabled={manualPlayerDefense}
                   onToggleManualDefense={setManualPlayerDefense}
                 />
@@ -2139,7 +2141,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
       </section>}
       {city !== undefined && <>
         <div className="delegation-row">
-          <div><strong>내정 위임</strong><small>{state.campaignRules.strategyBriefing === undefined ? "턴 종료 시 정책별 행동 1회" : "결재 시 도시별 자동 행동 1회"}</small></div>
+          <div><strong>내정 위임</strong><small>{state.campaignRules.advisorStyles !== undefined ? "결산 시 도시 행동력 자동 배분" : state.campaignRules.strategyBriefing === undefined ? "턴 종료 시 정책별 행동 1회" : "결재 시 도시별 자동 행동 1회"}</small></div>
           <select aria-label={`${city.name} 위임 정책`} value={city.delegationPolicy ?? "none"} disabled={!isPlayerCity} onChange={(event) => apply({ type: "setCityDelegation", cityId: city.id, policy: event.currentTarget.value === "none" ? null : event.currentTarget.value as "economy" | "military" | "balanced" })} data-testid="delegation-policy" data-state={city.delegationPolicy === null ? "manual" : "delegated"}>
             <option value="none">직접 명령</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">{state.campaignRules.strategyBriefing === undefined ? "균형" : "책사 지침"}</option>
           </select>

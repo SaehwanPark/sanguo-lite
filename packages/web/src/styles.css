@@ -731,6 +731,8 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .title-difficulty p { margin: 6px 0 0; }
 .strategy-forecast { padding-inline-start: 7px; border-inline-start: 2px solid var(--line); }
 
+.topbar[data-court="true"] .top-controls > .state-pill { white-space: nowrap; }
+.topbar[data-court="true"] .month-close-button { min-width: 148px; }
 .advisor-court-actions { display: flex; align-items: end; gap: 6px; margin: 6px 0; }
 .advisor-court-actions .compact-select { flex: 1; min-width: 0; }
 .advisor-court-actions button, .auto-play-button { white-space: nowrap; }

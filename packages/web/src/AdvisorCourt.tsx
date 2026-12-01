@@ -22,7 +22,7 @@ export function AdvisorCourt({ state, disabled, apply }: {
       {advisor !== undefined && <small>{advisorStyleLabels[advisor.advisorStyle ?? "balanced"]} · 지력 {advisor.stats.intellect}</small>}</div>
     <div className="advisor-court-actions">
       <label className="compact-select"><span>{advisor === undefined ? "임명할 장수" : "교체할 장수"}</span><select aria-label="책사 후보"
-        value={choice?.id ?? ""} disabled={disabled || eligible.length === 0} data-testid="advisor-candidate"
+        value={choice?.id ?? ""} disabled={disabled || eligible.length === 0} data-testid="advisor-candidate" data-state={disabled ? "waiting" : "ready"}
         onChange={(event) => setSelected(event.currentTarget.value as GeneralId)}>
         {eligible.length === 0 && <option value="">후보 없음</option>}
         {eligible.map((general) => <option key={general.id} value={general.id}>

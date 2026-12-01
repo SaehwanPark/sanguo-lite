@@ -122,18 +122,6 @@ async function simulateSession(mcpClient, { seed, turns, activeFactionId }) {
   let advancedTurns = 0;
   let actionCount = 0;
   while (advancedTurns < turns && state.phase !== "ended") {
-    if (actionCount > 5_000) throw new Error(`Seed ${seed} exceeded the 5,000 action audit limit.`);
-    if (state.pendingDecision != null) {
-      const before = state.year * 12 + state.month;
-      const result = await callTool(mcpClient, "apply_command", {
-        sessionId, command: { type: "advisorDecision", choice: state.pendingDecision.kind === "prisoners" ? "invite" : "approve" },
-      });
-      assert.equal(result.outcome.ok, true, `Seed ${seed} could not resolve an advisor decision.`);
-      state = result.state;
-      advancedTurns += Number(state.year * 12 + state.month > before);
-      actionCount += 1;
-      continue;
-    }
     if (state.phase === "event") {
       const event = state.events.find((candidate) => candidate.id === state.pendingEventId);
       assert.ok(event?.choices[0], `Seed ${seed} has a pending event without a choice.`);
@@ -156,6 +144,7 @@ async function simulateSession(mcpClient, { seed, turns, activeFactionId }) {
     advancedTurns += advanced.turnsAdvanced;
     state = advanced.state;
     actionCount += 1;
+    if (actionCount > 5_000) throw new Error(`Seed ${seed} exceeded the 5,000 action audit limit.`);
   }
 
   const exported = await callTool(mcpClient, "export_replay", { sessionId, compression: "gzip-base64" });
