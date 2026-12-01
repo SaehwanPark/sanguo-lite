@@ -432,7 +432,14 @@ function selectMarch(state: GameState, factionId: FactionId, cityId: CityId, leg
     const target = state.cities[command.targetCityId];
     if (target === undefined || (realm && !city.isSupplied)) return false;
     const safeRear = delegated && city.adjacentCityIds.every((id) => id === target.id || !hostile(state, factionId, state.cities[id]!.factionId));
-    if (city.troops - command.troops < (safeRear ? Math.min(reserve, 2_000) : reserve)) return false;
+    const exposedTroops = delegated ? city.adjacentCityIds.reduce((total, id) => {
+      const neighbor = state.cities[id];
+      return id !== target.id && neighbor !== undefined && hostile(state, factionId, neighbor.factionId)
+        ? total + neighbor.troops : total;
+    }, 0) : 0;
+    const defensiveReserve = delegated && exposedTroops > 0
+      ? Math.ceil(exposedTroops * 0.7 / 1_000) * 1_000 : reserve;
+    if (city.troops - command.troops < (safeRear ? Math.min(defensiveReserve, 2_000) : defensiveReserve)) return false;
     if (!styled) return command.troops >= target.troops * (expansion ? .73 : realm ? 1.05 : 1);
     const general = state.generals[command.generalId]!;
     const attack = command.troops * trainingDamageMultiplier(city.training) * (city.morale + 100) * (general.stats.might + 100);

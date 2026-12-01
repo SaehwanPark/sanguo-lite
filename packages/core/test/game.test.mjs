@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
-import { planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
+import { beginMonthClose, nextMonthCommand, planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
 import {
   estimateCityImprovementIncomeChange,
   estimateDiplomacySuccessChance,
@@ -893,4 +893,41 @@ test("normal uses the same search-depth rule for both roles and difficulty chang
   assert.equal(strategySearchDepth(easy, "fac_yuan"), 1);
   assert.equal(strategySearchDepth(hard, "fac_yuan"), strategySearchDepth(normal, "fac_yuan") + 1);
   assert.equal(strategySearchDepth(hard, "fac_cao"), strategySearchDepth(easy, "fac_cao"));
+});
+
+test("the advisor keeps a reserve against hostile cities outside its march target", () => {
+  const campaign = {
+    ...scenario,
+    campaignRules: {
+      ...scenario.campaignRules,
+      strategy: "realm",
+      aiPressure: true,
+      strategyBriefing: "lookahead",
+      advisorCourt: "court-v1",
+      advisorStyles: "styles-v1",
+    },
+  };
+  const initial = createInitialState(campaign, "fac_cao");
+  const cities = Object.fromEntries(Object.entries(initial.cities).map(([id, city]) => [id, {
+    ...city,
+    actedThisTurn: id !== "city_luoyang",
+    ...(id === "city_luoyang" ? { troops: 30_000 } : {}),
+    ...(id === "city_ye" ? { troops: 10_000 } : {}),
+    ...(id === "city_chenliu" ? { factionId: "fac_yuan", troops: 20_000 } : {}),
+  }]));
+  const state = {
+    ...initial,
+    cities,
+    diplomacy: initial.diplomacy.map((relation) => ({ ...relation, status: "hostile" })),
+    factions: {
+      ...initial.factions,
+      fac_cao: { ...initial.factions.fac_cao, diplomacyUsedThisTurn: true },
+    },
+  };
+
+  const selected = nextMonthCommand(state, beginMonthClose("auto", "automatic"));
+
+  assert.equal(selected?.command.type, "march");
+  assert.equal(selected.command.sourceCityId, "city_luoyang");
+  assert.ok(selected.command.troops <= 23_000);
 });
