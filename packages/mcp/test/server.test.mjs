@@ -106,6 +106,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       "export_replay",
       "get_game_state",
       "list_legal_commands",
+      "list_prisoners",
       "list_scenarios",
     ]);
 

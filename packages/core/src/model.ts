@@ -62,12 +62,26 @@ export interface Faction {
   readonly activeAdvisorId?: GeneralId | null;
   readonly advisorCooldownTurns?: number;
   readonly lastAdvisorDecisionMonth?: number;
+  readonly keyRetainerIds?: readonly GeneralId[];
+  readonly executionCount?: number;
+  readonly releaseCount?: number;
   readonly diplomacyUsedThisTurn: boolean;
   readonly truceReviewAfter?: number;
   readonly diplomacyRetryAfter?: DiplomacyRetryAfter;
 }
 
-export type FactionDefinition = Omit<Faction, "delegatedCityIds" | "diplomacyUsedThisTurn" | "activeAdvisorId" | "advisorCooldownTurns" | "lastAdvisorDecisionMonth" | "diplomacyRetryAfter">;
+export type FactionDefinition = Omit<
+  Faction,
+  | "delegatedCityIds"
+  | "diplomacyUsedThisTurn"
+  | "activeAdvisorId"
+  | "advisorCooldownTurns"
+  | "lastAdvisorDecisionMonth"
+  | "keyRetainerIds"
+  | "executionCount"
+  | "releaseCount"
+  | "diplomacyRetryAfter"
+>;
 
 export type CityAction = "developCity" | "improveCityCommerce" | "improveCityIrrigation"
   | "recruitTroops" | "trainTroops" | "transportTroops" | "moveGeneral" | "searchGeneral" | "recruitGeneral"
@@ -85,16 +99,19 @@ export interface City {
   readonly troops: number;
   readonly isSupplied: boolean;
   readonly delegationPolicy: DelegationPolicy | null;
+  readonly governorGeneralId?: GeneralId | null;
   readonly actionPoints?: number;
   readonly actionHistoryThisTurn?: readonly CityAction[];
   readonly training?: number;
   readonly actedThisTurn: boolean;
 }
 
-export type CityDefinition = Omit<City, "actedThisTurn" | "delegationPolicy" | "actionPoints" | "actionHistoryThisTurn">;
+export type CityDefinition = Omit<City, "actedThisTurn" | "delegationPolicy" | "governorGeneralId" | "actionPoints" | "actionHistoryThisTurn">;
 
 export const advisorStyles = ["offensive", "domestic", "defensive", "diplomatic", "balanced"] as const;
 export type AdvisorStyle = typeof advisorStyles[number];
+export type GeneralStatus = "active" | "captured" | "dead";
+export type PrisonerDisposition = "recruit" | "execute" | "release";
 
 export interface General {
   readonly id: GeneralId;
@@ -106,12 +123,21 @@ export interface General {
   readonly factionId: FactionId | null;
   readonly loyalty: number;
   readonly isKnown: boolean;
+  readonly status?: GeneralStatus;
+  readonly capturedByFactionId?: FactionId | null;
+  readonly originFactionId?: FactionId | null;
+  readonly recruitRefused?: boolean;
+  readonly rewardedThisTurn?: boolean;
+  readonly honoredThisTurn?: boolean;
   readonly advisorStyle?: AdvisorStyle;
   readonly actedThisTurn: boolean;
   readonly appearance?: { readonly year: number; readonly month: number };
 }
 
-export type GeneralDefinition = Omit<General, "actedThisTurn" | "isKnown"> & { readonly isKnownAtStart: boolean };
+export type GeneralDefinition = Omit<
+  General,
+  "actedThisTurn" | "isKnown" | "status" | "capturedByFactionId" | "originFactionId" | "recruitRefused" | "rewardedThisTurn" | "honoredThisTurn"
+> & { readonly isKnownAtStart: boolean };
 
 export interface Trait {
   readonly id: TraitId;
@@ -398,6 +424,9 @@ export type GameCommand =
   | { readonly type: "useBattleTactic"; readonly generalId: GeneralId; readonly tactic: "fire" | "confuse" | "rally"; readonly targetGeneralId?: GeneralId }
   | { readonly type: "endBattleTurn" }
   | { readonly type: "retreatBattle" }
+  | { readonly type: "resolvePrisoner"; readonly generalId: GeneralId; readonly disposition: PrisonerDisposition }
+  | { readonly type: "rewardGeneral"; readonly generalId: GeneralId }
+  | { readonly type: "designateKeyRetainer"; readonly generalId: GeneralId; readonly role: "retainer" | "governor"; readonly assign?: boolean }
   | { readonly type: "chooseEvent"; readonly choiceId: string }
   | { readonly type: "delegatedAction"; readonly cityId: CityId; readonly command: FactionActionCommand }
   | { readonly type: "aiAction"; readonly factionId: FactionId; readonly command: FactionActionCommand }
@@ -416,6 +445,9 @@ export type FactionActionCommand =
   | { readonly type: "setCityDelegation"; readonly cityId: CityId; readonly policy: DelegationPolicy | null }
   | { readonly type: "searchGeneral"; readonly cityId: CityId }
   | RecruitGeneralCommand
+  | { readonly type: "resolvePrisoner"; readonly generalId: GeneralId; readonly disposition: PrisonerDisposition }
+  | { readonly type: "rewardGeneral"; readonly generalId: GeneralId }
+  | { readonly type: "designateKeyRetainer"; readonly generalId: GeneralId; readonly role: "retainer" | "governor"; readonly assign?: boolean }
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[] };
@@ -473,6 +505,11 @@ export type DomainError =
   | { readonly code: "battle-retreat-unavailable" }
   | { readonly code: "event-not-pending" }
   | { readonly code: "event-choice-not-found"; readonly choiceId: string }
+  | { readonly code: "general-not-prisoner"; readonly generalId: GeneralId }
+  | { readonly code: "prisoner-recruit-refused"; readonly generalId: GeneralId }
+  | { readonly code: "general-reward-unavailable"; readonly generalId: GeneralId }
+  | { readonly code: "key-retainer-limit-reached"; readonly limit: number }
+  | { readonly code: "key-retainer-unavailable"; readonly generalId: GeneralId }
   | { readonly code: "insufficient-food"; readonly required: number; readonly available: number }
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number };
 
@@ -716,6 +753,57 @@ export type DomainEvent =
       readonly survivors: number;
       readonly destinationCityId?: CityId;
       readonly casualties: number;
+    }
+  | {
+      readonly type: "generalFateResolved";
+      readonly battleId: BattleId;
+      readonly generalId: GeneralId;
+      readonly factionId: FactionId;
+      readonly winnerFactionId: FactionId;
+      readonly fate: "escaped" | "captured" | "kia";
+      readonly destinationCityId?: CityId;
+    }
+  | {
+      readonly type: "prisonerResolved";
+      readonly factionId: FactionId;
+      readonly generalId: GeneralId;
+      readonly disposition: PrisonerDisposition;
+      readonly success: boolean;
+      readonly roll?: number;
+      readonly successChance?: number;
+      readonly newLoyalty?: number;
+    }
+  | {
+      readonly type: "rulerSucceeded";
+      readonly factionId: FactionId;
+      readonly previousRulerId: GeneralId;
+      readonly newRulerId: GeneralId;
+    }
+  | {
+      readonly type: "generalRewarded";
+      readonly factionId: FactionId;
+      readonly generalId: GeneralId;
+      readonly goldSpent: number;
+      readonly previousLoyalty: number;
+      readonly newLoyalty: number;
+    }
+  | {
+      readonly type: "keyRetainerDesignated";
+      readonly factionId: FactionId;
+      readonly generalId: GeneralId;
+      readonly role: "retainer" | "governor";
+      readonly assigned: boolean;
+      readonly cityId?: CityId;
+      readonly previousLoyalty: number;
+      readonly newLoyalty: number;
+    }
+  | {
+      readonly type: "generalLoyaltyAdjusted";
+      readonly factionId: FactionId;
+      readonly generalId: GeneralId;
+      readonly previousLoyalty: number;
+      readonly newLoyalty: number;
+      readonly reason: "quarterly-honor" | "unsupplied-neglect";
     }
   | {
       readonly type: "turnAdvanced";

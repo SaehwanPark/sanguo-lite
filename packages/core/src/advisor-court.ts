@@ -48,7 +48,7 @@ function newQuarter(state: GameState): AdvisorQuarter {
   return { months: 0, startStrength: nationalStrength(state), orders: 0, trained: 0, newTroops: 0, citiesTaken: 0 };
 }
 
-export function recordCourtOutcome(before: GameState, result: StepGameResult): StepGameResult {
+export function recordCourtOutcome(before: GameState, result: StepGameResult, prisonerLoyaltyRules = true): StepGameResult {
   if (!result.ok || before.campaignRules.advisorCourt === undefined) return result;
   const player = before.playerFactionId;
   let nextState = result.nextState;
@@ -59,7 +59,7 @@ export function recordCourtOutcome(before: GameState, result: StepGameResult): S
     events.push({ type: "advisorChanged", factionId: player, generalId: null });
   }
   const capture = events.find((event) => event.type === "cityCaptured" && event.newFactionId === player);
-  if (capture?.type === "cityCaptured" && advisorActive(nextState) && nextState.phase === "strategy") {
+  if (!prisonerLoyaltyRules && capture?.type === "cityCaptured" && advisorActive(nextState) && nextState.phase === "strategy") {
     const generalIds = Object.values(nextState.generals).filter((general) => general.factionId === null
       && general.cityId === capture.cityId && before.generals[general.id]?.factionId === capture.previousFactionId)
       .map(({ id }) => id).sort();

@@ -268,6 +268,9 @@ function labelForCommand(command: GameCommand): string {
     case "approveStrategyPolicy": return "전략 지침 결재";
     case "delegatedAction": return "위임 행동";
     case "aiAction": return "세력 AI 행동";
+    case "resolvePrisoner": return command.disposition === "recruit" ? "포로 등용" : command.disposition === "execute" ? "포로 처형" : "포로 석방";
+    case "rewardGeneral": return "장수 포상";
+    case "designateKeyRetainer": return "중신 지정";
     case "endTurn": return "월 마감";
   }
 }

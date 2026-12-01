@@ -4,7 +4,7 @@ import { createRng } from "../../core/src/rng.js";
 import { readCampaignCatalog } from "../../data/src/catalog-node.js";
 import { createInitialState } from "../../core/src/state.js";
 import { beginMonthClose, nextMonthCommand, nextOpponentBattleCommand, nextPlayerBattleCommand, nextRequestedAutoBattleCommand, type AiPolicy, type MonthProgress } from "../../core/src/automation.js";
-import { listLegalCommands as getLegalCommands, stepGame } from "../../core/src/game.js";
+import { estimatePrisonerRecruitChance, listLegalCommands as getLegalCommands, stepGame } from "../../core/src/game.js";
 import type {
   CampaignDifficulty,
   FactionId,
@@ -105,6 +105,7 @@ export class GameSessionManager {
       activeFactionId: state.activeFactionId,
       ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
       diplomacyRetryRulesVersion: 1,
+      prisonerLoyaltyRulesVersion: 1,
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -148,6 +149,38 @@ export class GameSessionManager {
     return { ok: true, value: getLegalCommands(session.state, factionId as FactionId) };
   }
 
+  public listPrisoners(sessionId: string, factionId?: FactionId | undefined): ServiceResult<readonly {
+    readonly generalId: string;
+    readonly name: string;
+    readonly capturedByFactionId: FactionId;
+    readonly originFactionId: FactionId | null;
+    readonly recruitRefused: boolean;
+    readonly recruitChance: number | null;
+    readonly stats: { readonly might: number; readonly intellect: number; readonly charisma: number };
+  }[]> {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) {
+      return { ok: false, error: `Unknown session '${sessionId}'.` };
+    }
+    if (factionId !== undefined && session.state.factions[factionId] === undefined) {
+      return { ok: false, error: `Unknown faction '${factionId}'.` };
+    }
+    const targetFactionId = factionId ?? session.state.playerFactionId;
+    const prisoners = Object.values(session.state.generals)
+      .filter((general) => general.status === "captured" && general.capturedByFactionId === targetFactionId)
+      .sort((left, right) => left.id.localeCompare(right.id))
+      .map((general) => ({
+        generalId: general.id,
+        name: general.name,
+        capturedByFactionId: targetFactionId,
+        originFactionId: general.originFactionId ?? null,
+        recruitRefused: general.recruitRefused ?? false,
+        recruitChance: general.recruitRefused ? null : estimatePrisonerRecruitChance(session.state, targetFactionId, general.id),
+        stats: general.stats,
+      }));
+    return { ok: true, value: prisoners };
+  }
+
   public applyCommand(
     sessionId: string,
     command: GameCommand,
@@ -163,7 +196,9 @@ export class GameSessionManager {
       if (command.type === "endTurn") {
         return this.closeMonth(session, "auto", options.manualPlayerDefense, command.delegateRemaining);
       }
-      if (session.monthProgress !== null && command.type !== "advisorDecision") return { ok: false, error: "Resume month close before issuing strategy commands." };
+      if (session.monthProgress !== null && command.type !== "advisorDecision" && command.type !== "resolvePrisoner") {
+        return { ok: false, error: "Resume month close before issuing strategy commands." };
+      }
     }
 
     const applied = this.recordCommand(session, command);
@@ -197,7 +232,10 @@ export class GameSessionManager {
 
   private recordCommand(session: GameSession, command: GameCommand): AppliedCommand {
     const commandIndex = session.replay.commands.length;
-    const result = stepGame(session.state, command, session.rng);
+    const result = stepGame(session.state, command, session.rng, {
+      diplomacyRetryCooldown: session.replay.diplomacyRetryRulesVersion === 1,
+      prisonerLoyaltyRules: session.replay.prisonerLoyaltyRulesVersion === 1,
+    });
     const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
     session.replay.commands.push({ index: commandIndex, command, outcome });
     if (result.ok) {
@@ -334,6 +372,7 @@ export class GameSessionManager {
       }
       const result = stepGame(state, recorded.command, rng, {
         diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
+        prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
       });
       const actualOutcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (stableJson(recorded.outcome) !== stableJson(actualOutcome)) {
@@ -386,6 +425,22 @@ const approvalCommandSchema = z.object({
 });
 export const recruitGeneralCommandSchema = z.object({ type: z.literal("recruitGeneral"), cityId: z.string().min(1), generalId: z.string().min(1),
   offer: z.object({ envoyId: z.string().min(1), terms: z.enum(recruitmentTerms) }).optional() });
+export const resolvePrisonerSchema = z.object({
+  type: z.literal("resolvePrisoner"),
+  generalId: z.string().min(1),
+  disposition: z.enum(["recruit", "execute", "release"]),
+});
+export const rewardGeneralSchema = z.object({
+  type: z.literal("rewardGeneral"),
+  generalId: z.string().min(1),
+});
+export const designateKeyRetainerSchema = z.object({
+  type: z.literal("designateKeyRetainer"),
+  generalId: z.string().min(1),
+  role: z.enum(["retainer", "governor"]),
+  assign: z.boolean().optional(),
+});
+
 const factionActionCommandSchema = z.discriminatedUnion("type", [
   approvalCommandSchema,
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
@@ -399,6 +454,9 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
   recruitGeneralCommandSchema,
+  resolvePrisonerSchema,
+  rewardGeneralSchema,
+  designateKeyRetainerSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),
@@ -430,6 +488,9 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
   z.object({ type: z.literal("searchGeneral"), cityId: z.string().min(1) }),
   recruitGeneralCommandSchema,
+  resolvePrisonerSchema,
+  rewardGeneralSchema,
+  designateKeyRetainerSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),
@@ -452,6 +513,7 @@ const replaySchema = z.object({
   activeFactionId: z.string().min(1),
   difficulty: z.enum(campaignDifficulties).optional(),
   diplomacyRetryRulesVersion: z.literal(1).optional(),
+  prisonerLoyaltyRulesVersion: z.literal(1).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),
     command: replayCommandSchema,
