@@ -6,6 +6,10 @@ export const recruitTraining = 25;
 export const trainingCost = 100;
 export const trainingGain = 8;
 
+export function cityImprovementGain(city: City): number {
+  return city.actionPoints === undefined ? 5 : 3;
+}
+
 export function cityActionCost(action: CityAction, troops = 0): number {
   switch (action) {
     case "moveGeneral":

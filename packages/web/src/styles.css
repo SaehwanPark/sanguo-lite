@@ -153,6 +153,9 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .city-title-row p, .panel-copy { margin: 0; color: #82908f; font-size: var(--text-small); }
 .city-crest, .unit-portrait { width: 42px; height: 42px; display: grid; place-items: center; border: 2px solid rgba(229, 215, 183, .45); border-radius: 13px 13px 13px 5px; color: #f2e8d3; font-size: 17px; font-weight: 800; box-shadow: 0 5px 16px rgba(0, 0, 0, .15); }
 .city-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; padding: 12px 0 11px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.city-stat-grid[data-training="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.city-action-points { margin: 7px 0 10px; color: var(--gold); font: var(--text-small) var(--mono); }
+.city-action-points[data-state="spent"] { color: var(--muted); }
 .stat-meter > div:first-child { display: flex; justify-content: space-between; align-items: baseline; color: #aab2aa; font-size: var(--text-small); }
 .stat-meter strong { color: #e8e4d9; font: 600 13px var(--mono); font-variant-numeric: tabular-nums; }
 .meter-track { height: 4px; margin-top: 6px; overflow: hidden; background: #0f191f; border-radius: 4px; }

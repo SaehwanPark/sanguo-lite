@@ -179,6 +179,8 @@ export function summarizeDomainEvent(
   if (event.type === "cityDevelopmentImproved") return `${cityName(event.cityId)} · 개발 ${event.previousDevelopment} → ${event.newDevelopment}`;
   if (event.type === "cityCommerceImproved") return `${cityName(event.cityId)} · 상업 ${event.previousCommerce} → ${event.newCommerce}`;
   if (event.type === "cityIrrigationImproved") return `${cityName(event.cityId)} · 치수 ${event.previousIrrigation} → ${event.newIrrigation}`;
+  if (event.type === "troopsTrained") return `${cityName(event.cityId)} 훈련 +${event.newTraining - event.previousTraining}`;
+  if (event.type === "troopsRecruited") return `${cityName(event.cityId)} 징병 +${formatNumber(event.count)}명`;
   if (event.type === "troopsTransported") {
     return `${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)} · ${formatNumber(event.count)}명`;
   }

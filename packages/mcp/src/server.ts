@@ -15,6 +15,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityIrrigation"), cityId: z.string().min(1) }),
+  z.object({ type: z.literal("trainTroops"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitTroops"), cityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("transportTroops"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("setCityDelegation"), cityId: z.string().min(1), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
