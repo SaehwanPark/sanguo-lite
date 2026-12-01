@@ -199,6 +199,37 @@ export interface BattleState {
   readonly units: Readonly<Record<string, BattleUnit>>;
 }
 
+export type BattleOutcomeKind = "capture" | "defense" | "defeat" | "retreat" | "carryover";
+
+export interface BattleGeneralFate {
+  readonly generalId: GeneralId;
+  readonly factionId: FactionId;
+  readonly fate: "escaped" | "captured" | "kia";
+}
+
+export interface BattleSummary {
+  readonly battleId: BattleId;
+  readonly sourceCityId: CityId;
+  readonly targetCityId: CityId;
+  readonly attackerFactionId: FactionId;
+  readonly defenderFactionId: FactionId;
+  readonly winnerFactionId: FactionId;
+  readonly loserFactionId: FactionId;
+  readonly cause: "routed" | "retreat" | "objective" | "timeLimit" | "empty";
+  readonly outcomeForAttacker: BattleOutcomeKind;
+  readonly carriedOver: boolean;
+  readonly initialAttackerTroops: number;
+  readonly remainingAttackerTroops: number;
+  readonly initialDefenderTroops: number;
+  readonly remainingDefenderTroops: number;
+  readonly initialAttackerMorale: number;
+  readonly attackerMorale: number;
+  readonly initialDefenderMorale: number;
+  readonly defenderMorale: number;
+  readonly capturedCity: boolean;
+  readonly generalFates: readonly BattleGeneralFate[];
+}
+
 export type EventEffect =
   | { readonly type: "adjustFactionGold"; readonly factionId: FactionId; readonly delta: number }
   | { readonly type: "adjustFactionFood"; readonly factionId: FactionId; readonly delta: number }

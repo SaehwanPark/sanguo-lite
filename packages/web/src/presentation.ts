@@ -1,4 +1,4 @@
-import type { CityId, DomainEvent, FactionId, GameCommand, GameState, GeneralId } from "../../core/src/model.js";
+import type { BattleId, CityId, DomainEvent, FactionId, GameCommand, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
 
 export const TURN_SPEED_PRESETS = ["x1", "x2", "x4", "x8"] as const;
 export type TurnSpeed = (typeof TURN_SPEED_PRESETS)[number];
@@ -415,4 +415,84 @@ export function describeTurnBeat(command: GameCommand, before: GameState, events
 
 export function allottedTurnDelay(beat: TurnBeat, spent: number): number {
   return Math.max(0, Math.min(beat.duration, (beat.group === "strategy" ? 2000 : 800) - spent));
+}
+
+export type CombatAnimationKind = "melee" | "ranged" | "fire";
+
+export interface CombatAnimationEffect {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly battleId: BattleId;
+  readonly kind: CombatAnimationKind;
+  readonly attackerGeneralId: GeneralId;
+  readonly targetGeneralId: GeneralId;
+  readonly from: HexCoordinate;
+  readonly to: HexCoordinate;
+  readonly casualties: number;
+  readonly counterCasualties: number;
+  readonly durationMs: number;
+}
+
+/** Scales combat attack animation duration inversely with speed (x2 ~360ms, x8 ~90ms). */
+export function combatAnimationDurationMs(speed: TurnSpeed, reducedMotion = false): number {
+  if (reducedMotion) return 90;
+  return Math.max(70, Math.round(180 * turnSpeedScale(speed, false)));
+}
+
+/** Extracts a combat animation descriptor for melee, ranged, or fire attacks from pre-step positions. */
+export function extractCombatAnimation(
+  sessionId: string,
+  before: GameState,
+  events: readonly DomainEvent[],
+  speed: TurnSpeed,
+  reducedMotion: boolean,
+  sequenceId: string,
+): CombatAnimationEffect | null {
+  const battle = before.battle;
+  if (battle === null) return null;
+  const durationMs = combatAnimationDurationMs(speed, reducedMotion);
+
+  const attack = events.find((event): event is Extract<DomainEvent, { type: "battleAttackResolved" }> =>
+    event.type === "battleAttackResolved");
+  if (attack !== undefined) {
+    const from = battle.units[attack.attackerGeneralId]?.position;
+    const to = battle.units[attack.targetGeneralId]?.position;
+    if (from === undefined || to === undefined) return null;
+    return {
+      id: sequenceId,
+      sessionId,
+      battleId: attack.battleId,
+      kind: attack.ranged ? "ranged" : "melee",
+      attackerGeneralId: attack.attackerGeneralId,
+      targetGeneralId: attack.targetGeneralId,
+      from,
+      to,
+      casualties: attack.casualties,
+      counterCasualties: attack.counterCasualties ?? 0,
+      durationMs,
+    };
+  }
+
+  const fire = events.find((event): event is Extract<DomainEvent, { type: "battleTacticResolved" }> =>
+    event.type === "battleTacticResolved" && event.tactic === "fire" && event.success && event.targetGeneralId !== null);
+  if (fire !== undefined && fire.targetGeneralId !== null) {
+    const from = battle.units[fire.generalId]?.position;
+    const to = battle.units[fire.targetGeneralId]?.position;
+    if (from === undefined || to === undefined) return null;
+    return {
+      id: sequenceId,
+      sessionId,
+      battleId: fire.battleId,
+      kind: "fire",
+      attackerGeneralId: fire.generalId,
+      targetGeneralId: fire.targetGeneralId,
+      from,
+      to,
+      casualties: fire.casualties,
+      counterCasualties: 0,
+      durationMs,
+    };
+  }
+
+  return null;
 }
