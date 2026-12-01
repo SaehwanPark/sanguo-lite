@@ -4,7 +4,7 @@ import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard } from "./Ad
 import { cityActionCost, cityActionError, cityActionPoints, cityImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { BattleId, BattleState, BattleSummary, CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
-import { coordinateKey, hexDistance } from "../../core/src/battle-map.js";
+import { coordinateKey, findVictoryObjective, hexDistance, isTacticalOutpost } from "../../core/src/battle-map.js";
 import {
   MAX_KEY_RETAINERS,
   REWARD_GENERAL_GOLD,
@@ -30,8 +30,8 @@ import { findVulnerableFronts } from "./frontline.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignName, defaultCampaign, recommendedFaction } from "./campaigns.js";
 import { PresentationOptions, SpeedPicker } from "./PresentationOptions.js";
-import { allottedTurnDelay, automaticTurnInterval, CampaignAudio, commandSound, describeTurnBeat, eventMapCity, extractCombatAnimation, loadPresentationSettings, mapImpact, savePresentationSettings,
-  stepTurnSpeed, TurnPacer, type CombatAnimationEffect, type MapImpact, type PresentationSettings, type TurnBeat, type TurnSpeed } from "./presentation.js";
+import { allottedTurnDelay, automaticTurnInterval, CampaignAudio, commandSound, deriveManualDomesticHighlight, describeTurnBeat, eventMapCity, extractCombatAnimation, extractDomesticTurnSteps, loadPresentationSettings, mapImpact, savePresentationSettings,
+  stepTurnSpeed, TurnPacer, type CombatAnimationEffect, type DomesticTurnStep, type MapImpact, type PresentationSettings, type TurnBeat, type TurnSpeed } from "./presentation.js";
 import { CampaignHelp } from "./CampaignHelp.js";
 import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
@@ -395,11 +395,18 @@ export function App() {
   const [paused, setPaused] = useState(false);
   const [autoPlaying, setAutoPlaying] = useState(false);
   const [advisorPulses, setAdvisorPulses] = useState<ReadonlyMap<CityId, string> | null>(null);
+  const [activeDomesticStep, setActiveDomesticStep] = useState<DomesticTurnStep | null>(null);
+  const [recentManualStep, setRecentManualStep] = useState<DomesticTurnStep | null>(null);
   useEffect(() => {
     if (advisorPulses === null) return;
     const timer = window.setTimeout(() => setAdvisorPulses(null), 1_700);
     return () => window.clearTimeout(timer);
   }, [advisorPulses]);
+  useEffect(() => {
+    if (recentManualStep === null) return;
+    const timer = window.setTimeout(() => setRecentManualStep(null), 2_600);
+    return () => window.clearTimeout(timer);
+  }, [recentManualStep]);
   const [titleNotice, setTitleNotice] = useState("");
   const [manualSaves, setManualSaves] = useState<readonly ManualSaveSummary[]>([]);
   const [selectedFactionId, setSelectedFactionId] = useState<FactionId>(recommendedFaction(defaultCampaign));
@@ -494,6 +501,8 @@ export function App() {
   const activate = (restored: BrowserGameSession, campaign: CampaignAsset, play: boolean) => {
     setAutoPlaying(restored.restoreMode === "new" && restored.state.campaignRules.advisorCourt !== undefined && advisorActive(restored.state));
     setAdvisorPulses(null);
+    setActiveDomesticStep(null);
+    setRecentManualStep(null);
     setPendingBattleSummary(null);
     setCombatFx(null);
     activeSessionIdRef.current = restored.persistence.sessionId;
@@ -699,6 +708,16 @@ export function App() {
         && liveStrategyCommands.some((command) => cityActionCityId(command) === city.id))
       .sort((left, right) => left.id.localeCompare(right.id));
   const nextActionCity = liveManualActionCities.find((city) => city.id === selectedCity?.id) ?? liveManualActionCities[0];
+  const selectedManualIndex = selectedCity === undefined
+    ? -1
+    : liveManualActionCities.findIndex((city) => city.id === selectedCity.id);
+  const nextOtherActionCity = liveManualActionCities.length === 0
+    ? undefined
+    : selectedManualIndex >= 0
+      ? (liveManualActionCities.length > 1
+        ? liveManualActionCities[(selectedManualIndex + 1) % liveManualActionCities.length]
+        : undefined)
+      : liveManualActionCities[0];
   const delegatedCityCount = liveState === null
     ? 0
     : Object.values(liveState.cities).filter((city) => city.factionId === liveState.playerFactionId && city.delegationPolicy !== null).length;
@@ -807,6 +826,24 @@ export function App() {
     }
   }
 
+  const visibleDomesticStep = pageMode !== "game" || visibleBattle || state === null
+    ? null
+    : activeDomesticStep
+      ?? (viewMode === "map" || viewMode === "diplomacy" || state.phase === "event"
+        ? deriveManualDomesticHighlight(
+          state,
+          selectedCity?.id,
+          recentManualStep !== null && recentManualStep.cityId === selectedCity?.id ? recentManualStep : null,
+        )
+        : null);
+  const domesticBannerTag = visibleDomesticStep === null
+    ? ""
+    : visibleDomesticStep.actorMode === "manual"
+      ? "직접 조종"
+      : visibleDomesticStep.actorMode === "advisor"
+        ? "책사 위임"
+        : `${visibleDomesticStep.factionName} · 타 세력`;
+
   const apply = (command: GameCommand | null, options: { readonly manualPlayerDefense?: boolean } = {}) => {
     if (session === null || pageMode === "audit" || saveConflictRef.current || isApplyingRef.current) return;
     setTargetMode(null);
@@ -912,6 +949,9 @@ export function App() {
             : null;
           pendingSave = save.record;
           showCommittedProgress();
+          const domesticSteps = boundary.outcome.ok
+            ? extractDomesticTurnSteps(boundary.command, before, current.state, boundary.events)
+            : [];
           if (boundary.automatic) {
             if (!opponentsShown) {
               opponentsShown = true;
@@ -929,9 +969,21 @@ export function App() {
             const spent = spentByGroup.get(beat.group) ?? 0;
             const delay = allottedTurnDelay(beat, spent);
             spentByGroup.set(beat.group, spent + delay);
-            await pacer.wait(delay, () => settingsRef.current);
+            if (domesticSteps.length > 0) {
+              const stepDelay = delay > 0 ? Math.max(180, Math.floor(delay / domesticSteps.length)) : 0;
+              for (const domesticStep of domesticSteps) {
+                setActiveDomesticStep(domesticStep);
+                if (stepDelay > 0) await pacer.wait(stepDelay, () => settingsRef.current);
+              }
+            } else {
+              setActiveDomesticStep(null);
+              await pacer.wait(delay, () => settingsRef.current);
+            }
           } else if (boundary.command.type !== "endTurn" && boundary.outcome.ok) {
             audio.play(commandSound(boundary.command));
+            if (domesticSteps.length > 0) {
+              setRecentManualStep(domesticSteps.at(-1)!);
+            }
             if (fx !== null && playerBattleSummary !== null) {
               await pacer.wait(fx.durationMs, () => settingsRef.current);
             }
@@ -961,6 +1013,7 @@ export function App() {
         showResult(current, events, error);
       } finally {
         setTurnBeat(null);
+        setActiveDomesticStep(null);
         setPaused(false);
         isApplyingRef.current = false;
         setIsApplying(false);
@@ -1455,12 +1508,31 @@ export function App() {
             </div>
           </div>}
           <div className="map-stage" data-testid="main-viewport" data-state={state?.phase ?? "loading"}>
+            {visibleDomesticStep !== null && (viewMode === "map" || viewMode === "diplomacy" || state?.phase === "event") && (
+              <div
+                className={`domestic-turn-banner mode-${visibleDomesticStep.actorMode}`}
+                data-testid="domestic-turn-banner"
+                data-actor-mode={visibleDomesticStep.actorMode}
+                data-city-id={visibleDomesticStep.cityId}
+                role="status"
+                aria-live="polite"
+              >
+                <span className="domestic-banner-tag">{domesticBannerTag}</span>
+                <span className="domestic-banner-text">
+                  <strong>[내정 {visibleDomesticStep.currentIndex}/{visibleDomesticStep.totalCities}]</strong>{" "}
+                  {visibleDomesticStep.cityName} 처리 중 — {visibleDomesticStep.actionSummary}
+                  {visibleDomesticStep.remainingAp !== null && (
+                    <small> (잔여 AP {visibleDomesticStep.remainingAp}/{visibleDomesticStep.maxAp})</small>
+                  )}
+                </span>
+              </div>
+            )}
             {isLoading || state === null ? <LoadingState /> : pageMode === "audit" && activeReplay !== null
               ? <ReplayView replay={activeReplay} step={replayStep} onStep={setReplayStep} state={state} />
               : visibleBattle && displayedState !== null
                 ? <BattleMap key={displayedState.battle?.id} targetAction={targetAction} onApplyTarget={apply} onCancelTarget={() => setTargetMode(null)} advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} fire={visibleFire} combatFx={visibleCombatFx} state={displayedState} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={(id) => { setTargetMode(null); setSelectedGeneralId(id); }} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
                 : viewMode === "map" || state.phase === "event"
-                ? <StrategicMap advisorPulses={pageMode === "game" ? advisorPulses : null} highlights={mapHighlights} recruits={availableRecruits} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
+                ? <StrategicMap activeDomesticStep={visibleDomesticStep} advisorPulses={pageMode === "game" ? advisorPulses : null} highlights={mapHighlights} recruits={availableRecruits} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
                   : viewMode === "people"
                     ? <PeopleView state={state} playerFactionId={state.playerFactionId} selectedGeneralId={selectedGeneralId} onSelectCity={setSelectedCityId} onSelectGeneral={setSelectedGeneralId}
                         canJumpToCommands={state.campaignRules.recruitment === undefined || availableRecruits.some(({ id }) => id === selectedGeneralId)}
@@ -1469,7 +1541,7 @@ export function App() {
                       ? <RealmFronts state={state} replay={replay} selected={selectedCity?.id} onCity={setSelectedCityId} onApply={apply}
                           busy={isApplying || monthClosePending || saveStatus.kind === "conflict"} autoPlay={delegationView !== null} />
                       : <div className="diplomacy-map-layout">
-                          <StrategicMap advisorPulses={pageMode === "game" ? advisorPulses : null} highlights={mapHighlights} recruits={availableRecruits} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state}
+                          <StrategicMap activeDomesticStep={visibleDomesticStep} advisorPulses={pageMode === "game" ? advisorPulses : null} highlights={mapHighlights} recruits={availableRecruits} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state}
                             selectedCityId={selectedCity?.id}
                             onSelect={(id) => {
                               setSelectedCityId(id);
@@ -1494,8 +1566,8 @@ export function App() {
           )}
           {pageMode === "game" && (visibleBattle ? <div className="map-legend battle-legend" aria-label="전술 지도 범례">
             <span><i className="legend-move" />이동 가능</span><span><i className="legend-target" />지정 가능</span>
-            {displayedState?.battle?.formation !== undefined && <span><i className="legend-objective" />점령 목표</span>}
-            {displayedState?.battle?.formation?.stronghold !== undefined && <span><i className="legend-stronghold" />수비 성</span>}
+            {displayedState?.battle?.formation !== undefined && <span><i className="legend-castle" />본성 (점령 시 승리)</span>}
+            {(displayedState?.battle?.formation?.objectives?.some((entry) => !entry.isVictoryObjective) ?? false) && <span><i className="legend-outpost" />전술 거점 (엄폐·사기 +3)</span>}
             <span><i className="legend-morale" />부대 사기</span>
           </div> : (
             <div className="map-legend" aria-label="지도 범례">
@@ -1545,6 +1617,7 @@ export function App() {
                         firstCommand={firstCommand}
                         remainingDirectCityCount={liveManualActionCities.length}
                         nextActionCity={nextActionCity}
+                        nextOtherActionCity={nextOtherActionCity}
                         generalId={selectedGeneral?.id ?? null}
                         legal={legalCommands}
                         recruitCount={recruitCount}
@@ -1752,7 +1825,8 @@ function advisorActionPulses(factionId: FactionId, events: readonly DomainEvent[
   return pulses;
 }
 
-function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSelect, highlights, recruits, advisorPulses }: {
+function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSelect, highlights, recruits, advisorPulses, activeDomesticStep }: {
+  activeDomesticStep: DomesticTurnStep | null;
   advisorPulses: ReadonlyMap<CityId, string> | null;
   highlights: ReadonlyMap<CityId, MapImpact>;
   recruits: readonly General[];
@@ -1852,12 +1926,20 @@ function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSele
           const statusLabel = status === "acted" ? "이번 달 행동 완료" : status === "delegated" ? "위임, 월 마감 때 행동" : status === "actionable" ? "이번 달 행동 가능" : "지금 직접 행동할 수 없음";
           const capital = (state.campaignRules.strategy === "realm" ? faction?.capitalCityId : campaign.capitals[city.factionId]) === city.id;
           const radius = capital ? nodeRadius + 4 : nodeRadius;
+          const isTurnActive = activeDomesticStep?.cityId === city.id;
+          const floatingBadgeText = isTurnActive && activeDomesticStep !== null
+            ? `${city.name} · ${activeDomesticStep.badgeSummary}`
+            : null;
+          const badgeScale = campaign.world ? 1.55 : 1;
+          const badgeWidth = floatingBadgeText === null ? 0 : Math.max(96, floatingBadgeText.length * 10 + 20) * badgeScale;
+          const badgeHeight = 22 * badgeScale;
           return <g key={city.id} className="city-node" transform={`translate(${position.x} ${position.y})`} role="button" tabindex={0} aria-pressed={selected}
             aria-label={`${city.name}, ${faction?.name ?? "중립"}, ${active ? "현재 차례, " : ""}${capital ? "본거지, " : ""}${badge === undefined ? "" : `${badge.label}, `}${here.length === 0 ? "" : `재야 인재 ${here.length}명, `}${statusLabel}, 병력 ${formatNumber(city.troops)}`}
-            data-testid={`city-node-${city.id}`} data-state={status} data-emphasis={selected || impact !== undefined || arrivals || orderPulse !== undefined ? "highlighted" : active ? "active" : "dimmed"}
+            data-testid={`city-node-${city.id}`} data-state={status} data-turn-active={isTurnActive ? "true" : undefined} data-emphasis={isTurnActive || selected || impact !== undefined || arrivals || orderPulse !== undefined ? "highlighted" : active ? "active" : "dimmed"}
             data-impact={impact} data-recruitment={recruitmentState} onClick={() => onSelect(city.id)}
             onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(city.id); } }}>
               <circle r={radius + 9} className="selected-ring" />
+              {isTurnActive && <circle r={radius + 14} className="turn-spotlight-ring" />}
               <circle r={radius + 7} className="city-halo" fill={faction?.color ?? "#68746e"} />
               <circle r={radius} className="city-core" fill={faction?.color ?? "#68746e"} />
               <circle r={radius - 4} className="city-inner" />
@@ -1870,9 +1952,27 @@ function StrategicMap({ campaign, state, activeFactionId, selectedCityId, onSele
                 aria-hidden="true" data-testid={`city-recruits-${city.id}`} data-state={recruitmentState}>
                 <circle r="12" /><text y=".35em">人</text>
               </g>}
-              {orderPulse !== undefined && <g className="advisor-order-pulse" data-testid={`advisor-order-${city.id}`} data-state="active">
+              {orderPulse !== undefined && !isTurnActive && <g className="advisor-order-pulse" data-testid={`advisor-order-${city.id}`} data-state="active">
                 <circle r={radius + 5} /><text y={-radius - 10}>{orderPulse}</text>
               </g>}
+              {floatingBadgeText !== null && activeDomesticStep !== null && (
+                <g
+                  className={`domestic-floating-badge mode-${activeDomesticStep.actorMode}`}
+                  transform={`translate(0 ${-radius - 18 * badgeScale})`}
+                  data-testid="domestic-floating-badge"
+                  data-city-id={city.id}
+                  aria-hidden="true"
+                >
+                  <rect
+                    x={-badgeWidth / 2}
+                    y={-badgeHeight / 2}
+                    width={badgeWidth}
+                    height={badgeHeight}
+                    rx={badgeHeight / 2}
+                  />
+                  <text y=".35em" fontSize={12 * badgeScale}>{floatingBadgeText}</text>
+                </g>
+              )}
               <text y={radius + (campaign.world ? 25 : 22)} className="city-label">{city.name}</text>
               {(!campaign.world || selected) && <text y={radius + (campaign.world ? 46 : 39)} className="city-troops">{formatNumber(city.troops)}</text>}
             </g>;
@@ -2273,7 +2373,7 @@ function AdvisorAdvice({ advisor, advice, onAction, testId }: {
   </div>;
 }
 
-function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, firstCommand, remainingDirectCityCount, nextActionCity, generalId, legal, recruitCount, onRecruitCount, apply, saveReplay, downloadReplay, savedReplay, openAudit, delegation }: {
+function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, firstCommand, remainingDirectCityCount, nextActionCity, nextOtherActionCity, generalId, legal, recruitCount, onRecruitCount, apply, saveReplay, downloadReplay, savedReplay, openAudit, delegation }: {
   state: GameState;
   cityId: CityId | undefined;
   onSelectCity: (cityId: CityId) => void;
@@ -2282,6 +2382,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   firstCommand: boolean;
   remainingDirectCityCount: number;
   nextActionCity: GameState["cities"][string] | undefined;
+  nextOtherActionCity: GameState["cities"][string] | undefined;
   generalId: GeneralId | null;
   legal: readonly GameCommand[];
   recruitCount: number;
@@ -2448,6 +2549,35 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
 
   return (
     <div className="context-content" data-testid="city-inspector" data-state={cityActionStatus.state}>
+      <header className="city-context-header" data-testid="city-context-header">
+        <div className="panel-kicker"><span className="kicker-icon">城</span><span>{city === undefined ? "도시 정보" : owner?.name ?? "도시 정보"}</span><span className={`state-pill ${cityActionStatus.state}`}>{cityActionStatus.label}</span></div>
+        <div className="city-title-row"><div><h3>{city?.name ?? "도시를 선택하세요"}</h3><p>{city === undefined ? "지도에서 도시를 고르세요" : city.isSupplied ? "보급 연결 유지 중" : "보급 경로가 끊겼습니다"}</p></div>{city !== undefined && <span className="city-crest" style={{ backgroundColor: owner?.color }}>{city.name.slice(0, 1)}</span>}</div>
+        {city !== undefined && isPlayerCity && (
+          <div className="city-ap-bar">
+            {city.actionPoints !== undefined ? (
+              <p className="city-action-points" data-testid="city-action-points"
+                data-state={city.actionPoints === 0 ? "spent" : "available"} aria-label={`남은 행동력 ${city.actionPoints}/${cityActionPoints}`}>
+                <span aria-hidden="true">{"●".repeat(city.actionPoints)}{"○".repeat(cityActionPoints - city.actionPoints)}</span>{" "}
+                <strong>{city.actionPoints}/{cityActionPoints} AP</strong>
+              </p>
+            ) : (
+              <p className="city-action-points" data-state={city.actedThisTurn ? "spent" : "available"}>
+                <strong>{city.actedThisTurn ? "이번 달 행동 완료" : "행동 가능"}</strong>
+              </p>
+            )}
+            {delegation === null && state.phase === "strategy" && nextOtherActionCity !== undefined && (
+              <button
+                type="button"
+                className="quiet-button next-ap-city-button"
+                onClick={() => onSelectCity(nextOtherActionCity.id)}
+                data-testid="next-ap-city-button"
+              >
+                다음 행동 도시 ({nextOtherActionCity.name}) ▶
+              </button>
+            )}
+          </div>
+        )}
+      </header>
       {delegation === null && state.phase === "strategy" && (state.campaignRules.strategyBriefing === undefined || city?.delegationPolicy === null) && (
         <section className="month-guide" aria-label="이번 달 도시 행동" data-testid="month-guide" data-state={firstCommand ? "first-command" : "in-progress"}>
           <p className="direct-actions-count" data-testid="remaining-city-actions">직접 명령 가능 {remainingDirectCityCount}곳</p>
@@ -2456,8 +2586,6 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
               : showNextCity ? { onAction: () => onSelectCity(nextActionCity.id), testId: "next-action-city" } : {})} />
         </section>
       )}
-      <div className="panel-kicker"><span className="kicker-icon">城</span><span>{city === undefined ? "도시 정보" : owner?.name ?? "도시 정보"}</span><span className={`state-pill ${cityActionStatus.state}`}>{cityActionStatus.label}</span></div>
-      <div className="city-title-row"><div><h3>{city?.name ?? "도시를 선택하세요"}</h3><p>{city?.isSupplied ? "보급 연결 유지 중" : "보급 경로가 끊겼습니다"}</p></div>{city !== undefined && <span className="city-crest" style={{ backgroundColor: owner?.color }}>{city.name.slice(0, 1)}</span>}</div>
       {recruits.length > 0 && <section className="city-recruitment" aria-label="이 도시의 재야 인재" data-testid="city-recruitment" data-state="available">
         <div className="subsection-heading"><span>재야 인재</span></div>
         {delegation !== null
@@ -2482,10 +2610,6 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
           {city.training !== undefined && <StatMeter label="훈련도" value={city.training} accent="cream" />}
         </div>
         <div className="city-resource-row"><div><small>민충성</small><strong>{city.morale}<em>/100</em></strong></div><div><small>주둔 병력</small><strong>{formatNumber(city.troops)}<em>명</em></strong></div><div><small>연결 도시</small><strong>{city.adjacentCityIds.length}<em>곳</em></strong></div></div>
-        {city.actionPoints !== undefined && delegation !== null && <p className="city-action-points" data-testid="city-action-points"
-          data-state={city.actionPoints === 0 ? "spent" : "available"} aria-label={`남은 행동력 ${city.actionPoints}/${cityActionPoints}`}>
-          <span aria-hidden="true">{"●".repeat(city.actionPoints)}{"○".repeat(cityActionPoints - city.actionPoints)}</span> {city.actionPoints}/{cityActionPoints} AP
-        </p>}
         {truceBlocks.map((truce) => <p className="truce-sortie-notice" key={truce.factionId} data-testid={`truce-sortie-blocked-${truce.factionId}`}>{truce.factionName}과 휴전 중 · {formatAbsoluteMonth(truce.expiresAtMonth)}부터 출진 가능</p>)}
         {delegation !== null ? (
           <AdvisorDelegationCard {...delegation} />
@@ -2494,10 +2618,6 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
             {!showCompactFrontlineChoices && marchFeature}
             <div className="command-section">
               <div className="subsection-heading"><span>도시 명령</span><small>{city.actionPoints === undefined ? "한 턴에 주요 내정 1회" : "같은 명령은 한 달에 한 번"}</small></div>
-              {city.actionPoints !== undefined && <p className="city-action-points" data-testid="city-action-points"
-                data-state={city.actionPoints === 0 ? "spent" : "available"} aria-label={`남은 행동력 ${city.actionPoints}/${cityActionPoints}`}>
-                <span aria-hidden="true">{"●".repeat(city.actionPoints)}{"○".repeat(cityActionPoints - city.actionPoints)}</span> {city.actionPoints}/{cityActionPoints} AP
-              </p>}
               <div className="action-grid">
                 <CommandTile command={{ type: "developCity", cityId: city.id }} label="개발" detail={`개발도 ${city.development} → ${Math.min(100, city.development + cityImprovementGain(city))} · ${developmentIncome > 0 ? `금 수입 +${formatNumber(developmentIncome)}/월` : "현재 결산 수입 변화 없음"}`} cost={`금 100${apCost("developCity")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "developCity", cityId: city.id })} apply={apply} />
                 <CommandTile command={{ type: "improveCityCommerce", cityId: city.id }} label="상업" detail={`상업 ${city.commerce} → ${Math.min(100, city.commerce + cityImprovementGain(city))} · 금 수입 +${formatNumber(commerceIncomeIncrease)}/월`} cost={`금 100${apCost("improveCityCommerce")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "improveCityCommerce", cityId: city.id })} apply={apply} />
@@ -2637,12 +2757,13 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
   if (battle === null) return <LoadingState />;
   const { units, actor, target } = battleSelection(state, selectedGeneralId, selectedTargetGeneralId, legal);
   const unitsByHex = new Map(units.map((unit) => [coordinateKey(unit.position), unit]));
-  const objective = battle.formation === undefined ? null : coordinateKey(battle.formation.objective);
+  const victoryObjective = findVictoryObjective(battle.formation);
+  const objective = victoryObjective === undefined ? null : coordinateKey(victoryObjective);
   const stronghold = battle.formation?.stronghold === undefined ? null : coordinateKey(battle.formation.stronghold);
   const fortified = stronghold !== null;
   const objectiveUnit = objective === null ? undefined : unitsByHex.get(objective);
-  const objectiveStatus = objectiveUnit === undefined ? "비어 있음" : objectiveUnit.factionId === battle.attackerFactionId
-    ? "공격군 확보 중 · 수비 차례 종료까지 유지" : "수비군 점유";
+  const objectiveStatus = objectiveUnit === undefined ? "본성 비어 있음" : objectiveUnit.factionId === battle.attackerFactionId
+    ? "공격군 본성 확보 중 · 수비 차례 종료까지 유지" : "수비군 본성 방어 중";
   const inspectedHex = hoveredHex ?? focusedHex ?? (actor === undefined ? null : coordinateKey(actor.position));
   const inspectedTile = battle.tiles.find((tile) => coordinateKey(tile.position) === inspectedHex);
   const inspectedUnit = inspectedHex === null ? undefined : unitsByHex.get(inspectedHex);
@@ -2685,6 +2806,10 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
   return (
     <div className="battle-map-wrap" data-testid="battle-map" data-state={isActivePlayer ? "player-turn" : "opponent-turn"} onKeyDown={(event) => { if (event.key === "Escape") onCancelTarget(); }}>
       <div className="battle-map-meta"><div><span className="battle-round">{String(battle.round).padStart(2, "0")}</span><span><small>ROUND</small><strong>{battle.formation === undefined ? "전술 라운드" : `${battlefieldLabels[battle.formation.kind]} · ${battle.round}/12`}</strong></span></div><div className="battle-frontline"><span>{state.cities[battle.sourceCityId]?.name ?? "출진지"}</span><i /><span>{state.cities[battle.targetCityId]?.name ?? "전장"}</span></div><span className={`state-pill ${isActivePlayer ? "ready" : "muted"}`}>{isActivePlayer ? "아군 차례" : "상대 차례"}</span></div>
+      <div className="battle-victory-bar" data-testid="battle-victory-condition">
+        <strong>승리 조건: 적 전멸 또는 본성 점령</strong>
+        <span>{battle.formation === undefined ? "전투 승리 시 즉시 결산" : "수비 12라운드 버티기 · 전술 거점은 엄폐·사기 이점만 제공"}</span>
+      </div>
       <div className="battle-action-guidance" role="status" aria-live="polite" data-testid="battle-action-guidance">{previewText ?? guidance}{targetAction !== null && <button className="quiet-button" type="button" onClick={onCancelTarget}>대상 지정 취소</button>}</div>
       <svg className="battle-svg" viewBox={battle.formation === undefined ? "0 0 630 408" : "0 0 892 560"} role="group" aria-label="전술 헥스 전장" data-testid="hex-map">
         {battle.tiles.map((tile) => {
@@ -2693,23 +2818,32 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
           const isMove = moves.some((move) => coordinateKey(move.destination) === key);
           const occupied = unitsByHex.has(key);
           const isObjective = objective === key;
+          const isOutpost = !isObjective && isTacticalOutpost(battle.formation, tile.position);
           const isStronghold = stronghold === key;
           const isFire = fireHex === key;
           const candidate = targets.find(({ position }) => coordinateKey(position) === key);
           const isRecommended = isMove && advice?.command?.type === "moveBattleUnit" && coordinateKey(advice.command.destination) === key;
           const isFocused = isFire || isRecommended || inspectedHex === key;
-          const isAvailable = isMove || candidate !== undefined || isObjective || isStronghold;
+          const isAvailable = isMove || candidate !== undefined || isObjective || isOutpost || isStronghold;
           const terrainName = battleTerrainName(tile.terrain, fortified);
           const terrainDetail = battleTerrainDetails(tile.terrain, fortified);
-          const siteName = isObjective ? "거점" : isStronghold ? "수비 성" : null;
+          const siteName = isObjective ? "본성 · 점령 시 승리" : isOutpost ? "전술 거점 · 엄폐·사기 +3" : isStronghold ? "수비 성" : null;
+          const tileLabel = isObjective
+            ? (occupied ? `본성 · ${terrainName}` : "본성 · 점령 시 승리")
+            : isOutpost
+              ? "전술 거점"
+              : isStronghold
+                ? `수비 성 · ${terrainName}`
+                : terrainName;
           const moveLabel = [siteName, terrainName, `좌표 ${tile.position.q}, ${tile.position.r}`, terrainDetail, isFire ? "화계 피격" : null].filter(Boolean).join(" · ");
           const activateHex = () => {
             if (candidate !== undefined) chooseUnit(candidate.generalId);
             else if (isMove && actor !== undefined) onSelectHex(actor.generalId, tile.position);
           };
-          return <g key={key} transform={`translate(${center.x} ${center.y})`} className={`hex-tile terrain-${tile.terrain} ${isMove ? "reachable" : ""} ${candidate !== undefined ? "target-available" : ""} ${isObjective ? "battle-objective" : ""} ${isStronghold ? "battle-stronghold" : ""}`}
+          return <g key={key} transform={`translate(${center.x} ${center.y})`} className={`hex-tile terrain-${tile.terrain} ${isMove ? "reachable" : ""} ${candidate !== undefined ? "target-available" : ""} ${isObjective ? "battle-objective battle-castle" : ""} ${isOutpost ? "battle-outpost" : ""} ${isStronghold ? "battle-stronghold" : ""}`}
             role={isMove ? "button" : undefined} tabindex={isMove ? 0 : undefined} aria-label={isMove ? `이동 · ${moveLabel}` : undefined}
             data-testid={`hex-${tile.position.q}-${tile.position.r}`} data-terrain={tile.terrain}
+            data-objective-kind={isObjective ? "castle" : isOutpost ? "outpost" : undefined}
             data-effect={isFire ? "fire" : undefined} data-recommended={isRecommended || undefined}
             data-state={candidate !== undefined ? "target-available" : isMove ? "move-available" : occupied ? "occupied" : tile.terrain}
             data-emphasis={isFocused ? "highlighted" : isAvailable ? "active" : "dimmed"}
@@ -2720,8 +2854,30 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
               <polygon points={hexPoints} className="hex-ground" />
               <polygon points={hexPoints} className="hex-outline" />
               {!occupied && <TerrainMark terrain={tile.terrain} />}
+              {isObjective && (
+                <g
+                  className="battle-site-marker battle-castle-marker"
+                  data-testid="battle-castle-marker"
+                  transform={occupied ? "translate(0 -41) scale(0.55)" : "translate(0 -23)"}
+                  aria-hidden="true"
+                >
+                  <rect x="-12" y="-9" width="24" height="17" rx="4" />
+                  <path d="M-8 3 L-8 -4 L-4 -1 L0 -6 L4 -1 L8 -4 L8 3 Z" />
+                </g>
+              )}
+              {isOutpost && (
+                <g
+                  className="battle-site-marker battle-outpost-marker"
+                  data-testid="battle-outpost-marker"
+                  transform={occupied ? "translate(0 -41) scale(0.55)" : "translate(0 -22)"}
+                  aria-hidden="true"
+                >
+                  <polygon points="0,-10 10,0 0,10 -10,0" />
+                  <path d="M0 -5 L0 5 M-3 -2 L4 -2" />
+                </g>
+              )}
               {isRecommended && <path className="hex-recommended" d="M-7-24l7-7 7 7M0-31v13" aria-hidden="true" />}
-              <text className="hex-label" y={occupied ? 34 : 19}>{siteName !== null ? `${siteName} · ${terrainName}` : terrainName}</text>
+              <text className="hex-label" y={occupied ? 34 : 20}>{tileLabel}</text>
             </g>;
         })}
         {units.map((unit) => {
@@ -2780,13 +2936,15 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
       <div className="battle-map-caption">
         <div data-testid="battle-terrain-details">
           {inspectedTile !== undefined && <><strong>{battleTerrainName(inspectedTile.terrain, fortified)}</strong> · {battleTerrainDetails(inspectedTile.terrain, fortified)}
+            {objective === inspectedHex && " · 본성 (점령 시 공격 측 승리)"}
+            {objective !== inspectedHex && isTacticalOutpost(battle.formation, inspectedTile.position) && " · 전술 거점 (엄폐·사기 +3)"}
             {stronghold === inspectedHex && " · 수비군 사기 +5/라운드"}
             {inspectedUnit !== undefined && ` · ${state.generals[inspectedUnit.generalId]?.name ?? "부대"} ${battleUnitStatus(inspectedUnit, battle.round).detail} · 사기 ${inspectedUnit.morale}`}
           </>}
           {fire !== null && <span className="battle-fire-readout" role="status">화계 피격 · {formatNumber(fire.casualties)}명 손실</span>}
         </div>
         <div className="battle-map-summary">
-          {objective !== null && <span data-testid="battle-objective-status">점령 목표 · {objectiveStatus}</span>}
+          {objective !== null && <span data-testid="battle-objective-status">본성 점령 상태 · {objectiveStatus}</span>}
           <span>{targetAction === null ? `이동 ${moves.length}칸` : `지정 가능 ${targets.length}개`}</span>
         </div>
       </div>

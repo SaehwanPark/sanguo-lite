@@ -573,3 +573,171 @@ export function deriveGameControlMode(input: GameControlModeInput): GameControlM
   }
   return { owner, flow, systemPhase, blocked, canAutoTick, dataMode: "manual-waiting", badgeLabel: "직접 조종 · 명령 대기" };
 }
+
+export type DomesticTurnActorMode = "manual" | "advisor" | "ai";
+
+export interface DomesticTurnStep {
+  readonly actorMode: DomesticTurnActorMode;
+  readonly factionId: FactionId;
+  readonly factionName: string;
+  readonly cityId: CityId;
+  readonly cityName: string;
+  readonly currentIndex: number;
+  readonly totalCities: number;
+  readonly actionSummary: string;
+  readonly badgeSummary: string;
+  readonly remainingAp: number | null;
+  readonly maxAp: number;
+}
+
+const numberFormatter = new Intl.NumberFormat("ko-KR");
+
+function describeDomesticEvent(event: DomainEvent): {
+  readonly cityId: CityId;
+  readonly factionId: FactionId;
+  readonly actionSummary: string;
+  readonly badgeSummary: string;
+} | null {
+  switch (event.type) {
+    case "cityDevelopmentImproved": {
+      const gain = event.newDevelopment - event.previousDevelopment;
+      return { cityId: event.cityId, factionId: event.factionId, actionSummary: `도시 개발 +${gain}`, badgeSummary: `도시 개발 +${gain}` };
+    }
+    case "cityCommerceImproved": {
+      const gain = event.newCommerce - event.previousCommerce;
+      return { cityId: event.cityId, factionId: event.factionId, actionSummary: `상업 확충 +${gain}`, badgeSummary: `상업 확충 +${gain}` };
+    }
+    case "cityIrrigationImproved": {
+      const gain = event.newIrrigation - event.previousIrrigation;
+      return { cityId: event.cityId, factionId: event.factionId, actionSummary: `치수 정비 +${gain}`, badgeSummary: `치수 정비 +${gain}` };
+    }
+    case "troopsTrained": {
+      const gain = event.newTraining - event.previousTraining;
+      return { cityId: event.cityId, factionId: event.factionId, actionSummary: `군사 훈련 +${gain}`, badgeSummary: `군사 훈련 +${gain}` };
+    }
+    case "troopsRecruited": {
+      const count = numberFormatter.format(event.count);
+      return { cityId: event.cityId, factionId: event.factionId, actionSummary: `징병 +${count}명`, badgeSummary: `징병 +${count}` };
+    }
+    case "troopsTransported": {
+      const count = numberFormatter.format(event.count);
+      return { cityId: event.sourceCityId, factionId: event.factionId, actionSummary: `병력 수송 ${count}명`, badgeSummary: `수송 ${count}` };
+    }
+    case "generalMoved":
+      return { cityId: event.sourceCityId, factionId: event.factionId, actionSummary: "장수 이동", badgeSummary: "장수 이동" };
+    case "generalDiscovered":
+    case "generalSearchFailed":
+      return { cityId: event.cityId, factionId: event.factionId, actionSummary: "인재 탐색", badgeSummary: "인재 탐색" };
+    case "generalRecruited":
+    case "generalRecruitmentFailed":
+      return { cityId: event.cityId, factionId: event.factionId, actionSummary: "인재 등용", badgeSummary: "인재 등용" };
+    default:
+      return null;
+  }
+}
+
+/** Extracts ordered per-action domestic visibility steps from a committed command boundary. */
+export function extractDomesticTurnSteps(
+  command: GameCommand,
+  before: GameState,
+  after: GameState,
+  events: readonly DomainEvent[],
+): readonly DomesticTurnStep[] {
+  const actorMode: DomesticTurnActorMode = command.type === "aiAction"
+    ? "ai"
+    : command.type === "approveStrategyPolicy" || command.type === "delegateRemaining" || command.type === "delegatedAction"
+      ? "advisor"
+      : "manual";
+  const raw = events.flatMap((event) => {
+    const info = describeDomesticEvent(event);
+    return info === null ? [] : [info];
+  });
+  if (raw.length === 0) return [];
+
+  const uniqueBatchCities: CityId[] = [];
+  for (const entry of raw) {
+    if (!uniqueBatchCities.includes(entry.cityId)) uniqueBatchCities.push(entry.cityId);
+  }
+  const factionCityCache = new Map<FactionId, readonly CityId[]>();
+  const factionCitiesFor = (factionId: FactionId) => {
+    const cached = factionCityCache.get(factionId);
+    if (cached !== undefined) return cached;
+    const sorted = Object.values(after.cities)
+      .filter((city) => city.factionId === factionId)
+      .map((city) => city.id)
+      .sort((a, b) => a.localeCompare(b));
+    factionCityCache.set(factionId, sorted);
+    return sorted;
+  };
+
+  return raw.map((entry) => {
+    const city = after.cities[entry.cityId] ?? before.cities[entry.cityId];
+    const maxAp = city?.actionPoints === undefined ? 1 : 5;
+    const remainingAp = city === undefined
+      ? null
+      : city.actionPoints ?? (city.actedThisTurn ? 0 : 1);
+    const factionCities = factionCitiesFor(entry.factionId);
+    const useBatchOrder = actorMode === "advisor" && uniqueBatchCities.length > 1;
+    const totalCities = useBatchOrder ? uniqueBatchCities.length : Math.max(1, factionCities.length);
+    const currentIndex = useBatchOrder
+      ? uniqueBatchCities.indexOf(entry.cityId) + 1
+      : Math.max(1, factionCities.indexOf(entry.cityId) + 1);
+    return {
+      actorMode,
+      factionId: entry.factionId,
+      factionName: after.factions[entry.factionId]?.name ?? before.factions[entry.factionId]?.name ?? "세력",
+      cityId: entry.cityId,
+      cityName: city?.name ?? entry.cityId,
+      currentIndex,
+      totalCities,
+      actionSummary: entry.actionSummary,
+      badgeSummary: entry.badgeSummary,
+      remainingAp,
+      maxAp,
+    };
+  });
+}
+
+/** Derives the manual domestic turn banner and spotlight descriptor for the currently selected owned city. */
+export function deriveManualDomesticHighlight(
+  state: GameState | null,
+  selectedCityId: CityId | undefined,
+  recentManualStep: DomesticTurnStep | null,
+): DomesticTurnStep | null {
+  if (state === null || state.phase !== "strategy" || selectedCityId === undefined) return null;
+  const city = state.cities[selectedCityId];
+  if (city === undefined || city.factionId !== state.playerFactionId) return null;
+  if (recentManualStep !== null && recentManualStep.cityId === city.id) {
+    return recentManualStep;
+  }
+  const ownedCities = Object.values(state.cities)
+    .filter((candidate) => candidate.factionId === state.playerFactionId)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const totalCities = Math.max(1, ownedCities.length);
+  const currentIndex = Math.max(1, ownedCities.findIndex((candidate) => candidate.id === city.id) + 1);
+  const maxAp = city.actionPoints === undefined ? 1 : 5;
+  const remainingAp = city.actionPoints ?? (city.actedThisTurn ? 0 : 1);
+  const actionSummary = city.delegationPolicy !== null
+    ? "위임 운영 중"
+    : remainingAp > 0
+      ? "명령 대기"
+      : "이번 달 행동 완료";
+  const badgeSummary = city.actionPoints !== undefined
+    ? `AP ${remainingAp}/${maxAp}`
+    : remainingAp > 0
+      ? "명령 대기"
+      : "행동 완료";
+  return {
+    actorMode: city.delegationPolicy !== null ? "advisor" : "manual",
+    factionId: state.playerFactionId,
+    factionName: state.factions[state.playerFactionId]?.name ?? "아군",
+    cityId: city.id,
+    cityName: city.name,
+    currentIndex,
+    totalCities,
+    actionSummary,
+    badgeSummary,
+    remainingAp,
+    maxAp,
+  };
+}

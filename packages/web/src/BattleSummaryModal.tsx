@@ -5,10 +5,10 @@ import type { BattleSummary, FactionId, GameCommand, GameState } from "../../cor
 const number = new Intl.NumberFormat("ko-KR");
 
 const causeLabels: Readonly<Record<BattleSummary["cause"], string>> = {
-  routed: "부대 패주",
+  routed: "적군 전멸",
   retreat: "전장 퇴각",
-  objective: "거점 점령",
-  timeLimit: "월말 12라운드 경과",
+  objective: "본성 점령",
+  timeLimit: "전투 이월 (12라운드 경과)",
   empty: "무혈 입성",
 };
 
@@ -30,29 +30,32 @@ export function presentBattleSummary(summary: BattleSummary, playerFactionId: Fa
     return {
       header: "전투 이월 (다음 달 계속)",
       outcome: "carryover",
-      territoryStatus: "방어 측 거점 유지 · 다음 달 재교전 가능",
+      territoryStatus: "방어 측 본성 유지 · 다음 달 재교전 가능",
     };
   }
   const playerWon = summary.winnerFactionId === playerFactionId;
   if (playerWon && summary.capturedCity) {
+    const victoryReason = summary.cause === "routed" ? "적군 전멸" : "본성 점령";
     return {
-      header: "승리 (거점 점령)",
+      header: `승리 (${victoryReason})`,
       outcome: "victory",
-      territoryStatus: "아군이 거점을 점령했습니다",
+      territoryStatus: summary.cause === "routed"
+        ? "적 부대를 전멸시키고 본성을 점령했습니다"
+        : "아군이 적 본성을 점령했습니다",
     };
   }
   if (playerWon) {
     return {
       header: "방어 성공",
       outcome: "defense",
-      territoryStatus: summary.cause === "retreat" ? "적군 퇴각 · 아군 거점 방어" : "거점을 지켜냈습니다",
+      territoryStatus: summary.cause === "retreat" ? "적군 퇴각 · 아군 본성 방어" : "아군 본성을 지켜냈습니다",
     };
   }
   return {
     header: "패배",
     outcome: "defeat",
     territoryStatus: summary.capturedCity
-      ? "적군에게 거점을 빼앗겼습니다"
+      ? "적군에게 본성을 빼앗겼습니다"
       : summary.cause === "retreat"
         ? "전장에서 퇴각했습니다"
         : "공격이 격퇴되었습니다",
@@ -100,6 +103,9 @@ export function BattleSummaryModal({
   });
   const confirmBlocked = hasUnresolvedPrisoner || busy;
 
+  const playerWon = summary.winnerFactionId === state.playerFactionId;
+  const causeLabel = summary.cause === "routed" && !playerWon ? "부대 전멸" : causeLabels[summary.cause];
+
   return (
     <dialog
       ref={dialogRef}
@@ -119,7 +125,7 @@ export function BattleSummaryModal({
       }}
     >
       <div className="dialog-ornament">戰 · {sourceCity} → {targetCity}</div>
-      <p className="eyebrow">{causeLabels[summary.cause]}</p>
+      <p className="eyebrow">{causeLabel}</p>
       <h2 id="battle-summary-title" data-testid="battle-summary-header">{presentation.header}</h2>
       <p id="battle-summary-territory" className="battle-summary-territory" data-testid="battle-summary-territory">
         {presentation.territoryStatus}

@@ -11,7 +11,9 @@ import {
   combatAnimationDurationMs,
   DEFAULT_TURN_SPEED,
   deriveGameControlMode,
+  deriveManualDomesticHighlight,
   extractCombatAnimation,
+  extractDomesticTurnSteps,
   parseTurnSpeed,
   SFX_THROTTLE_MS,
   stepTurnSpeed,
@@ -159,7 +161,8 @@ test("presentBattleSummary maps victory, defense, defeat, and carryover headers 
     capturedCity: true,
     generalFates: [],
   };
-  assert.equal(presentBattleSummary(base, "fac_cao").header, "승리 (거점 점령)");
+  assert.equal(presentBattleSummary(base, "fac_cao").header, "승리 (본성 점령)");
+  assert.equal(presentBattleSummary({ ...base, cause: "routed" }, "fac_cao").header, "승리 (적군 전멸)");
   assert.equal(presentBattleSummary(base, "fac_yuan").header, "패배");
   assert.equal(presentBattleSummary({ ...base, winnerFactionId: "fac_yuan", loserFactionId: "fac_cao", capturedCity: false, cause: "routed" }, "fac_yuan").header, "방어 성공");
   assert.equal(presentBattleSummary({ ...base, winnerFactionId: "fac_yuan", loserFactionId: "fac_cao", capturedCity: false, cause: "timeLimit", carriedOver: true, outcomeForAttacker: "carryover" }, "fac_cao").header, "전투 이월 (다음 달 계속)");
@@ -236,4 +239,84 @@ test("deriveGameControlMode unifies owner, flow, phase and blocks manual auto-ti
   assert.equal(manualBattleMode.flow, "paused");
   assert.equal(manualBattleMode.canAutoTick, false);
   assert.equal(manualBattleMode.badgeLabel, "직접 조종 · 명령 대기");
+});
+
+test("extractDomesticTurnSteps and deriveManualDomesticHighlight track manual, advisor, and AI domestic actions", async () => {
+  const { scenario } = (await loadScenarioCatalog()).get("scen_guandu_realm_200");
+  const initial = createInitialState(scenario, "fac_cao");
+  const dismissed = stepGame(initial, { type: "dismissAdvisor" }, createRng(400));
+  assert.equal(dismissed.ok, true);
+
+  // Manual commerce action reduces AP and produces manual domestic step + badge summary.
+  const commerceResult = stepGame(dismissed.nextState, { type: "improveCityCommerce", cityId: "city_xuchang" }, dismissed.nextRng);
+  assert.equal(commerceResult.ok, true);
+  const manualSteps = extractDomesticTurnSteps(
+    { type: "improveCityCommerce", cityId: "city_xuchang" },
+    dismissed.nextState,
+    commerceResult.nextState,
+    commerceResult.events,
+  );
+  assert.equal(manualSteps.length, 1);
+  assert.equal(manualSteps[0]?.actorMode, "manual");
+  assert.equal(manualSteps[0]?.cityId, "city_xuchang");
+  assert.match(manualSteps[0]?.actionSummary ?? "", /상업 확충 \+\d+/);
+  assert.equal(manualSteps[0]?.remainingAp, 3);
+  assert.equal(manualSteps[0]?.maxAp, 5);
+
+  // Recent manual step overrides idle highlight for matching city, while another city falls back cleanly.
+  const activeHighlight = deriveManualDomesticHighlight(commerceResult.nextState, "city_xuchang", manualSteps[0]);
+  assert.equal(activeHighlight?.actionSummary, manualSteps[0]?.actionSummary);
+  const otherHighlight = deriveManualDomesticHighlight(commerceResult.nextState, "city_guandu", manualSteps[0]);
+  assert.equal(otherHighlight?.cityId, "city_guandu");
+  assert.equal(otherHighlight?.actionSummary, "명령 대기");
+  assert.equal(otherHighlight?.badgeSummary, "AP 5/5");
+
+  // Advisor delegation batch computes multi-city batch indices cleanly.
+  const delegatedEvents = [
+    {
+      type: "cityDevelopmentImproved",
+      factionId: "fac_cao",
+      cityId: "city_xuchang",
+      previousDevelopment: 70,
+      newDevelopment: 74,
+    },
+    {
+      type: "troopsTrained",
+      factionId: "fac_cao",
+      cityId: "city_guandu",
+      previousTraining: 60,
+      newTraining: 68,
+    },
+  ];
+  const advisorSteps = extractDomesticTurnSteps(
+    { type: "delegatedAction" },
+    initial,
+    commerceResult.nextState,
+    delegatedEvents,
+  );
+  assert.deepEqual(advisorSteps.map((step) => ({
+    actorMode: step.actorMode,
+    cityId: step.cityId,
+    index: step.currentIndex,
+    total: step.totalCities,
+  })), [
+    { actorMode: "advisor", cityId: "city_xuchang", index: 1, total: 2 },
+    { actorMode: "advisor", cityId: "city_guandu", index: 2, total: 2 },
+  ]);
+
+  // AI domestic action marks actorMode="ai".
+  const aiSteps = extractDomesticTurnSteps(
+    { type: "aiAction" },
+    initial,
+    initial,
+    [{
+      type: "cityIrrigationImproved",
+      factionId: "fac_yuan",
+      cityId: "city_ye",
+      previousIrrigation: 50,
+      newIrrigation: 54,
+    }],
+  );
+  assert.equal(aiSteps[0]?.actorMode, "ai");
+  assert.equal(aiSteps[0]?.actionSummary, "치수 정비 +4");
 });
