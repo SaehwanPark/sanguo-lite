@@ -39,6 +39,7 @@ export interface ReplayDocument {
   readonly difficulty?: CampaignDifficulty;
   readonly diplomacyRetryRulesVersion?: 1;
   readonly prisonerLoyaltyRulesVersion?: 1;
+  readonly battleObjectiveRulesVersion?: 1;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];

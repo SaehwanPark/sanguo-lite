@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 import { listLegalCommands } from "../../core/src/game.js";
-import { advisorStyles, type CityEventTable, type CityId, type EventId, type FactionId, type ScenarioData } from "../../core/src/model.js";
+import { advisorStyles, type BattlefieldLayout, type CityEventTable, type CityId, type EventId, type FactionId, type ScenarioData } from "../../core/src/model.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import { createInitialState } from "../../core/src/state.js";
 
@@ -16,11 +16,15 @@ const mapLayout = z.object({ width: number.positive(), height: number.positive()
 const battlefieldKind = z.enum(["plain", "mountain", "crossing", "fortress"]);
 const road = z.object({ a: id, b: id, terrain: battlefieldKind });
 const position = z.object({ q: number.max(6), r: number.max(6) });
+const battlefieldObjective = position.extend({
+  kind: z.enum(["castle", "outpost"]),
+  isVictoryObjective: z.boolean(),
+});
 const battlefieldSchema = z.object({
   version: z.literal(1),
   layouts: z.array(z.object({
     kind: battlefieldKind,
-    objective: position,
+    objectives: z.array(battlefieldObjective).min(1),
     stronghold: position,
     attacker: z.array(position).length(3),
     defender: z.array(position).length(3),
@@ -166,34 +170,55 @@ function buildWorld(
     return { ...figure, ...item, ...(appearance === undefined ? {} : { appearance }) };
   });
   const parsed = parseScenarioFile(files.placement, { ...start, cities, generals, traits: figures.traits });
-  const layouts = files.battlefields === undefined ? null : decode(sources, files.battlefields, battlefieldSchema).layouts;
-  if (layouts !== null) {
+  const rawLayouts = files.battlefields === undefined ? null : decode(sources, files.battlefields, battlefieldSchema).layouts;
+  if (rawLayouts !== null) {
     const key = ({ q, r }: { q: number; r: number }) => `${q},${r}`;
-    if (new Set(layouts.map(({ kind }) => kind)).size !== 4
-      || layouts.some(({ attacker, defender, objective, stronghold, terrain }) =>
-        new Set([...attacker, ...defender, objective].map(key)).size !== 7 || new Set(terrain.map(key)).size !== terrain.length
-        || key(defender[0]!) !== key(stronghold) || !terrain.some((tile) => key(tile) === key(stronghold) && tile.terrain === "fort")
-        || [...attacker, ...defender, objective].some((slot) => terrain.some((tile) => key(tile) === key(slot) && tile.terrain === "hill")))) {
-      throw new Error(`${files.battlefields}: $.layouts needs four battlefield kinds, distinct passable deployment and objective positions, and a fort at the lead defender position.`);
+    if (new Set(rawLayouts.map(({ kind }) => kind)).size !== 4
+      || rawLayouts.some(({ attacker, defender, objectives, stronghold, terrain }) => {
+        const victories = objectives.filter((entry) => entry.isVictoryObjective);
+        const outposts = objectives.filter((entry) => !entry.isVictoryObjective);
+        const victory = victories[0];
+        return victories.length !== 1 || victory === undefined || victory.kind !== "castle"
+          || outposts.some((entry) => entry.kind !== "outpost")
+          || new Set(objectives.map(key)).size !== objectives.length
+          || new Set([...attacker, ...defender, ...outposts].map(key)).size !== 6 + outposts.length
+          || new Set(terrain.map(key)).size !== terrain.length
+          || key(victory) !== key(stronghold) || key(defender[0]!) !== key(stronghold)
+          || !terrain.some((tile) => key(tile) === key(stronghold) && tile.terrain === "fort")
+          || [...attacker, ...defender, ...objectives].some((slot) => terrain.some((tile) => key(tile) === key(slot) && tile.terrain === "hill"));
+      })) {
+      throw new Error(`${files.battlefields}: $.layouts needs four battlefield kinds, exactly one castle victory objective at the lead fort, distinct passable deployment/outpost positions.`);
     }
   }
-  const withTactics: ScenarioData = layouts === null ? parsed : {
+  const layouts = rawLayouts?.map((layout) => {
+    const victory = layout.objectives.find((entry) => entry.isVictoryObjective)!;
+    return { ...layout, objective: { q: victory.q, r: victory.r } };
+  }) ?? null;
+  const legacyLayouts = rawLayouts?.map(({ objectives, ...rest }) => {
+    const outpost = objectives.find((entry) => !entry.isVictoryObjective);
+    return { ...rest, objective: outpost === undefined ? rest.stronghold : { q: outpost.q, r: outpost.r } };
+  }) ?? null;
+  const roadKinds = Object.fromEntries(map.roads.map(({ a, b, terrain }) => [[a, b].sort().join(":"), terrain]));
+  const attachTactics = (tacticalLayouts: readonly BattlefieldLayout[] | null): ScenarioData => tacticalLayouts === null ? parsed : {
     ...parsed,
     campaignRules: {
       ...parsed.campaignRules,
-      tactics: {
-        layouts,
-        roadKinds: Object.fromEntries(map.roads.map(({ a, b, terrain }) => [[a, b].sort().join(":"), terrain])),
-      },
+      tactics: { layouts: tacticalLayouts, roadKinds },
     },
   };
-  const baseScenario: ScenarioData = files.cityEvents === undefined ? withTactics
-    : { ...withTactics, cityEvents: readCityEvents(sources, files.cityEvents, parsed) };
+  const withTactics = attachTactics(layouts);
+  const legacyWithTactics = attachTactics(legacyLayouts);
+  const baseScenario: ScenarioData = files.cityEvents === undefined ? legacyWithTactics
+    : { ...legacyWithTactics, cityEvents: readCityEvents(sources, files.cityEvents, parsed) };
   const apScenario: ScenarioData = files.cityActions === undefined ? baseScenario
     : { ...baseScenario, campaignRules: { ...baseScenario.campaignRules, cityActions: files.cityActions } };
-  const styledScenario: ScenarioData = files.advisorStyles === undefined ? apScenario : {
-    ...apScenario, campaignRules: { ...apScenario.campaignRules, advisorStyles: files.advisorStyles },
-    generals: apScenario.generals.map((general) => ({ ...general, advisorStyle: definitions.get(general.id)!.advisorStyle })),
+  const currentBaseScenario: ScenarioData = files.cityEvents === undefined ? withTactics
+    : { ...withTactics, cityEvents: readCityEvents(sources, files.cityEvents, parsed) };
+  const currentApScenario: ScenarioData = files.cityActions === undefined ? currentBaseScenario
+    : { ...currentBaseScenario, campaignRules: { ...currentBaseScenario.campaignRules, cityActions: files.cityActions } };
+  const styledScenario: ScenarioData = files.advisorStyles === undefined ? currentApScenario : {
+    ...currentApScenario, campaignRules: { ...currentApScenario.campaignRules, advisorStyles: files.advisorStyles },
+    generals: currentApScenario.generals.map((general) => ({ ...general, advisorStyle: definitions.get(general.id)!.advisorStyle })),
   };
   const scenario: ScenarioData = files.advisorCourt === undefined ? styledScenario
     : { ...styledScenario, campaignRules: { ...styledScenario.campaignRules, advisorCourt: files.advisorCourt } };
@@ -241,8 +266,17 @@ function buildWorld(
     ...(files.battlefields === undefined ? [] : [sources[files.battlefields]]),
     ...(files.cityEvents === undefined ? [] : [sources[files.cityEvents]]),
   ];
-  // Catalog v1 inserts this field after each figure id. Preserve the original bytes for old replay digests.
-  const legacyFiles = sourceFiles.map((source, index) => index === 2 ? source!.replace(/("id": "gen_[^"]+", )"advisorStyle": "[a-z]+", /g, "$1") : source);
+  // Catalog v1 inserts advisorStyle and battlefield objectives metadata. Preserve the original bytes for old replay digests.
+  const legacyFiles = sourceFiles.map((source, index) => {
+    if (index === 2) return source!.replace(/("id": "gen_[^"]+", )"advisorStyle": "[a-z]+", /g, "$1");
+    if (index === 3) {
+      return source!.replace(
+        /"objectives": \[[^\]]*"q": (\d+), "r": (\d+), "kind": "outpost", "isVictoryObjective": false \}\s*\],/g,
+        '"objective": { "q": $1, "r": $2 },',
+      );
+    }
+    return source;
+  });
   const apRules = files.cityActions === undefined ? [] : [{ cityActions: files.cityActions }];
   const styledFiles = files.advisorStyles === undefined ? [...legacyFiles, ...apRules]
     : [...sourceFiles, ...apRules, { advisorStyles: files.advisorStyles }];

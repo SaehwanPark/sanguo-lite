@@ -1,7 +1,7 @@
 import { advisorActive, canAskAdvisorDecision, decisiveBattle } from "./advisor-court.js";
 import { assessStrategyPolicies } from "./strategy.js";
 import { trainingDamageMultiplier } from "./city-actions.js";
-import { hexDistance } from "./battle-map.js";
+import { findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import {
   REWARD_GENERAL_GOLD,
   advisorProfile,
@@ -307,13 +307,19 @@ function flankOrders(state: GameState, action: FactionActionCommand): FactionAct
 
 function chooseFormationCommand(state: GameState, factionId: FactionId): GameCommand {
   const battle = state.battle!;
-  const objective = battle.formation!.objective;
+  const formation = battle.formation!;
+  const objective = findVictoryObjective(formation) ?? formation.objective;
   const legal = listLegalCommands(state, factionId);
   const attacks = legal.flatMap((candidate) => {
     if (candidate.type !== "attackBattleUnit" && candidate.type !== "shootBattleUnit") return [];
     const target = battle.units[candidate.targetGeneralId]!;
     const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, candidate.type === "shootBattleUnit");
-    const score = (damage?.maximum ?? 0) + (hexDistance(target.position, objective) === 0 ? 4000 : 0);
+    const objectivePriority = hexDistance(target.position, objective) === 0
+      ? 4000
+      : isTacticalOutpost(formation, target.position)
+        ? 300
+        : 0;
+    const score = (damage?.maximum ?? 0) + objectivePriority;
     return [{ candidate, score }];
   }).sort((a, b) => b.score - a.score);
   if (attacks[0] !== undefined) return attacks[0].candidate;
@@ -321,18 +327,25 @@ function chooseFormationCommand(state: GameState, factionId: FactionId): GameCom
   const enemies = Object.values(battle.units).filter((unit) => unit.factionId !== factionId && unit.troops > 0 && unit.morale > 0);
   const objectiveTaken = Object.values(battle.units).some((unit) => unit.factionId === factionId && unit.troops > 0
     && unit.morale > 0 && hexDistance(unit.position, objective) === 0);
-  const moves = legal.flatMap((candidate) => {
-    if (candidate.type !== "moveBattleUnit") return [];
+  const rawMoves = legal.filter((candidate): candidate is Extract<GameCommand, { type: "moveBattleUnit" }> =>
+    candidate.type === "moveBattleUnit");
+  const objectiveMove = factionId === battle.attackerFactionId && !objectiveTaken
+    ? findBattleObjectiveMove(battle, rawMoves)
+    : undefined;
+  const moves = rawMoves.flatMap((candidate) => {
     const unit = battle.units[candidate.generalId]!;
     if (hexDistance(unit.position, objective) === 0) return [];
-    const stronghold = battle.formation?.stronghold;
+    const stronghold = formation.stronghold;
     if (factionId === battle.defenderFactionId && stronghold !== undefined
       && hexDistance(unit.position, stronghold) === 0 && hexDistance(stronghold, objective) <= 2) return [];
     const distance = (position: typeof objective) => objectiveTaken
       ? Math.min(...enemies.map((enemy) => hexDistance(position, enemy.position))) : hexDistance(position, objective);
     const remaining = distance(candidate.destination);
     const gain = distance(unit.position) - remaining;
-    return gain < 1 ? [] : [{ candidate, score: gain * 40 - remaining * 10 + unit.troops / 1000 }];
+    const pathBonus = objectiveMove !== undefined && JSON.stringify(objectiveMove) === JSON.stringify(candidate) ? 25 : 0;
+    const outpostBonus = isTacticalOutpost(formation, candidate.destination) ? 15 : 0;
+    if (gain < 1 && pathBonus === 0) return [];
+    return [{ candidate, score: gain * 40 - remaining * 10 + pathBonus + outpostBonus + unit.troops / 1000 }];
   }).sort((a, b) => b.score - a.score);
   const rally = legal.find((candidate) => candidate.type === "useBattleTactic" && candidate.tactic === "rally"
     && battle.units[candidate.generalId]!.morale < 35);

@@ -1,7 +1,7 @@
 import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, mergeTraining, recruitTraining, resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier, trainingGain } from "./city-actions.js";
-import { coordinateKey, hexDistance, reachableBattlePositions } from "./battle-map.js";
+import { coordinateKey, findVictoryObjective, hexDistance, isTacticalOutpost, reachableBattlePositions } from "./battle-map.js";
 import { drawCityEvent } from "./city-events.js";
 import { monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
 import type {
@@ -206,9 +206,10 @@ export function estimateBattleAttackCasualties(
   const general = state.generals[attackerGeneralId];
   if (battle === null || battle === undefined || attacker === undefined || target === undefined || general === undefined) return null;
   const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
+  const defense = battleTileDefense(battle, target.position, terrain);
   return {
-    minimum: calculateBattleAttackCasualties(attacker.troops, general.stats.might, target.troops, terrain, 80, ranged, attacker.training),
-    maximum: calculateBattleAttackCasualties(attacker.troops, general.stats.might, target.troops, terrain, 120, ranged, attacker.training),
+    minimum: calculateBattleAttackCasualties(attacker.troops, general.stats.might, target.troops, defense, 80, ranged, attacker.training),
+    maximum: calculateBattleAttackCasualties(attacker.troops, general.stats.might, target.troops, defense, 120, ranged, attacker.training),
   };
 }
 
@@ -520,6 +521,7 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
 export interface StepGameOptions {
   readonly diplomacyRetryCooldown?: boolean;
   readonly prisonerLoyaltyRules?: boolean;
+  readonly battleObjectiveRules?: boolean;
 }
 
 export function stepGame(
@@ -542,6 +544,7 @@ function applyCommand(
   }
   if (state.pendingDecision != null && command.type !== "advisorDecision") return reject({ code: "decision-pending" });
   const prisonerLoyaltyRules = options.prisonerLoyaltyRules !== false;
+  const battleObjectiveRules = options.battleObjectiveRules !== false;
   switch (command.type) {
     case "assignAdvisor":
       return changeAdvisor(state, command.generalId, rng, prisonerLoyaltyRules);
@@ -596,7 +599,17 @@ function applyCommand(
     case "breakAlliance":
       return applyDiplomaticAction(state, command.type, () => breakAlliance(state, command.targetFactionId, rng));
     case "march":
-      return march(state, command.sourceCityId, command.targetCityId, command.generalId, command.troops, rng, command.wings, prisonerLoyaltyRules);
+      return march(
+        state,
+        command.sourceCityId,
+        command.targetCityId,
+        command.generalId,
+        command.troops,
+        rng,
+        command.wings,
+        prisonerLoyaltyRules,
+        battleObjectiveRules,
+      );
     case "moveBattleUnit":
       return moveBattleUnit(state, command.generalId, command.destination, rng);
     case "waitBattleUnit":
@@ -1651,6 +1664,7 @@ function march(
   rng: RngState,
   wings: readonly BattleAssignment[] | undefined,
   prisonerLoyaltyRules = true,
+  battleObjectiveRules = true,
 ): StepGameResult {
   const context = getAvailableOwnedCity(state, sourceCityId, "march", state.campaignRules.strategyBriefing !== undefined, troops);
   if (!context.ok) {
@@ -1706,6 +1720,14 @@ function march(
   const layout = layouts[terrainRoll.value];
   const defenderLine = layout === undefined ? [] : autoDefenseLine(state, targetCity, defender);
   const battleId = `battle_${state.year}_${state.month}_${sourceCityId}_${targetCityId}_${rng.cursor}` as BattleId;
+  const formationObjective = layout === undefined
+    ? undefined
+    : battleObjectiveRules
+      ? layout.objective
+      : (() => {
+        const legacyOutpost = layout.objectives?.find((entry) => !entry.isVictoryObjective);
+        return legacyOutpost === undefined ? layout.objective : { q: legacyOutpost.q, r: legacyOutpost.r };
+      })();
   const battle: BattleState = {
     id: battleId,
     sourceCityId,
@@ -1715,8 +1737,16 @@ function march(
     activeFactionId: faction.id,
     attackerGeneralId: general.id,
     defenderGeneralId: defender.id,
-    ...(layout === undefined ? {} : { formation: { kind, objective: layout.objective, control: "pending" as const, attackerHeld: false,
-      ...(layout.stronghold === undefined ? {} : { stronghold: layout.stronghold }) } }),
+    ...(layout === undefined ? {} : {
+      formation: {
+        kind,
+        objective: formationObjective!,
+        control: "pending" as const,
+        attackerHeld: false,
+        ...(layout.stronghold === undefined ? {} : { stronghold: layout.stronghold }),
+        ...(battleObjectiveRules && layout.objectives !== undefined ? { objectives: layout.objectives } : {}),
+      },
+    }),
     ...(defendingGeneral === undefined ? { garrisonDefender: true as const } : {}),
     initialAttackerTroops: troops,
     initialDefenderTroops: targetCity.troops,
@@ -1955,7 +1985,7 @@ function attackBattleUnit(
   const attackerGeneral = state.generals[attackerGeneralId]!;
   const roll = nextInt(rng, 80, 120);
   const targetTerrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
-  const casualties = calculateBattleAttackCasualties(attacker.troops, attackerGeneral.stats.might, target.troops, targetTerrain, roll.value, ranged, attacker.training);
+  const casualties = calculateBattleAttackCasualties(attacker.troops, attackerGeneral.stats.might, target.troops, battleTileDefense(battle, target.position, targetTerrain), roll.value, ranged, attacker.training);
   const moraleLoss = Math.max(1, battleMoraleLoss(casualties, target.training));
   const counterCasualties = ranged ? 0 : battleCounterCasualties(state, battle, attacker, target, casualties);
   const counterMoraleLoss = battleMoraleLoss(counterCasualties, attacker.training);
@@ -1998,7 +2028,12 @@ function battleCounterCasualties(state: GameState, battle: BattleState, attacker
     || target.confusedUntilRound === battle.round) return 0;
   const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(attacker.position))?.terrain ?? "plain";
   const might = state.generals[target.generalId]!.stats.might;
-  return Math.min(attacker.troops, Math.floor(survivors * (50 + might) / 1_000 * .35 * terrainDefense(terrain) * trainingDamageMultiplier(target.training)));
+  return Math.min(attacker.troops, Math.floor(survivors * (50 + might) / 1_000 * .35 * battleTileDefense(battle, attacker.position, terrain) * trainingDamageMultiplier(target.training)));
+}
+
+function battleTileDefense(battle: BattleState, position: HexCoordinate, terrain: BattleTerrain): number {
+  const base = terrainDefense(terrain);
+  return isTacticalOutpost(battle.formation, position) ? Math.min(base, 0.85) : base;
 }
 
 function terrainDefense(terrain: BattleTerrain): number {
@@ -2015,14 +2050,14 @@ function calculateBattleAttackCasualties(
   attackerTroops: number,
   attackerMight: number,
   targetTroops: number,
-  targetTerrain: BattleTerrain,
+  defenseMultiplier: number,
   powerRoll: number,
   ranged = false,
   training?: number,
 ): number {
   const melee = Math.floor(attackerTroops * (50 + attackerMight) / 1_000);
   const baseCasualties = ranged ? Math.floor(melee * 0.65) : melee;
-  return Math.min(targetTroops, Math.max(ranged ? 65 : 100, Math.floor(baseCasualties * powerRoll / 100 * terrainDefense(targetTerrain) * trainingDamageMultiplier(training))));
+  return Math.min(targetTroops, Math.max(ranged ? 65 : 100, Math.floor(baseCasualties * powerRoll / 100 * defenseMultiplier * trainingDamageMultiplier(training))));
 }
 
 function calculateBattleFireCasualties(
@@ -2175,9 +2210,10 @@ function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = t
   }
   const formation = battle.formation;
   if (formation?.control === "pending") return reject({ code: "battle-deployment-pending" });
-  const attackerHolds = formation !== undefined && Object.values(battle.units).some((unit) =>
+  const victoryObjective = findVictoryObjective(formation);
+  const attackerHolds = victoryObjective !== undefined && Object.values(battle.units).some((unit) =>
     unit.factionId === battle.attackerFactionId && unit.troops > 0 && unit.morale > 0
-      && coordinateKey(unit.position) === coordinateKey(formation.objective));
+      && coordinateKey(unit.position) === coordinateKey(victoryObjective));
   if (battle.activeFactionId === battle.attackerFactionId) {
     return {
       ok: true,
@@ -2198,14 +2234,19 @@ function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = t
     if (battle.round >= 12) return finishFormationBattle(state, rng, [], battle, false, "timeLimit", prisonerLoyaltyRules);
   }
   const round = battle.round + 1;
-  const units = Object.fromEntries(Object.entries(battle.units).map(([id, unit]) => [id, {
-    ...unit,
-    morale: formation?.stronghold !== undefined && unit.factionId === battle.defenderFactionId
-      && unit.troops > 0 && unit.morale > 0 && coordinateKey(unit.position) === coordinateKey(formation.stronghold)
-      ? Math.min(100, unit.morale + 5) : unit.morale,
-    actedThisRound: false,
-    confusedUntilRound: unit.confusedUntilRound !== null && unit.confusedUntilRound < round ? null : unit.confusedUntilRound,
-  }]));
+  const units = Object.fromEntries(Object.entries(battle.units).map(([id, unit]) => {
+    const alive = unit.troops > 0 && unit.morale > 0;
+    const atStronghold = alive && formation?.stronghold !== undefined && unit.factionId === battle.defenderFactionId
+      && coordinateKey(unit.position) === coordinateKey(formation.stronghold);
+    const atOutpost = alive && !atStronghold && isTacticalOutpost(formation, unit.position);
+    const moraleGain = atStronghold ? 5 : atOutpost ? 3 : 0;
+    return [id, {
+      ...unit,
+      morale: moraleGain > 0 ? Math.min(100, unit.morale + moraleGain) : unit.morale,
+      actedThisRound: false,
+      confusedUntilRound: unit.confusedUntilRound !== null && unit.confusedUntilRound < round ? null : unit.confusedUntilRound,
+    }];
+  }));
   return {
     ok: true,
     nextState: { ...state, battle: { ...battle, activeFactionId: battle.attackerFactionId, round, units } },
