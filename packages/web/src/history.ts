@@ -118,7 +118,7 @@ export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent): Rep
 }
 
 const battleReasons = {
-  routed: "패주", retreat: "퇴각", objective: "거점 점령", timeLimit: "12라운드 방어", empty: "빈 도시 진입",
+  routed: "전멸·패주", retreat: "퇴각", objective: "본성 점령", timeLimit: "12라운드 방어", empty: "빈 도시 진입",
 } as const;
 
 export function summarizeDomainEvent(

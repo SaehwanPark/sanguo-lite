@@ -21,7 +21,7 @@ export function BattleDeployment({ state, apply }: { state: GameState; apply: (c
   return <section className="context-content" data-testid="battle-deployment">
     <p className="eyebrow">{playerDefends ? "수비전" : "출진"} · {battlefieldLabels[kind]}</p>
     <h3>{state.cities[battle.targetCityId]?.name} 전투 편성</h3>
-    <p className="panel-copy">공격군이 거점을 한 라운드 지키면 점령합니다. 12라운드까지 막아 내면 수비군이 승리합니다.</p>
+    <p className="panel-copy">승리 조건: 적 부대 전멸 또는 수비 측 본성 점령(1라운드 유지). 일반 전술 거점은 엄폐·사기 이점만 제공하며, 수비군은 12라운드를 버티면 승리합니다.</p>
     <div className="deployment-armies" aria-label="공격과 수비 병력">
       <div><strong>공격 {battle.initialAttackerTroops.toLocaleString("ko-KR")}명</strong>
         <ul>{units.filter((unit) => unit.factionId === battle.attackerFactionId).map((unit) => <li key={unit.generalId}>
