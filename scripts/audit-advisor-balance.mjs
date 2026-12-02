@@ -27,7 +27,7 @@ import { readCampaignCatalog } from "../dist/packages/data/src/catalog-node.js";
 const SCENARIO_ID = "scen_guandu_realm_200";
 const POWER_TIERS = [
   { id: "major", label: "강국 (조조)", factionId: "fac_cao" },
-  { id: "mid", label: "중견 (손책)", factionId: "fac_sun_ce" },
+  { id: "mid", label: "중견 (유표)", factionId: "fac_liu_biao" },
   { id: "weak", label: "약소 (유비)", factionId: "fac_liu_bei" },
 ];
 const INTELLECT_TIERS = [

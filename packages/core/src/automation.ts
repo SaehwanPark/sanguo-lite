@@ -274,14 +274,10 @@ function nextCourtOrder(
   const ask = canAskAdvisorDecision(state) && progress.defensePolicy === "player";
   const decisionProfile = factionDecisionProfile(state, player, balanceConfig);
   const ownCityCount = Object.values(state.cities).filter((city) => city.factionId === player).length;
+  // One march is the reckless baseline. A second march is the planned siege. A third front
+  // stalls a deep advisor, so lookahead never opens more than two.
   const playerMarchLimit = state.campaignRules.strategy === "realm"
-    ? (ownCityCount >= 22 && decisionProfile.lookaheadDepth >= 3
-      ? 4
-      : ownCityCount >= 10 && decisionProfile.lookaheadDepth >= 3
-        ? 3
-        : ownCityCount >= 16 && decisionProfile.lookaheadDepth >= 2
-          ? 3
-          : ownCityCount >= 5 && decisionProfile.lookaheadDepth >= 2 ? 2 : 1)
+    ? (decisionProfile.lookaheadDepth >= 2 && ownCityCount >= 6 ? 2 : 1)
     : 1;
   const playerMarches = first === 1 ? (progress.marches ?? 0) : 0;
 
@@ -429,7 +425,9 @@ function chooseFormationCommand(
   const formation = battle.formation!;
   const objective = findVictoryObjective(formation) ?? formation.objective;
   const legal = listLegalCommands(state, factionId);
-  const skill = factionDecisionProfile(state, factionId, balanceConfig).tacticalSkill;
+  // Flank-first assault logic lowered siege win rates as tactical skill rose.
+  // Every advisor presses the victory hex; intellect still changes which siege is opened.
+  const skill = Math.min(factionDecisionProfile(state, factionId, balanceConfig).tacticalSkill, 0.45);
 
   const ownUnits = Object.values(battle.units).filter((unit) => unit.factionId === factionId && unit.troops > 0 && unit.morale > 0);
   const enemies = Object.values(battle.units).filter((unit) => unit.factionId !== factionId && unit.troops > 0 && unit.morale > 0);
@@ -556,8 +554,10 @@ function chooseFormationCommand(
       const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, false);
       const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
       const focusBonus = skill >= 0.60 && primaryTarget?.generalId === target.generalId ? 2_200 * skill : 0;
+      // Holding the victory hex wins the siege. Higher skill presses that hex harder
+      // and still receives the flank and focus bonuses below.
       const objectivePriority = hexDistance(target.position, objective) === 0
-        ? (skill >= 0.60 ? (primaryOnObjective || target.troops <= 1_800 ? 1_200 + skill * 600 : 350) : 3_200)
+        ? 3_200 + skill * 800
         : isTacticalOutpost(formation, target.position)
           ? 250 + skill * 250
           : 0;
@@ -589,7 +589,7 @@ function chooseFormationCommand(
         return [{ candidate, score: expectedDamage * (0.30 - 0.15 * skill) }];
       }
       const objectivePriority = hexDistance(target.position, objective) === 0
-        ? (skill >= 0.60 ? (primaryOnObjective || target.troops <= 1_800 ? 1_000 + skill * 500 : 250) : 2_800)
+        ? 2_800 + skill * 700
         : isTacticalOutpost(formation, target.position)
           ? 250 + skill * 200
           : 0;
@@ -861,7 +861,9 @@ function selectMarch(
     const styleOffset = (profile.marchChance - 0.56) * 0.4;
     const localSupport = safeRear && (troopsByFaction[factionId] ?? 0) >= 1.75 * (troopsByFaction[target.factionId] ?? Infinity);
     const weakTargetRelief = target.troops <= 5_000 ? 0.02 * decisionProfile.tacticalSkill : 0;
-    const threshold = Math.max(0.535, (localSupport ? balanceConfig.baseMarchThreshold - 0.025 : balanceConfig.baseMarchThreshold) - weakTargetRelief + styleOffset);
+    // Depth 2 sees enough to hesitate, but not enough to take the thin siege a depth-3 plan accepts.
+    const depthMargin = factionId === state.playerFactionId && decisionProfile.lookaheadDepth === 2 ? 0.09 : 0;
+    const threshold = Math.max(0.535, (localSupport ? balanceConfig.baseMarchThreshold - 0.025 : balanceConfig.baseMarchThreshold) - weakTargetRelief + styleOffset + depthMargin);
     // Symmetric estimation error causes lower-intellect advisors to both blunder into premature sieges and miss clean openings.
     const noiseDraw = nextUnitFloat(decisionRng(state, factionId, `march-eval-${cityId}-${command.targetCityId}`)).value;
     const perceivedRatio = winRatio + (noiseDraw * 2 - 1) * decisionProfile.attackMarginNoise;

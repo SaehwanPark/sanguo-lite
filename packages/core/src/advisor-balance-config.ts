@@ -70,9 +70,9 @@ export const ADVISOR_BALANCE_CONFIG: AdvisorBalanceConfig = {
     },
     mid: {
       lookaheadDepth: 2,
-      policyTemperature: 2.0,
+      policyTemperature: 0.6,
       tacticalSkill: 0.72,
-      attackMarginNoise: 0.05,
+      attackMarginNoise: 0.03,
     },
     high: {
       lookaheadDepth: 3,
@@ -88,13 +88,38 @@ export const ADVISOR_BALANCE_CONFIG: AdvisorBalanceConfig = {
   },
   aiResourceScale: {
     easy: 0.85,
-    normal: 1.00,
-    hard: 1.2,
+    normal: 0.90,
+    hard: 1.10,
   },
   aiAdvisorBlendWeight: 0.15,
   aiNeutralIntellectAnchor: 89,
   baseMarchThreshold: 0.56,
 };
+
+/**
+ * Profile shipped in 1.23.0. Replays that omit `advisorBalanceRulesVersion: 2`
+ * keep these mid levers and resource scales so their opening snapshot still matches.
+ */
+export const ADVISOR_BALANCE_CONFIG_V1: AdvisorBalanceConfig = {
+  ...ADVISOR_BALANCE_CONFIG,
+  levers: {
+    ...ADVISOR_BALANCE_CONFIG.levers,
+    mid: {
+      ...ADVISOR_BALANCE_CONFIG.levers.mid,
+      policyTemperature: 2.0,
+      attackMarginNoise: 0.05,
+    },
+  },
+  aiResourceScale: {
+    easy: 0.85,
+    normal: 1,
+    hard: 1.2,
+  },
+};
+
+export function advisorBalanceConfigForReplay(version: 1 | 2 | undefined): AdvisorBalanceConfig {
+  return version === 2 ? ADVISOR_BALANCE_CONFIG : ADVISOR_BALANCE_CONFIG_V1;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));

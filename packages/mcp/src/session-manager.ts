@@ -15,7 +15,7 @@ import type {
   ScenarioData,
 } from "../../core/src/model.js";
 import { campaignDifficulties, recruitmentTerms, strategyPolicies } from "../../core/src/model.js";
-import { compactReplay, modelingRulesActive, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
+import { compactReplay, modelingRulesActive, replayBalanceConfig, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 
 export interface ScenarioAsset {
   readonly scenario: ScenarioData;
@@ -108,6 +108,7 @@ export class GameSessionManager {
       prisonerLoyaltyRulesVersion: 1,
       battleObjectiveRulesVersion: 1,
       simulationModelingRulesVersion: 2,
+      advisorBalanceRulesVersion: 2,
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -240,6 +241,7 @@ export class GameSessionManager {
       battleObjectiveRules: session.replay.battleObjectiveRulesVersion === 1,
       simulationModelingRules: modelingRulesActive(session.replay.simulationModelingRulesVersion),
       siegeRules: siegeRulesActive(session.replay.simulationModelingRulesVersion),
+      advisorBalanceConfig: replayBalanceConfig(session.replay),
     });
     const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
     session.replay.commands.push({ index: commandIndex, command, outcome });
@@ -349,7 +351,7 @@ export class GameSessionManager {
       return { ok: false, error: `Replay references unknown active faction '${replay.activeFactionId}'.` };
     }
 
-    let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty);
+    let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay));
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -381,6 +383,7 @@ export class GameSessionManager {
         battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,
         simulationModelingRules: modelingRulesActive(replay.simulationModelingRulesVersion),
         siegeRules: siegeRulesActive(replay.simulationModelingRulesVersion),
+        advisorBalanceConfig: replayBalanceConfig(replay),
       });
       const actualOutcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (stableJson(recorded.outcome) !== stableJson(actualOutcome)) {
@@ -524,6 +527,7 @@ const replaySchema = z.object({
   prisonerLoyaltyRulesVersion: z.literal(1).optional(),
   battleObjectiveRulesVersion: z.literal(1).optional(),
   simulationModelingRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
+  advisorBalanceRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),
     command: replayCommandSchema,
