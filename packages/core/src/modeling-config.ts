@@ -61,7 +61,7 @@ export const MODELING_CONFIG = {
       minMoraleCost: 3,
       maxMoraleCost: 6,
       /** Troop count at which maximum recruitment morale burden is reached. */
-      maxScaleTroops: 6_000,
+      maxScaleTroops: 5_000,
     },
     standingArmyMaintenance: {
       garrisonMultiplier: 1.0,

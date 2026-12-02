@@ -23,8 +23,8 @@ test("the strategist is the most intelligent own officer and advice uses legal c
   assert.deepEqual(basic.command, moderate.command);
   assert.deepEqual(moderate.command, precise.command);
   assert.doesNotMatch(basic.detail, /\d/);
-  assert.match(moderate.detail, /25–50/);
-  assert.match(precise.detail, /\+30 · 보급 연결/);
+  assert.match(moderate.detail, /0–25/);
+  assert.match(precise.detail, /\+10 · 보급 연결/);
   assert.equal(cityAdvice(state, city, [], 100), null);
 });
 

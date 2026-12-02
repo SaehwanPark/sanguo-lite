@@ -5,6 +5,7 @@ import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
 import { beginMonthClose, nextMonthCommand, planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
 import {
   REWARD_GENERAL_GOLD,
+  cityEconomicReasonTags,
   estimateBattleAttackCasualties,
   estimateBattleFireCasualties,
   estimateCityImprovementIncomeChange,
@@ -22,6 +23,8 @@ import {
   previewNegotiation,
   stepGame,
 } from "../../../dist/packages/core/src/game.js";
+import { cityAdministrativeEfficiency, cityCapitalDistance, monthlyIncomeForCity } from "../../../dist/packages/core/src/economy.js";
+import { diminishingImprovementGain, recruitMoraleCost } from "../../../dist/packages/core/src/city-actions.js";
 import {
   analyzeEnvelopment,
   effectiveLanchesterTroops,
@@ -125,7 +128,7 @@ test("developing a city spends gold once and emits a replayable domain event", (
   assert.equal(first.ok, true);
   assert.deepEqual(first, repeated);
   assert.equal(first.nextState.factions.fac_cao.gold, 2300);
-  assert.equal(first.nextState.cities.city_xuchang.development, 85);
+  assert.equal(first.nextState.cities.city_xuchang.development, 82);
   assert.equal(first.nextState.cities.city_xuchang.actedThisTurn, true);
   assert.equal(first.nextRng, rng);
   assert.deepEqual(first.events, [{
@@ -133,7 +136,7 @@ test("developing a city spends gold once and emits a replayable domain event", (
     cityId: "city_xuchang",
     factionId: "fac_cao",
     previousDevelopment: 80,
-    newDevelopment: 85,
+    newDevelopment: 82,
     goldSpent: 100,
   }]);
   assert.equal(state.factions.fac_cao.gold, 2400);
@@ -146,7 +149,7 @@ test("commerce and irrigation improvements use the shared city action and gold b
   const commerce = stepGame(initial, { type: "improveCityCommerce", cityId: "city_xuchang" }, createRng(3));
 
   assert.equal(commerce.ok, true);
-  assert.equal(commerce.nextState.cities.city_xuchang.commerce, 81);
+  assert.equal(commerce.nextState.cities.city_xuchang.commerce, 78);
   assert.equal(commerce.nextState.factions.fac_cao.gold, 2300);
   assert.equal(commerce.events[0].type, "cityCommerceImproved");
   assert.deepEqual(
@@ -156,7 +159,7 @@ test("commerce and irrigation improvements use the shared city action and gold b
 
   const irrigation = stepGame(initial, { type: "improveCityIrrigation", cityId: "city_xuchang" }, createRng(3));
   assert.equal(irrigation.ok, true);
-  assert.equal(irrigation.nextState.cities.city_xuchang.irrigation, 77);
+  assert.equal(irrigation.nextState.cities.city_xuchang.irrigation, 74);
   assert.equal(irrigation.events[0].type, "cityIrrigationImproved");
 });
 
@@ -437,7 +440,7 @@ test("AI strategy commands are recorded as selected actions and preserve player 
   const result = stepGame(initial, aiAction, createRng(83));
   assert.equal(result.ok, true);
   assert.equal(result.nextState.activeFactionId, "fac_cao");
-  assert.equal(result.nextState.cities.city_ye.development, 89);
+  assert.equal(result.nextState.cities.city_ye.development, 86);
   assert.equal(result.nextState.factions.fac_yuan.gold, 2_150);
   assert.equal(result.events[0].type, "cityDevelopmentImproved");
   assert.deepEqual(stepGame(initial, { ...aiAction, factionId: "fac_cao" }, createRng(83)).error, {
@@ -769,8 +772,8 @@ test("city delegation runs its policy at turn end and disables direct city comma
   const advanced = stepGame(delegated.nextState, { type: "endTurn" }, createRng(3));
   assert.equal(advanced.ok, true);
   assert.equal(advanced.nextState.month, 2);
-  assert.equal(advanced.nextState.cities.city_xuchang.commerce, 81);
-  assert.equal(advanced.nextState.factions.fac_cao.gold, 5_140);
+  assert.equal(advanced.nextState.cities.city_xuchang.commerce, 78);
+  assert.equal(advanced.nextState.factions.fac_cao.gold, 5_110);
   assert.equal(advanced.nextState.phase, "strategy");
   assert.equal(advanced.nextState.cities.city_xuchang.actedThisTurn, false);
   assert.deepEqual(advanced.events.map((event) => event.type), [
@@ -854,8 +857,8 @@ test("recruitment options expose the actual resource and city capacity limit", (
 
 test("city improvement previews use the monthly settlement formula and supply state", () => {
   const initial = createInitialState(scenario, "fac_cao");
-  assert.deepEqual(estimateCityImprovementIncomeChange(initial, "city_xuchang", "commerce"), { gold: 50, food: 0 });
-  assert.deepEqual(estimateCityImprovementIncomeChange(initial, "city_xuchang", "irrigation"), { gold: 0, food: 300 });
+  assert.deepEqual(estimateCityImprovementIncomeChange(initial, "city_xuchang", "commerce"), { gold: 20, food: 0 });
+  assert.deepEqual(estimateCityImprovementIncomeChange(initial, "city_xuchang", "irrigation"), { gold: 0, food: 120 });
 
   const unsupplied = {
     ...initial,
@@ -864,8 +867,8 @@ test("city improvement previews use the monthly settlement formula and supply st
       adjacentCityIds: city.id === "city_luoyang" ? [] : city.adjacentCityIds.filter((neighborId) => neighborId !== "city_luoyang"),
     }])),
   };
-  assert.deepEqual(estimateCityImprovementIncomeChange(unsupplied, "city_luoyang", "commerce"), { gold: 25, food: 0 });
-  assert.deepEqual(estimateCityImprovementIncomeChange(unsupplied, "city_luoyang", "irrigation"), { gold: 0, food: 150 });
+  assert.deepEqual(estimateCityImprovementIncomeChange(unsupplied, "city_luoyang", "commerce"), { gold: 10, food: 0 });
+  assert.deepEqual(estimateCityImprovementIncomeChange(unsupplied, "city_luoyang", "irrigation"), { gold: 0, food: 60 });
 
   const nearlyMaxed = {
     ...initial,
@@ -1634,4 +1637,89 @@ test("expedition supply distance and battle carryover apply food surcharge, effi
   };
   const targetPreview = listBattleTargets(positioned, "gen_xuhuang", "attackBattleUnit")[0];
   assert.ok(targetPreview.reasonTags.includes("원정 보급 부담"));
+});
+
+test("diminishing returns, recruitment morale burden, expedition food cap, and loss of strength gradient work with governor mitigation", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const baseCity = { ...initial.cities.city_xuchang, actionPoints: 5, actionHistoryThisTurn: [] };
+  assert.ok(diminishingImprovementGain(baseCity, 20) > diminishingImprovementGain(baseCity, 60));
+  assert.equal(diminishingImprovementGain(baseCity, 95), 1);
+
+  assert.equal(recruitMoraleCost(1_000), 3);
+  assert.equal(recruitMoraleCost(5_000), 6);
+  const richState = {
+    ...initial,
+    factions: { ...initial.factions, fac_cao: { ...initial.factions.fac_cao, gold: 10_000, food: 20_000 } },
+  };
+  const recruited = stepGame(richState, { type: "recruitTroops", cityId: "city_xuchang", count: 5_000 }, createRng(3));
+  assert.equal(recruited.ok, true);
+  assert.equal(recruited.nextState.cities.city_xuchang.morale, initial.cities.city_xuchang.morale - 6);
+
+  // Build a 6-city chain owned by fac_cao: c0 (capital) -> c1 -> c2 -> c3 -> c4 -> c5 -> c6 (target hostile)
+  const chainCities = {};
+  const ids = ["c0", "c1", "c2", "c3", "c4", "c5"];
+  for (let i = 0; i < ids.length; i += 1) {
+    const adjacentCityIds = [
+      ...(i > 0 ? [ids[i - 1]] : []),
+      ...(i < ids.length - 1 ? [ids[i + 1]] : ["c6"]),
+    ];
+    chainCities[ids[i]] = {
+      ...initial.cities.city_xuchang,
+      id: ids[i],
+      name: ids[i],
+      factionId: "fac_cao",
+      adjacentCityIds,
+      isSupplied: true,
+      commerce: 100,
+      irrigation: 100,
+      development: 100,
+      governorGeneralId: null,
+    };
+  }
+  chainCities.c6 = {
+    ...initial.cities.city_ye,
+    id: "c6",
+    name: "c6",
+    factionId: "fac_yuan",
+    adjacentCityIds: ["c5"],
+  };
+  const chainState = {
+    ...initial,
+    campaignRules: { ...initial.campaignRules, strategy: "realm" },
+    factions: {
+      ...initial.factions,
+      fac_cao: { ...initial.factions.fac_cao, capitalCityId: "c0", food: 100_000, keyRetainerIds: [] },
+    },
+    cities: chainCities,
+    generals: {
+      ...initial.generals,
+      gen_xuhuang: { ...initial.generals.gen_xuhuang, cityId: "c5", factionId: "fac_cao" },
+    },
+  };
+
+  assert.equal(cityCapitalDistance(chainState, chainState.cities.c2), 2);
+  assert.equal(cityAdministrativeEfficiency(chainState, chainState.cities.c2), 1);
+  assert.equal(cityCapitalDistance(chainState, chainState.cities.c5), 5);
+  // 5 - 2 = 3 excess hops -> 1 - 0.15 = 0.85 without mitigation.
+  assert.ok(Math.abs(cityAdministrativeEfficiency(chainState, chainState.cities.c5) - 0.85) < 1e-9);
+  assert.ok(cityEconomicReasonTags(chainState, "c5").includes("변경 행정 부담"));
+  assert.ok(cityEconomicReasonTags(chainState, "c2").includes("수확 체감"));
+
+  // Governor stationed at c5 halves penalty (-2.5%/hop -> 0.925).
+  const withGovernor = {
+    ...chainState,
+    cities: {
+      ...chainState.cities,
+      c5: { ...chainState.cities.c5, governorGeneralId: "gen_xuhuang" },
+    },
+  };
+  assert.ok(Math.abs(cityAdministrativeEfficiency(withGovernor, withGovernor.cities.c5) - 0.925) < 1e-9);
+  assert.ok(
+    monthlyIncomeForCity(withGovernor.cities.c5, true, 0.925).gold
+      > monthlyIncomeForCity(chainState.cities.c5, true, 0.85).gold,
+  );
+
+  // Expedition march food is capped at 2.2x of base food even at max excess hops.
+  const marchCost = estimateMarchFoodCost(chainState, "c5", "c6", 5_000);
+  assert.equal(marchCost, Math.ceil(1_000 * 2.2));
 });
