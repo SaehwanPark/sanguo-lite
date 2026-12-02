@@ -31,7 +31,7 @@ import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignName, defaultCampaign, recommendedFaction } from "./campaigns.js";
 import { PresentationOptions, SpeedPicker } from "./PresentationOptions.js";
 import { allottedTurnDelay, automaticTurnInterval, CampaignAudio, commandSound, deriveManualDomesticHighlight, describeTurnBeat, eventMapCity, extractCombatAnimation, extractDomesticTurnSteps, loadPresentationSettings, mapImpact, savePresentationSettings,
-  stepTurnSpeed, TurnPacer, type CombatAnimationEffect, type DomesticTurnStep, type MapImpact, type PresentationSettings, type TurnBeat, type TurnSpeed } from "./presentation.js";
+  selectBgmSlot, stepTurnSpeed, TurnPacer, type ActiveTrackSnapshot, type CombatAnimationEffect, type DomesticTurnStep, type MapImpact, type PresentationSettings, type TurnBeat, type TurnSpeed } from "./presentation.js";
 import { CampaignHelp } from "./CampaignHelp.js";
 import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
@@ -376,6 +376,7 @@ export function App() {
   const [presentationOpen, setPresentationOpen] = useState(false);
   const [settings, setSettings] = useState(loadPresentationSettings);
   const [audio] = useState(() => new CampaignAudio());
+  const [activeTrack, setActiveTrack] = useState<ActiveTrackSnapshot | null>(() => audio.getTrackSnapshot());
   const [pacer] = useState(() => new TurnPacer());
   const settingsRef = useRef(settings);
   const [turnBeat, setTurnBeat] = useState<TurnBeat | null>(null);
@@ -462,11 +463,13 @@ export function App() {
         && event.target.closest("svg [role=button]")) audio.selection();
     };
     const visibility = () => audio.visibilityChanged();
+    const unsubscribeTrack = audio.subscribeTrackSnapshot(() => setActiveTrack(audio.getTrackSnapshot()));
     document.addEventListener("pointerdown", unlock, true);
     document.addEventListener("keydown", key, true);
     document.addEventListener("click", click, true);
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      unsubscribeTrack();
       document.removeEventListener("pointerdown", unlock, true);
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("click", click, true);
@@ -648,10 +651,7 @@ export function App() {
   const liveCampaign = campaignCatalog.get(session?.state.scenarioId ?? "") ?? choosing;
   const scenario = liveCampaign.scenario;
   const liveState = session?.state ?? null;
-  const musicMode = showTitle ? "title"
-    : liveState?.phase === "ended" && pageMode === "game" ? liveState.campaignOutcome?.result ?? "strategy"
-    : liveState?.phase === "battle" && pageMode === "game"
-      ? "battle" : viewMode === "diplomacy" && pageMode === "game" ? "diplomacy" : "strategy";
+  const musicMode = selectBgmSlot({ showTitle, pageMode, viewMode, state: liveState });
   useEffect(() => { audio.setMode(musicMode); }, [audio, musicMode]);
   const replay = session?.replay;
   const monthClosePending = liveState?.phase === "strategy" && session?.monthProgress != null;
@@ -980,7 +980,7 @@ export function App() {
               await pacer.wait(delay, () => settingsRef.current);
             }
           } else if (boundary.command.type !== "endTurn" && boundary.outcome.ok) {
-            audio.play(commandSound(boundary.command));
+            audio.play(commandSound(boundary.command, boundary.events));
             if (domesticSteps.length > 0) {
               setRecentManualStep(domesticSteps.at(-1)!);
             }
@@ -1413,7 +1413,7 @@ export function App() {
       onSave={(slot, name, revision) => void writeManualSlot(slot, name, revision)}
       onLoad={(slot, revision) => void openManualSlot(slot, revision)} />
       {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
-      {presentationOpen && <PresentationOptions settings={settings} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
+      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
     </>;
   }
 
@@ -1795,7 +1795,7 @@ export function App() {
         </div>
       )}
       {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
-      {presentationOpen && <PresentationOptions settings={settings} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
+      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
     </div>
   );
 }

@@ -7,15 +7,34 @@ import { createRng } from "../../../dist/packages/core/src/rng.js";
 import { presentBattleSummary } from "../../../dist/packages/web/src/BattleSummaryModal.js";
 import {
   automaticTurnInterval,
+  BGM_CROSSFADE_SECONDS,
+  BGM_SLOTS,
+  CampaignAudio,
+  canPlayAudioFormat,
   canPlaySound,
   combatAnimationDurationMs,
+  commandSound,
   DEFAULT_TURN_SPEED,
   deriveGameControlMode,
   deriveManualDomesticHighlight,
+  effectiveSfxThrottleMs,
   extractCombatAnimation,
   extractDomesticTurnSteps,
+  extractEventSfxCues,
+  nextSfxPitchRate,
+  normalizeBgmSlot,
+  parseAudioManifest,
+  parseCustomAudioManifest,
   parseTurnSpeed,
+  resolveBgmCandidates,
+  resolveSfxCandidates,
+  resolveSfxSlot,
+  selectBgmSlot,
+  SFX_CATEGORY_POLYPHONY,
+  SFX_MAX_POLYPHONY,
+  SFX_SLOTS,
   SFX_THROTTLE_MS,
+  sfxCategory,
   stepTurnSpeed,
   TURN_SPEED_PRESETS,
   turnSpeedScale,
@@ -319,4 +338,304 @@ test("extractDomesticTurnSteps and deriveManualDomesticHighlight track manual, a
   );
   assert.equal(aiSteps[0]?.actorMode, "ai");
   assert.equal(aiSteps[0]?.actionSummary, "치수 정비 +4");
+});
+
+test("audio engine defines 8 BGM slots, 11 SFX slots, high-speed throttling, polyphony caps, and pitch jitter", () => {
+  assert.equal(BGM_SLOTS.length, 8);
+  assert.equal(SFX_SLOTS.length, 11);
+  assert.equal(normalizeBgmSlot("strategy"), "strategy-peace");
+  assert.equal(normalizeBgmSlot("battle"), "battle-field");
+  assert.equal(resolveSfxSlot("attack"), "attack-melee");
+  assert.equal(resolveSfxSlot("enemy-march"), "move");
+  assert.equal(resolveSfxSlot("enemy-start"), "event");
+  assert.equal(resolveSfxSlot("enemy-end"), "confirm");
+
+  assert.equal(sfxCategory("select"), "ui");
+  assert.equal(sfxCategory("attack-fire"), "combat");
+  assert.equal(sfxCategory("diplomacy"), "strategic");
+
+  assert.ok(effectiveSfxThrottleMs("attack-melee", "x8") > effectiveSfxThrottleMs("attack-melee", "x2"));
+  const lastPlayed = new Map([["attack-melee", 1_000]]);
+  const lastCategory = new Map([["combat", 1_000]]);
+  assert.equal(canPlaySound("attack-ranged", 1_100, lastPlayed, { speed: "x8", lastCategoryPlayedAt: lastCategory }), false);
+  assert.equal(canPlaySound("attack-ranged", 1_200, lastPlayed, { speed: "x8", lastCategoryPlayedAt: lastCategory }), true);
+
+  assert.equal(canPlaySound("select", 2_000, new Map(), { activeVoices: SFX_MAX_POLYPHONY }), false);
+  assert.equal(canPlaySound("attack-melee", 2_000, new Map(), {
+    activeVoices: 3,
+    activeCategoryVoices: new Map([["combat", SFX_CATEGORY_POLYPHONY.combat]]),
+  }), false);
+  assert.equal(canPlaySound("select", 2_000, new Map(), {
+    activeVoices: 3,
+    activeCategoryVoices: new Map([["combat", SFX_CATEGORY_POLYPHONY.combat]]),
+  }), true);
+
+  assert.equal(nextSfxPitchRate("select", 0), 1);
+  assert.equal(nextSfxPitchRate("diplomacy", 1), 1);
+  assert.ok(Math.abs(nextSfxPitchRate("attack-melee", 0) - 0.96) < 1e-6);
+  assert.ok(Math.abs(nextSfxPitchRate("attack-melee", 1) - 1.04) < 1e-6);
+  assert.ok(Math.abs(nextSfxPitchRate("move", 0.5) - 1) < 1e-6);
+});
+
+test("selectBgmSlot distinguishes peace/tension strategy, diplomacy, field/siege battle, and endings", async () => {
+  const { scenario } = (await loadScenarioCatalog()).get("scen_guandu_realm_200");
+  const initial = createInitialState(scenario, "fac_cao");
+
+  assert.equal(selectBgmSlot({ showTitle: true, pageMode: "game", viewMode: "map", state: initial }), "title");
+  assert.equal(selectBgmSlot({ showTitle: false, pageMode: "game", viewMode: "map", state: initial }), "strategy-tension");
+  assert.equal(selectBgmSlot({ showTitle: false, pageMode: "game", viewMode: "diplomacy", state: initial }), "diplomacy");
+
+  // Allied neighbors -> peace strategy theme.
+  const peacefulState = {
+    ...initial,
+    diplomacy: initial.diplomacy.map((rel) =>
+      rel.factionA === "fac_cao" || rel.factionB === "fac_cao"
+        ? { ...rel, status: "allied", expiresAtMonth: null }
+        : rel,
+    ),
+  };
+  assert.equal(selectBgmSlot({ showTitle: false, pageMode: "game", viewMode: "map", state: peacefulState }), "strategy-peace");
+  assert.equal(
+    selectBgmSlot({
+      showTitle: false,
+      pageMode: "game",
+      viewMode: "map",
+      state: { ...peacefulState, pendingDecision: { kind: "strategy", order: { type: "approveStrategyPolicy", policy: "stabilize" } } },
+    }),
+    "diplomacy",
+  );
+
+  // Small field battle vs siege/decisive battle.
+  const opened = stepGame(initial, {
+    type: "march",
+    sourceCityId: "city_guandu",
+    targetCityId: "city_ye",
+    generalId: "gen_caoren",
+    troops: 2_000,
+  }, createRng(809));
+  assert.equal(opened.ok, true);
+  const fieldState = opened.nextState;
+  const lowTroopField = {
+    ...fieldState,
+    factions: {
+      ...fieldState.factions,
+      [fieldState.battle.defenderFactionId]: {
+        ...fieldState.factions[fieldState.battle.defenderFactionId],
+        capitalCityId: "city_nanpi",
+      },
+    },
+    battle: {
+      ...fieldState.battle,
+      formation: { ...fieldState.battle.formation, kind: "plain" },
+      units: Object.fromEntries(
+        Object.entries(fieldState.battle.units).map(([id, unit]) => [id, { ...unit, troops: 1_500 }]),
+      ),
+    },
+  };
+  assert.equal(selectBgmSlot({ showTitle: false, pageMode: "game", viewMode: "map", state: lowTroopField }), "battle-field");
+  assert.equal(
+    selectBgmSlot({
+      showTitle: false,
+      pageMode: "game",
+      viewMode: "map",
+      state: {
+        ...lowTroopField,
+        battle: { ...lowTroopField.battle, formation: { ...lowTroopField.battle.formation, kind: "fortress" } },
+      },
+    }),
+    "battle-siege",
+  );
+
+  assert.equal(
+    selectBgmSlot({
+      showTitle: false,
+      pageMode: "game",
+      viewMode: "map",
+      state: { ...initial, phase: "ended", campaignOutcome: { result: "victory", winnerFactionId: "fac_cao", endedYear: 205, endedMonth: 1 } },
+    }),
+    "victory",
+  );
+  assert.equal(
+    selectBgmSlot({
+      showTitle: false,
+      pageMode: "game",
+      viewMode: "map",
+      state: { ...initial, phase: "ended", campaignOutcome: { result: "defeat", winnerFactionId: "fac_yuan", endedYear: 202, endedMonth: 6 } },
+    }),
+    "defeat",
+  );
+});
+
+test("manifest parser, BYOM overrides, format probe, and safe fallback ordering work reliably", () => {
+  const defaultManifest = parseAudioManifest({
+    version: 1,
+    bgm: {
+      "battle-field": { file: "bgm/battle-field.mp3", title: "Field March", author: "Artist", license: "CC-BY-4.0" },
+      "strategy-peace": { file: "../escape.mp3", title: "Invalid Path" },
+    },
+    sfx: {
+      "attack-fire": { file: "sfx/attack-fire.mp3", title: "Fire Blast", license: "CC0" },
+    },
+  });
+  assert.equal(defaultManifest?.bgm["battle-field"]?.file, "bgm/battle-field.mp3");
+  assert.equal(defaultManifest?.bgm["strategy-peace"], undefined);
+  assert.equal(defaultManifest?.sfx["attack-fire"]?.file, "sfx/attack-fire.mp3");
+
+  const customManifest = parseCustomAudioManifest({
+    version: 1,
+    bgm: {
+      "battle-field": { file: "user-battle.ogg", label: "My Ogg Track", format: "ogg" },
+      title: { file: "/etc/passwd" },
+    },
+  });
+  assert.equal(customManifest?.bgm["battle-field"]?.file, "user-battle.ogg");
+  assert.equal(customManifest?.bgm.title, undefined);
+
+  const safariProbe = { canPlayType: (mime) => (mime.includes("mpeg") || mime.includes("wav") ? "maybe" : "") };
+  assert.equal(canPlayAudioFormat("user-battle.ogg", safariProbe), false);
+  assert.equal(canPlayAudioFormat("user-battle.mp3", safariProbe), true);
+
+  const skippedOggCandidates = resolveBgmCandidates("battle-field", "/", defaultManifest, customManifest, safariProbe);
+  assert.equal(skippedOggCandidates[0]?.source, "default");
+  assert.equal(skippedOggCandidates[0]?.url, "/audio/bgm/battle-field.mp3");
+
+  const mp3Probe = { canPlayType: (mime) => (mime.includes("ogg") || mime.includes("mpeg") ? "probably" : "") };
+  const customFirstCandidates = resolveBgmCandidates("battle-field", "/sanguo/", defaultManifest, customManifest, mp3Probe);
+  assert.equal(customFirstCandidates[0]?.source, "custom");
+  assert.equal(customFirstCandidates[0]?.url, "/sanguo/audio/custom/user-battle.ogg");
+  assert.equal(customFirstCandidates[1]?.source, "default");
+  assert.equal(customFirstCandidates[1]?.url, "/sanguo/audio/bgm/battle-field.mp3");
+
+  const sfxCandidates = resolveSfxCandidates("attack-fire", "/", defaultManifest);
+  assert.equal(sfxCandidates[0]?.url, "/audio/sfx/attack-fire.mp3");
+  assert.ok(sfxCandidates.some((candidate) => candidate.url === "/audio/attack.mp3"));
+});
+
+test("CampaignAudio crossfades BGM, falls back on corrupt custom audio, and handles missing AudioContext safely", async () => {
+  // Safe no-op when AudioContext is unavailable in headless/restricted environments.
+  const noAudio = new CampaignAudio();
+  noAudio.setMode("battle-siege");
+  noAudio.play("attack-fire");
+  noAudio.stop();
+
+  const originalAudioContext = globalThis.AudioContext;
+  const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  const createdRamps = [];
+  const startedSources = [];
+  const stoppedSources = [];
+
+  class FakeGainParam {
+    constructor(initial = 1) {
+      this.value = initial;
+    }
+    setValueAtTime(value) { this.value = value; }
+    linearRampToValueAtTime(value, atTime) {
+      this.value = value;
+      createdRamps.push({ value, atTime });
+    }
+    cancelScheduledValues() {}
+  }
+
+  class FakeGainNode {
+    constructor() { this.gain = new FakeGainParam(1); }
+    connect() {}
+    disconnect() {}
+  }
+
+  class FakeSourceNode {
+    constructor() {
+      this.buffer = null;
+      this.loop = false;
+      this.playbackRate = { value: 1 };
+      this.onended = null;
+    }
+    connect() {}
+    disconnect() {}
+    start() { startedSources.push(this); }
+    stop(atTime) { stoppedSources.push({ source: this, atTime }); }
+  }
+
+  class FakeAudioContext {
+    constructor() {
+      this.state = "running";
+      this.currentTime = 10;
+      this.destination = {};
+    }
+    createGain() { return new FakeGainNode(); }
+    createBufferSource() { return new FakeSourceNode(); }
+    async resume() {}
+    async suspend() {}
+    async close() { this.state = "closed"; }
+    async decodeAudioData(buffer) {
+      const text = new TextDecoder().decode(buffer);
+      if (text === "CORRUPT") throw new Error("decode error");
+      return { decoded: text };
+    }
+  }
+
+  globalThis.document = { hidden: false, createElement: () => ({ canPlayType: () => "probably" }) };
+  globalThis.AudioContext = FakeAudioContext;
+  globalThis.fetch = async (url) => {
+    if (url.endsWith("/audio-manifest.json")) {
+      return new Response(JSON.stringify({
+        version: 1,
+        bgm: {
+          title: { file: "title.mp3", title: "Title", author: "Composer", license: "CC-BY-4.0" },
+          "battle-field": { file: "battle.mp3", title: "Field", author: "Composer", license: "CC-BY-4.0" },
+        },
+        sfx: {
+          "attack-ranged": { file: "attack-ranged.mp3", title: "Bow", license: "CC0" },
+        },
+      }), { status: 200 });
+    }
+    if (url.endsWith("/custom-audio-manifest.json")) {
+      return new Response(JSON.stringify({
+        version: 1,
+        bgm: {
+          "battle-field": { file: "broken-custom.mp3", label: "Broken Custom" },
+        },
+      }), { status: 200 });
+    }
+    if (url.endsWith("broken-custom.mp3")) {
+      return new Response(new TextEncoder().encode("CORRUPT"), { status: 200 });
+    }
+    return new Response(new TextEncoder().encode(`OK:${url}`), { status: 200 });
+  };
+
+  try {
+    let clock = 1000;
+    const engine = new CampaignAudio(() => clock, () => 0.25);
+    engine.unlock();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(engine.getTrackSnapshot()?.slot, "title");
+    assert.equal(engine.getTrackSnapshot()?.source, "default");
+
+    // Switching to battle-field fails on corrupt custom file and cleanly falls back to default track with crossfade.
+    engine.setMode("battle-field");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(engine.getTrackSnapshot()?.slot, "battle-field");
+    assert.equal(engine.getTrackSnapshot()?.source, "default");
+    assert.ok(stoppedSources.some((item) => Math.abs(item.atTime - (10 + BGM_CROSSFADE_SECONDS)) < 1e-6));
+    assert.ok(createdRamps.some((ramp) => ramp.value === 1 && Math.abs(ramp.atTime - (10 + BGM_CROSSFADE_SECONDS)) < 1e-6));
+
+    // Playback applies subtle pitch variation on combat SFX.
+    engine.play("attack-ranged");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const sfxSource = startedSources.at(-1);
+    assert.ok(Math.abs(sfxSource.playbackRate.value - 0.98) < 1e-6);
+
+    assert.equal(commandSound({ type: "useBattleTactic", generalId: "gen_caoren", tactic: "fire" }), "attack-fire");
+    assert.deepEqual(extractEventSfxCues([
+      { type: "battleAttackResolved", battleId: "b1", attackerGeneralId: "a", targetGeneralId: "b", casualties: 100, moraleLoss: 2, roll: 50, ranged: true },
+      { type: "diplomacySucceeded", factionId: "f1", targetFactionId: "f2", objective: "truce", relationStatus: "neutral", expiresAtMonth: 6, roll: 20, successChance: 80, goldSpent: 200 },
+    ]), ["attack-ranged", "diplomacy"]);
+
+    engine.stop();
+    assert.equal(engine.getTrackSnapshot(), null);
+  } finally {
+    globalThis.AudioContext = originalAudioContext;
+    globalThis.fetch = originalFetch;
+    globalThis.document = originalDocument;
+  }
 });
