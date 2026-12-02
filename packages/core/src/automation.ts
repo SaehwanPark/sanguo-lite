@@ -115,6 +115,7 @@ export function nextMonthCommand(
   state: GameState,
   progress: MonthProgress,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  siegeRules = true,
 ): MonthCommand | null {
   if (state.pendingDecision != null) return null;
   if (state.phase === "battle" && state.battle !== null) {
@@ -140,7 +141,7 @@ export function nextMonthCommand(
   if (state.phase !== "strategy") return null;
 
   if (state.campaignRules.advisorCourt !== undefined && progress.factionIndex === 0 && progress.remainingCities === null) {
-    const selected = nextCourtOrder(state, progress, balanceConfig);
+    const selected = nextCourtOrder(state, progress, balanceConfig, siegeRules);
     if (selected !== null) return selected;
   }
   if (state.campaignRules.advisorCourt === undefined && progress.factionIndex === 0
@@ -205,7 +206,7 @@ export function nextMonthCommand(
         },
       };
     }
-    const legal = listLegalCommands(aiState, factionId);
+    const legal = listLegalCommands(aiState, factionId, siegeRules);
     const cityIds = remainingCities ?? Object.values(state.cities)
       .filter((city) => city.factionId === factionId)
       .map((city) => city.id)
@@ -258,6 +259,7 @@ function nextCourtOrder(
   state: GameState,
   progress: MonthProgress,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  siegeRules = true,
 ): MonthCommand | null {
   const player = state.playerFactionId;
   const first = progress.advisorStage ?? 0;
@@ -268,7 +270,7 @@ function nextCourtOrder(
     }
     return null;
   }
-  const legal = listLegalCommands(state, player);
+  const legal = listLegalCommands(state, player, siegeRules);
   const ask = canAskAdvisorDecision(state) && progress.defensePolicy === "player";
   const decisionProfile = factionDecisionProfile(state, player, balanceConfig);
   const ownCityCount = Object.values(state.cities).filter((city) => city.factionId === player).length;
@@ -837,7 +839,8 @@ function selectMarch(
     const minKeep = styled && Object.keys(state.cities).filter((id) => state.cities[id]!.factionId === factionId).length <= 4
       ? (safeRear ? Math.max(2_000, Math.min(defensiveReserve, 3_000)) : Math.max(5_000, defensiveReserve))
       : (safeRear ? Math.min(defensiveReserve, 2_000) : defensiveReserve);
-    if (city.troops - command.troops < minKeep) return [];
+    const reinforcementTroops = command.reinforcements?.reduce((sum, entry) => sum + entry.troops, 0) ?? 0;
+    if (city.troops - (command.troops - reinforcementTroops) < minKeep) return [];
     if (!styled) {
       return command.troops >= target.troops * (expansion ? .73 : realm ? 1.05 : 1)
         ? [{ item: command, score: command.troops }]

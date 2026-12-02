@@ -9,6 +9,7 @@ const causeLabels: Readonly<Record<BattleSummary["cause"], string>> = {
   retreat: "전장 퇴각",
   objective: "본성 점령",
   timeLimit: "전투 이월 (12라운드 경과)",
+  attrition: "소모전 함락",
   empty: "무혈 입성",
 };
 
@@ -35,7 +36,7 @@ export function presentBattleSummary(summary: BattleSummary, playerFactionId: Fa
   }
   const playerWon = summary.winnerFactionId === playerFactionId;
   if (playerWon && summary.capturedCity) {
-    const victoryReason = summary.cause === "routed" ? "적군 전멸" : "본성 점령";
+    const victoryReason = summary.cause === "routed" ? "적군 전멸" : summary.cause === "attrition" ? "소모전 함락" : "본성 점령";
     return {
       header: `승리 (${victoryReason})`,
       outcome: "victory",

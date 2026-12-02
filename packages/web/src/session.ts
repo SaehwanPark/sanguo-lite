@@ -19,7 +19,7 @@ import type {
   RngState,
   ScenarioData,
 } from "../../core/src/model.js";
-import { compactReplay, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
+import { compactReplay, modelingRulesActive, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 import {
   deriveGameControlMode,
   type ControlOwner,
@@ -177,7 +177,7 @@ export async function createBrowserSession(
     diplomacyRetryRulesVersion: 1,
     prisonerLoyaltyRulesVersion: 1,
     battleObjectiveRulesVersion: 1,
-    simulationModelingRulesVersion: 1,
+    simulationModelingRulesVersion: 2,
     commands: [],
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -213,7 +213,8 @@ export async function restoreBrowserSession(
         diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
         prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
         battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,
-        simulationModelingRules: replay.simulationModelingRulesVersion === 1,
+        simulationModelingRules: modelingRulesActive(replay.simulationModelingRulesVersion),
+        siegeRules: siegeRulesActive(replay.simulationModelingRulesVersion),
       });
       const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (!sameJson(outcome, entry.outcome)) return null;
@@ -318,7 +319,9 @@ export function* advanceBrowserCommand(
       || (session.state.phase === "battle" && session.state.battle?.defenderFactionId !== session.state.playerFactionId)));
   while (true) {
     const progress = current.monthProgress;
-    const month = continueMonth && progress !== null ? nextMonthCommand(current.state, progress) : null;
+    const month = continueMonth && progress !== null
+      ? nextMonthCommand(current.state, progress, undefined, siegeRulesActive(current.replay.simulationModelingRulesVersion))
+      : null;
     const next = month?.command ?? (continueMonth ? null
       : nextRequestedAutoBattleCommand(current.state) ?? nextPlayerBattleCommand(current.state) ?? nextOpponentBattleCommand(current.state));
     if (next === null) return null;
@@ -377,7 +380,8 @@ function appendCommand(
     diplomacyRetryCooldown: session.replay.diplomacyRetryRulesVersion === 1,
     prisonerLoyaltyRules: session.replay.prisonerLoyaltyRulesVersion === 1,
     battleObjectiveRules: session.replay.battleObjectiveRulesVersion === 1,
-    simulationModelingRules: session.replay.simulationModelingRulesVersion === 1,
+    simulationModelingRules: modelingRulesActive(session.replay.simulationModelingRulesVersion),
+    siegeRules: siegeRulesActive(session.replay.simulationModelingRulesVersion),
   });
   const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
   const nextState = result.ok ? result.nextState : session.state;
@@ -878,7 +882,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.diplomacyRetryRulesVersion === undefined || replay.diplomacyRetryRulesVersion === 1)
     && (replay.prisonerLoyaltyRulesVersion === undefined || replay.prisonerLoyaltyRulesVersion === 1)
     && (replay.battleObjectiveRulesVersion === undefined || replay.battleObjectiveRulesVersion === 1)
-    && (replay.simulationModelingRulesVersion === undefined || replay.simulationModelingRulesVersion === 1)
+    && (replay.simulationModelingRulesVersion === undefined || replay.simulationModelingRulesVersion === 1 || replay.simulationModelingRulesVersion === 2)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)
