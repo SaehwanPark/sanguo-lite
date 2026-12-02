@@ -1,4 +1,5 @@
 import type { City, CityAction, DomainError } from "./model.js";
+import { MODELING_CONFIG } from "./modeling-config.js";
 
 export const cityActionPoints = 5;
 export const defaultCityTraining = 40;
@@ -8,6 +9,30 @@ export const trainingGain = 8;
 
 export function cityImprovementGain(city: City): number {
   return city.actionPoints === undefined ? 5 : 3;
+}
+
+/**
+ * Computes concave diminishing-returns domestic investment gain scaled by administrative efficiency.
+ * Returns the legacy flat gain when simulationModelingRules is disabled for historical replay compatibility.
+ */
+export function diminishingImprovementGain(
+  city: City,
+  currentStat: number,
+  administrativeEfficiency = 1,
+  simulationModelingRules = true,
+): number {
+  const base = cityImprovementGain(city);
+  if (!simulationModelingRules) return base;
+  const gamma = MODELING_CONFIG.economy.diminishingReturnsGamma;
+  const headroom = Math.max(0, 1 - currentStat / 100);
+  return Math.max(1, Math.round(base * Math.pow(headroom, gamma) * administrativeEfficiency));
+}
+
+/** Computes morale cost ("guns vs butter") scaled by recruited troop count. */
+export function recruitMoraleCost(count: number): number {
+  const { minMoraleCost, maxMoraleCost, maxScaleTroops } = MODELING_CONFIG.economy.recruitment;
+  const ratio = Math.max(0, Math.min(1, (count - 1_000) / Math.max(1, maxScaleTroops - 1_000)));
+  return Math.round(minMoraleCost + (maxMoraleCost - minMoraleCost) * ratio);
 }
 
 export function cityActionCost(action: CityAction, troops = 0): number {
