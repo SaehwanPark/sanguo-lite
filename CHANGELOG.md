@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### 수정
+
+- 책사 밸런스 감사 하네스의 `aiResourceScale.hard`가 선언된 상한(`0.85~1.20`)을 벗어나 `--config` 기반 실행이 항상 실패하던 문제를 수정했다. `ADVISOR_BALANCE_CONFIG`와 오버라이드가 모든 선언 경계(`ADVISOR_BALANCE_BOUNDS`) 안에 머무는지 검증하는 회귀 테스트를 추가했다.
+- 이슈 #97 Slice 3에서 `scripts/audit-advisor-balance.mjs` 32개 라운드 결과를 `artifacts/simulation-audit/advisor-balance/README.md`로 통합하고 임시 라운드 산출물을 정리했다. 공성 승률을 병력비 구간별로 실측해 남은 수렴 병목(공성 병력 상한 충돌, 12라운드 시간 초과 판정, 탐색 깊이 계단, 표본 변동)을 근거와 함께 기록했다.
+
 ## [1.21.0]
 
 이슈 #93에 따라 군사학·경제학·국제정치학 기반 코어 시뮬레이션 모델링 개편과 전장의 마찰(제어된 가변성)을 3개 슬라이스로 나누어 도입했습니다. 기존 리플레이 호환을 위해 `simulationModelingRulesVersion?: 1`을 지원합니다.
