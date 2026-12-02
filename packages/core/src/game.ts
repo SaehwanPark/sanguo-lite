@@ -658,6 +658,7 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
     }
   }
   const capital = faction.capitalCityId == null ? undefined : state.cities[faction.capitalCityId];
+  const diplomacySpeaker = bestGeneralInFaction(state, faction.id, "charisma");
   if (!faction.diplomacyUsedThisTurn && faction.gold >= DIPLOMACY_COST
     && (capital?.actionPoints === undefined || cityActionError(capital, "negotiate") === null)) {
     for (const target of Object.values(state.factions).sort((left, right) => left.id.localeCompare(right.id))) {
@@ -668,13 +669,14 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       if (realm && canDeclareHostility(state, faction.id, target.id)) {
         commands.push({ type: "declareHostility", targetFactionId: target.id });
       }
-      if (relation === "hostile") {
+      const canNegotiate = diplomacySpeaker !== undefined && state.generals[target.rulerGeneralId] !== undefined;
+      if (canNegotiate && relation === "hostile") {
         commands.push({ type: "negotiate", targetFactionId: target.id, objective: "truce" });
       }
       if (relation === "allied") {
         commands.push({ type: "breakAlliance", targetFactionId: target.id });
       }
-      if (relation !== "allied") {
+      if (canNegotiate && relation !== "allied") {
         commands.push({ type: "negotiate", targetFactionId: target.id, objective: "alliance" });
       }
     }
@@ -3149,6 +3151,23 @@ export function advisorProfile(state: GameState, factionId: FactionId): AdvisorP
     : advisorProfiles[strategyAdvisor(state, factionId)?.advisorStyle ?? "balanced"];
 }
 
+function delegationFrontPressure(state: GameState, city: City): number {
+  const hostilePressure = cityFrontPressure(state, city);
+  if (state.campaignRules.advisorCourt === undefined || city.actionPoints === undefined) {
+    return hostilePressure;
+  }
+  const trucePressure = Math.max(0, ...city.adjacentCityIds.map((id) => {
+    const neighbor = state.cities[id];
+    if (neighbor === undefined || neighbor.factionId === city.factionId) return 0;
+    const relation = state.diplomacy.find((entry) =>
+      (entry.factionA === city.factionId && entry.factionB === neighbor.factionId)
+      || (entry.factionB === city.factionId && entry.factionA === neighbor.factionId));
+    // Keep border vigilance during temporary 6-month truces so cities are not stripped before expiry.
+    return relation?.status === "neutral" && relation.expiresAtMonth !== null ? Math.round(neighbor.troops * 0.65) : 0;
+  }));
+  return Math.max(hostilePressure, trucePressure);
+}
+
 export function cityFrontPressure(state: GameState, city: City): number {
   return Math.max(0, ...city.adjacentCityIds.map((id) => {
     const neighbor = state.cities[id];
@@ -3177,7 +3196,7 @@ export function planStrategyPolicy(
   if (!canApproveStrategyPolicy(state, factionId)) return { commands, events, nextState: state };
   const cities = Object.values(state.cities).filter((city) => city.factionId === factionId && !city.actedThisTurn
     && (includeManualCities || factionId !== state.playerFactionId || city.delegationPolicy !== null))
-    .map((city) => ({ id: city.id, pressure: cityFrontPressure(state, city) }))
+    .map((city) => ({ id: city.id, pressure: delegationFrontPressure(state, city) }))
     .sort((a, b) => (policy === "stabilize" ? 0 : b.pressure - a.pressure) || a.id.localeCompare(b.id));
   let nextState: GameState = { ...state, activeFactionId: factionId };
   // These policy orders are deterministic and return the RNG unchanged.
@@ -3192,12 +3211,13 @@ export function planStrategyPolicy(
   const temperature = simulationModelingRules && state.campaignRules.strategyBriefing === "lookahead"
     ? decisionProfile.policyTemperature
     : 0;
+  const frontDistances = usesStyles ? cityFrontDistances(nextState, factionId) : undefined;
   for (const { id, pressure } of cities) {
     const delegationPolicy = nextState.cities[id]!.delegationPolicy;
     const effectivePolicy = delegationPolicy === "economy" ? "stabilize" : delegationPolicy === "military" ? "arm" : policy;
     for (let order = 0; order < (usesStyles ? 5 : 1); order += 1) {
       const city = nextState.cities[id]!;
-      const command = usesStyles ? greedyCityAction(nextState, city, pressure, effectivePolicy, profile, temperature, order)
+      const command = usesStyles ? greedyCityAction(nextState, city, pressure, effectivePolicy, profile, temperature, order, frontDistances)
         : policyCityAction(nextState, city, pressure, effectivePolicy);
       if (command === null) break;
       const actionState: GameState = { ...nextState, cities: { ...nextState.cities, [id]: { ...city, delegationPolicy: null } } };
@@ -3222,6 +3242,31 @@ function cityDecisionRng(state: GameState, cityId: CityId, order: number): RngSt
   return createRng(hash);
 }
 
+function cityFrontDistances(state: GameState, factionId: FactionId): ReadonlyMap<CityId, number> {
+  const owned = Object.values(state.cities).filter((city) => city.factionId === factionId && city.isSupplied);
+  const ownedIds = new Set(owned.map((city) => city.id));
+  const distances = new Map<CityId, number>();
+  const queue: CityId[] = [];
+  for (const city of owned.sort((a, b) => a.id.localeCompare(b.id))) {
+    if (delegationFrontPressure(state, city) > 0) {
+      distances.set(city.id, 0);
+      queue.push(city.id);
+    }
+  }
+  while (queue.length > 0) {
+    const currentId = queue.shift()!;
+    const currentDist = distances.get(currentId)!;
+    const current = state.cities[currentId];
+    if (current === undefined) continue;
+    for (const neighborId of current.adjacentCityIds) {
+      if (!ownedIds.has(neighborId) || distances.has(neighborId)) continue;
+      distances.set(neighborId, currentDist + 1);
+      queue.push(neighborId);
+    }
+  }
+  return distances;
+}
+
 function greedyCityAction(
   state: GameState,
   city: City,
@@ -3230,6 +3275,7 @@ function greedyCityAction(
   profile: ReturnType<typeof advisorProfile>,
   policyTemperature = 0,
   order = 0,
+  frontDistances?: ReadonlyMap<CityId, number>,
 ): PolicyAction | null {
   if ((city.actionPoints ?? 0) < 1) return null;
   const faction = state.factions[city.factionId]!;
@@ -3239,6 +3285,19 @@ function greedyCityAction(
       candidates.push({ command, score });
     }
   };
+  const isApCourtAi = state.campaignRules.advisorCourt !== undefined && city.actionPoints !== undefined && city.factionId !== state.playerFactionId;
+  const recruitCap = isApCourtAi
+    ? (state.difficulty === "easy" ? 5_500 : state.difficulty === "normal" ? 9_500 : 13_500)
+    : (pressure > 0 && policy === "arm" ? 17_500 : 15_500);
+  const transportCap = isApCourtAi
+    ? (state.difficulty === "easy" ? 9_000 : state.difficulty === "normal" ? 22_000 : 25_000)
+    : 27_000;
+  const totalFactionMaintenance = Object.values(state.cities)
+    .filter((owned) => owned.factionId === city.factionId)
+    .reduce((sum, owned) => sum + Math.ceil(owned.troops / 10), 0);
+  const richReserves = faction.gold >= 3_000 && faction.food >= Math.max(25_000, totalFactionMaintenance * 3);
+  const interiorSupport = pressure === 0 && policy !== "stabilize" ? (richReserves ? 9_000 : 5_000) : 4_000;
+  const desired = Math.max(interiorSupport, Math.min(recruitCap, pressure * 1.15 + 2_000));
   const efficiency = cityAdministrativeEfficiency(state, city);
   const gamma = MODELING_CONFIG.economy.diminishingReturnsGamma;
   if (faction.gold >= DEVELOPMENT_COST) {
@@ -3258,12 +3317,6 @@ function greedyCityAction(
     offer({ type: "trainTroops", cityId: city.id },
       (78 + (100 - city.training) * 0.25 + frontline * 16) * profile.training * (policy === "arm" ? 1.1 : 1));
   }
-  const easyCourtAi = state.campaignRules.advisorCourt !== undefined && state.difficulty === "easy" && city.factionId !== state.playerFactionId;
-  const reserveLimit = easyCourtAi ? 17_000 : 26_000;
-  const desired = Math.max(5_000, Math.min(reserveLimit, pressure * 1.5 + 1_000));
-  const totalFactionMaintenance = Object.values(state.cities)
-    .filter((owned) => owned.factionId === city.factionId)
-    .reduce((sum, owned) => sum + Math.ceil(owned.troops / 10), 0);
   const count = city.morale < 35
     ? undefined
     : listRecruitableTroopCounts(state, city.id, city.factionId)
@@ -3276,15 +3329,28 @@ function greedyCityAction(
     offer({ type: "recruitTroops", cityId: city.id, count },
       (86 + 55 * Math.max(0, desired - city.troops) / desired - moralePenalty) * profile.reserves * (policy === "stabilize" ? 0.85 : 1.12));
   }
-  if (policy === "muster" && pressure === 0 && city.troops >= 6_000) {
+  const minRelayThreshold = !isApCourtAi && city.actionPoints !== undefined ? 5_000 : 7_000;
+  const minInteriorReserve = !isApCourtAi && city.actionPoints !== undefined ? 2_000 : 4_000;
+  if ((policy === "muster" || policy === "arm") && pressure === 0 && city.troops >= minRelayThreshold) {
+    const ownDist = frontDistances?.get(city.id);
     for (const id of city.adjacentCityIds) {
       const target = state.cities[id];
       if (target === undefined || target.factionId !== city.factionId || !target.isSupplied) continue;
-      const shortage = Math.min(reserveLimit, cityFrontPressure(state, target) * 1.5) - target.troops;
-      const limit = city.actionPoints! >= 3 ? 4_000 : 3_000;
-      const troops = Math.floor(Math.min(limit, city.troops - 5_000, shortage) / 1_000) * 1_000;
-      if (troops >= 1_000) offer({ type: "transportTroops", sourceCityId: city.id, targetCityId: id, count: troops },
-        (104 + troops / 250) * profile.reserves);
+      const targetDist = frontDistances?.get(id);
+      const closerToFront = ownDist !== undefined && targetDist !== undefined && targetDist < ownDist;
+      const targetPressure = delegationFrontPressure(state, target);
+      if (targetPressure === 0 && !closerToFront) continue;
+      const desiredTarget = targetPressure > 0
+        ? Math.min(transportCap, Math.max(20_000, targetPressure * 1.9))
+        : Math.min(transportCap - 2_000, !isApCourtAi ? 24_000 : 18_000);
+      const shortage = desiredTarget - target.troops;
+      const limit = city.troops >= 10_000 ? (city.actionPoints! >= 3 ? 6_000 : 4_000) : (city.actionPoints! >= 3 ? 4_000 : 3_000);
+      const troops = Math.floor(Math.min(limit, city.troops - minInteriorReserve, shortage) / 1_000) * 1_000;
+      if (troops >= 1_000) {
+        const relayScale = targetPressure > 0 ? 1 : 0.92;
+        offer({ type: "transportTroops", sourceCityId: city.id, targetCityId: id, count: troops },
+          (124 + troops / 200) * profile.reserves * relayScale);
+      }
     }
   }
   if (state.campaignRules.advisorCourt !== undefined && city.actionPoints! >= 1 && city.delegationPolicy !== null) {
@@ -3292,10 +3358,25 @@ function greedyCityAction(
     const spare = stationed.filter((general) => !general.actedThisTurn && general.id !== faction.rulerGeneralId && general.id !== faction.activeAdvisorId)
       .sort((a, b) => b.stats.might - a.stats.might || a.id.localeCompare(b.id))[0];
     if (spare !== undefined && stationed.length >= 2) {
-      const front = city.adjacentCityIds.map((id) => state.cities[id]!).find((neighbor) => neighbor.factionId === city.factionId
-        && neighbor.isSupplied && neighbor.troops >= 5_000 && cityFrontPressure(state, neighbor) > 0
-        && !Object.values(state.generals).some((officer) => officer.factionId === city.factionId && officer.cityId === neighbor.id));
-      if (front !== undefined) offer({ type: "moveGeneral", sourceCityId: city.id, targetCityId: front.id, generalId: spare.id }, 135 * profile.personnel);
+      const ownDist = frontDistances?.get(city.id);
+      const front = city.adjacentCityIds.map((id) => state.cities[id]!)
+        .filter((neighbor) => neighbor.factionId === city.factionId && neighbor.isSupplied)
+        .find((neighbor) => {
+          const neighborOfficers = Object.values(state.generals).filter((officer) =>
+            officer.factionId === city.factionId && officer.cityId === neighbor.id).length;
+          const neighborPressure = delegationFrontPressure(state, neighbor);
+          if (neighborPressure > 0 && neighbor.troops >= 5_000 && neighborOfficers < (policy === "stabilize" ? 1 : 2)) return true;
+          const neighborDist = frontDistances?.get(neighbor.id);
+          // Propagate spare officers through intermediate relay cities so frontlines do not stall at g=0.
+          const relayTargetCap = policy === "stabilize" ? 0 : (stationed.length >= 3 ? 2 : 1);
+          return policy !== "stabilize" && ownDist !== undefined && neighborDist !== undefined && neighborDist < ownDist && neighborOfficers < relayTargetCap;
+        });
+      if (front !== undefined) {
+        const frontEmpty = Object.values(state.generals).every((officer) =>
+          officer.factionId !== city.factionId || officer.cityId !== front.id);
+        offer({ type: "moveGeneral", sourceCityId: city.id, targetCityId: front.id, generalId: spare.id },
+          (frontEmpty ? 155 : 135) * profile.personnel);
+      }
     }
   }
   if (candidates.length === 0) return null;
