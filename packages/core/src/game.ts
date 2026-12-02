@@ -1,9 +1,10 @@
 import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, mergeTraining, recruitTraining, resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier, trainingGain } from "./city-actions.js";
-import { coordinateKey, findVictoryObjective, hexDistance, isTacticalOutpost, reachableBattlePositions } from "./battle-map.js";
+import { analyzeEnvelopment, coordinateKey, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
 import { drawCityEvent } from "./city-events.js";
 import { monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
+import { MODELING_CONFIG } from "./modeling-config.js";
 import type {
   AdvisorDecisionOrder,
   BattleAssignment,
@@ -39,7 +40,7 @@ import type {
   StepGameResult,
   StrategyPolicy,
 } from "./model.js";
-import { createRng, nextInt } from "./rng.js";
+import { createRng, frictionHalfWidth, nextFrictionMultiplier, nextInt } from "./rng.js";
 import { assessStrategyPolicies } from "./strategy.js";
 import { recruitmentTerms, strategyPolicies } from "./model.js";
 import { isAppearanceDue } from "./state.js";
@@ -194,6 +195,128 @@ export function estimateDiplomacySuccessChance(
   return clamp(50 + Math.floor((speaker.stats.charisma - targetRuler.stats.charisma) / 2) + diplomaticModifier, 10, 90);
 }
 
+function monthKey(year: number, month: number): number {
+  return year * 12 + month;
+}
+
+function carryoverKey(attackerFactionId: FactionId, targetCityId: CityId): string {
+  return `${attackerFactionId}:${targetCityId}`;
+}
+
+/**
+ * Computes excess supply hops beyond the adjacent 1-hop exemption from the faction's supply origin.
+ * Disconnected cities receive the capped maximum excess hops.
+ */
+export function expeditionSupplyExcessHops(
+  state: GameState,
+  factionId: FactionId,
+  sourceCityId: CityId,
+): number {
+  const { freeHops, maxExcessHops } = MODELING_CONFIG.combat.expeditionSupply;
+  const sourceCity = state.cities[sourceCityId];
+  const faction = state.factions[factionId];
+  if (sourceCity === undefined || faction === undefined) return 0;
+
+  const ownedCities = Object.values(state.cities)
+    .filter((city) => city.factionId === factionId)
+    .sort((left, right) => left.id.localeCompare(right.id));
+  const ownedIds = new Set(ownedCities.map((city) => city.id));
+  if (!ownedIds.has(sourceCityId)) return maxExcessHops;
+
+  const rulerCity = state.generals[faction.rulerGeneralId]?.cityId;
+  const preferred = state.campaignRules.strategy === "realm" ? faction.capitalCityId : rulerCity;
+  const origin = preferred != null && ownedIds.has(preferred) ? preferred : ownedCities[0]!.id;
+
+  const distances = new Map<CityId, number>([[origin, 0]]);
+  const queue: CityId[] = [origin];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const currentDistance = distances.get(current)!;
+    if (current === sourceCityId) {
+      const targetDistance = currentDistance + 1;
+      return Math.min(maxExcessHops, Math.max(0, targetDistance - freeHops));
+    }
+    const city = state.cities[current];
+    if (city === undefined) continue;
+    for (const neighborId of city.adjacentCityIds) {
+      if (!ownedIds.has(neighborId) || distances.has(neighborId)) continue;
+      distances.set(neighborId, currentDistance + 1);
+      queue.push(neighborId);
+    }
+  }
+  return maxExcessHops;
+}
+
+function activeCarryoverMonths(state: GameState, attackerFactionId: FactionId, targetCityId: CityId): number {
+  const entry = state.expeditionCarryover?.[carryoverKey(attackerFactionId, targetCityId)];
+  if (entry === undefined) return 0;
+  return monthKey(state.year, state.month) - entry.lastMonthKey <= 1 ? entry.months : 0;
+}
+
+/** Estimates march food cost including expedition distance and consecutive carryover months. */
+export function estimateMarchFoodCost(
+  state: GameState,
+  sourceCityId: CityId,
+  targetCityId: CityId,
+  troops: number,
+): number {
+  if (state.campaignRules.strategy !== "realm") return 0;
+  const sourceCity = state.cities[sourceCityId];
+  const factionId = sourceCity?.factionId ?? state.activeFactionId;
+  const baseFood = Math.ceil(troops / (state.campaignRules.tactics === undefined ? 5 : 10));
+  const excessHops = sourceCity === undefined ? 0 : expeditionSupplyExcessHops(state, factionId, sourceCityId);
+  const carryoverMonths = activeCarryoverMonths(state, factionId, targetCityId);
+  const { foodPenaltyPerExcessHop, carryoverFoodPenaltyPerMonth } = MODELING_CONFIG.combat.expeditionSupply;
+  const multiplier = 1 + excessHops * foodPenaltyPerExcessHop + carryoverMonths * carryoverFoodPenaltyPerMonth;
+  return Math.ceil(baseFood * multiplier);
+}
+
+function expeditionEfficiencyMultiplier(battle: BattleState, factionId: FactionId): number {
+  if (factionId !== battle.attackerFactionId) return 1;
+  const excessHops = battle.expeditionExcessHops ?? 0;
+  const { efficiencyPenaltyPerExcessHop, maxEfficiencyPenalty } = MODELING_CONFIG.combat.expeditionSupply;
+  return 1 - Math.min(maxEfficiencyPenalty, excessHops * efficiencyPenaltyPerExcessHop);
+}
+
+function battleUnitUnstable(state: GameState, battle: BattleState, unit: BattleUnit): boolean {
+  if (unit.confusedUntilRound === battle.round) return true;
+  if (unit.factionId === battle.attackerFactionId) {
+    const sourceSupplied = state.cities[battle.sourceCityId]?.isSupplied ?? true;
+    return !sourceSupplied || (battle.expeditionExcessHops ?? 0) >= MODELING_CONFIG.combat.expeditionSupply.maxExcessHops;
+  }
+  const targetSupplied = state.cities[battle.targetCityId]?.isSupplied ?? true;
+  return !targetSupplied;
+}
+
+function battlePreviewReasonTags(
+  battle: BattleState,
+  attacker: BattleUnit,
+  target: BattleUnit,
+  targetTerrain: BattleTerrain,
+  action: BattleTargetAction,
+): readonly string[] {
+  const tags: string[] = [];
+  if (action === "attackBattleUnit") {
+    const envelopment = analyzeEnvelopment(battle, target.position, attacker.factionId);
+    if (envelopment.kind === "surround") tags.push("포위 섬멸(+25%)");
+    else if (envelopment.kind === "flank") tags.push("양면 협공(+15%)");
+  }
+  const { shakenThreshold, normalThreshold } = MODELING_CONFIG.combat.moraleCohesion;
+  if (attacker.morale < shakenThreshold || target.morale < shakenThreshold) {
+    tags.push("응집력 붕괴");
+  } else if (attacker.morale < normalThreshold) {
+    tags.push("사기 동요");
+  }
+  if (action === "attackBattleUnit" && (targetTerrain === "hill" || targetTerrain === "fort")) {
+    tags.push("길목 방어(집중 제한)");
+  }
+  if (attacker.factionId === battle.attackerFactionId
+    && ((battle.expeditionExcessHops ?? 0) > 0 || (battle.carryoverMonths ?? 0) > 0)) {
+    tags.push("원정 보급 부담");
+  }
+  return tags.slice(0, 2);
+}
+
 export function estimateBattleAttackCasualties(
   state: GameState,
   attackerGeneralId: GeneralId,
@@ -207,9 +330,23 @@ export function estimateBattleAttackCasualties(
   if (battle === null || battle === undefined || attacker === undefined || target === undefined || general === undefined) return null;
   const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
   const defense = battleTileDefense(battle, target.position, terrain);
+  const envelopment = ranged ? { kind: "none" as const, directions: 0 } : analyzeEnvelopment(battle, target.position, attacker.factionId);
+  const envelopmentMultiplier = 1 + (envelopment.kind === "surround"
+    ? MODELING_CONFIG.combat.envelopment.surround.damageBonus
+    : envelopment.kind === "flank"
+      ? MODELING_CONFIG.combat.envelopment.flank.damageBonus
+      : 0);
+  const supplyMultiplier = expeditionEfficiencyMultiplier(battle, attacker.factionId);
+  const delta = frictionHalfWidth(attacker.training, battleUnitUnstable(state, battle, attacker));
   return {
-    minimum: calculateBattleAttackCasualties(attacker.troops, general.stats.might, target.troops, defense, 80, ranged, attacker.training),
-    maximum: calculateBattleAttackCasualties(attacker.troops, general.stats.might, target.troops, defense, 120, ranged, attacker.training),
+    minimum: calculateBattleAttackCasualties(
+      attacker.troops, general.stats.might, attacker.morale, target.troops, terrain, defense,
+      1 - delta, ranged, attacker.training, envelopmentMultiplier, supplyMultiplier,
+    ),
+    maximum: calculateBattleAttackCasualties(
+      attacker.troops, general.stats.might, attacker.morale, target.troops, terrain, defense,
+      1 + delta, ranged, attacker.training, envelopmentMultiplier, supplyMultiplier,
+    ),
   };
 }
 
@@ -239,9 +376,15 @@ export function estimateBattleFireCasualties(
   if (battle === null || battle === undefined || attacker === undefined || target === undefined || general === undefined) return null;
   const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
   const bonus = traitBonus(state, general, "tactics");
+  const supplyMultiplier = expeditionEfficiencyMultiplier(battle, attacker.factionId);
+  const delta = frictionHalfWidth(attacker.training, battleUnitUnstable(state, battle, attacker));
   return {
-    minimum: calculateBattleFireCasualties(attacker.troops, general.stats.intellect, bonus, target.troops, terrain, 80, attacker.training),
-    maximum: calculateBattleFireCasualties(attacker.troops, general.stats.intellect, bonus, target.troops, terrain, 120, attacker.training),
+    minimum: calculateBattleFireCasualties(
+      attacker.troops, general.stats.intellect, attacker.morale, bonus, target.troops, terrain, 1 - delta, attacker.training, supplyMultiplier,
+    ),
+    maximum: calculateBattleFireCasualties(
+      attacker.troops, general.stats.intellect, attacker.morale, bonus, target.troops, terrain, 1 + delta, attacker.training, supplyMultiplier,
+    ),
   };
 }
 
@@ -258,6 +401,8 @@ export function listBattleTargets(state: GameState, generalId: GeneralId, action
     .sort((left, right) => left.generalId.localeCompare(right.generalId))
     .map((target) => {
       const targetGeneralId = target.generalId;
+      const targetTerrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
+      const reasonTags = battlePreviewReasonTags(battle, unit, target, targetTerrain, action);
       if (action === "fire" || action === "confuse") {
         return {
           generalId: targetGeneralId, position: target.position,
@@ -265,6 +410,7 @@ export function listBattleTargets(state: GameState, generalId: GeneralId, action
           successChance: estimateBattleTacticSuccessChance(state, generalId, targetGeneralId, action)!,
           casualties: action === "fire" ? estimateBattleFireCasualties(state, generalId, targetGeneralId) : null,
           counterCasualties: null,
+          reasonTags,
         };
       }
       const casualties = estimateBattleAttackCasualties(state, generalId, targetGeneralId, action === "shootBattleUnit")!;
@@ -276,6 +422,7 @@ export function listBattleTargets(state: GameState, generalId: GeneralId, action
         generalId: targetGeneralId, position: target.position,
         command: { type: action, attackerGeneralId: generalId, targetGeneralId } as const,
         successChance: 100, casualties, counterCasualties,
+        reasonTags,
       };
     });
 }
@@ -443,8 +590,8 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       );
       for (const target of defendingTargets) {
         for (const commander of commanders) {
-          for (let count = 1_000; count <= Math.min(maximumMarchTroops(state), city.troops, realm ? faction.food * (state.campaignRules.tactics === undefined ? 5 : 10) : Infinity); count += 1_000) {
-            if (!canSpend("march", count)) break;
+          for (let count = 1_000; count <= Math.min(maximumMarchTroops(state), city.troops); count += 1_000) {
+            if (!canSpend("march", count) || (realm && faction.food < estimateMarchFoodCost(state, city.id, target.id, count))) break;
             commands.push({ type: "march", sourceCityId: city.id, targetCityId: target.id, generalId: commander.id, troops: count });
           }
         }
@@ -522,6 +669,7 @@ export interface StepGameOptions {
   readonly diplomacyRetryCooldown?: boolean;
   readonly prisonerLoyaltyRules?: boolean;
   readonly battleObjectiveRules?: boolean;
+  readonly simulationModelingRules?: boolean;
 }
 
 export function stepGame(
@@ -545,6 +693,7 @@ function applyCommand(
   if (state.pendingDecision != null && command.type !== "advisorDecision") return reject({ code: "decision-pending" });
   const prisonerLoyaltyRules = options.prisonerLoyaltyRules !== false;
   const battleObjectiveRules = options.battleObjectiveRules !== false;
+  const simulationModelingRules = options.simulationModelingRules !== false;
   switch (command.type) {
     case "assignAdvisor":
       return changeAdvisor(state, command.generalId, rng, prisonerLoyaltyRules);
@@ -562,7 +711,7 @@ function applyCommand(
     case "setBattleControl":
       return setBattleControl(state, command.control, command.defenders, rng);
     case "shootBattleUnit":
-      return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng, true, prisonerLoyaltyRules);
+      return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng, true, prisonerLoyaltyRules, simulationModelingRules);
     case "moveGeneral":
       return moveGeneral(state, command.sourceCityId, command.targetCityId, command.generalId, rng);
     case "setCitiesDelegation":
@@ -609,19 +758,20 @@ function applyCommand(
         command.wings,
         prisonerLoyaltyRules,
         battleObjectiveRules,
+        simulationModelingRules,
       );
     case "moveBattleUnit":
       return moveBattleUnit(state, command.generalId, command.destination, rng);
     case "waitBattleUnit":
       return waitBattleUnit(state, command.generalId, rng);
     case "attackBattleUnit":
-      return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng, false, prisonerLoyaltyRules);
+      return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng, false, prisonerLoyaltyRules, simulationModelingRules);
     case "useBattleTactic":
-      return useBattleTactic(state, command.generalId, command.tactic, command.targetGeneralId, rng, prisonerLoyaltyRules);
+      return useBattleTactic(state, command.generalId, command.tactic, command.targetGeneralId, rng, prisonerLoyaltyRules, simulationModelingRules);
     case "endBattleTurn":
-      return endBattleTurn(state, rng, prisonerLoyaltyRules);
+      return endBattleTurn(state, rng, prisonerLoyaltyRules, simulationModelingRules);
     case "retreatBattle":
-      return retreatBattle(state, rng);
+      return retreatBattle(state, rng, simulationModelingRules);
     case "chooseEvent":
       return chooseEvent(state, command.choiceId, rng);
     case "delegatedAction":
@@ -629,7 +779,7 @@ function applyCommand(
     case "aiAction":
       return applyAiAction(state, command.factionId, command.command, rng, options);
     case "endTurn":
-      return endTurn(state, rng, prisonerLoyaltyRules);
+      return endTurn(state, rng, prisonerLoyaltyRules, simulationModelingRules);
   }
 }
 
@@ -782,7 +932,7 @@ function applyAiAction(
   };
 }
 
-function endTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true): StepGameResult {
+function endTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true, simulationModelingRules = true): StepGameResult {
   if (state.phase !== "strategy") {
     return reject({ code: "invalid-phase", phase: state.phase });
   }
@@ -793,14 +943,25 @@ function endTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true): 
     : plan?.ok === true ? { state: plan.nextState, rng: plan.nextRng, events: plan.events } : { state, rng, events: [] };
   const year = delegatedActions.state.month === 12 ? delegatedActions.state.year + 1 : delegatedActions.state.year;
   const month = delegatedActions.state.month === 12 ? 1 : delegatedActions.state.month + 1;
+  const currentMonthKey = monthKey(year, month);
+  const prunedCarryover = !simulationModelingRules || delegatedActions.state.expeditionCarryover === undefined
+    ? undefined
+    : Object.fromEntries(
+      Object.entries(delegatedActions.state.expeditionCarryover)
+        .filter(([, entry]) => currentMonthKey - entry.lastMonthKey <= 1),
+    );
+  const { expeditionCarryover: _discardCarryover, ...baseNextState } = delegatedActions.state;
   const expired = expireTruces(delegatedActions.state.diplomacy, year, month);
   const nextState: GameState = {
-    ...delegatedActions.state,
+    ...baseNextState,
     year,
     month,
     phase: "strategy",
     pendingEventId: null,
     triggeredEventIds: [],
+    ...(prunedCarryover !== undefined && Object.keys(prunedCarryover).length > 0
+      ? { expeditionCarryover: prunedCarryover }
+      : {}),
     diplomacy: expired.diplomacy,
     factions: Object.fromEntries(
       Object.entries(delegatedActions.state.factions).map(([factionId, faction]) => [
@@ -1665,6 +1826,7 @@ function march(
   wings: readonly BattleAssignment[] | undefined,
   prisonerLoyaltyRules = true,
   battleObjectiveRules = true,
+  simulationModelingRules = true,
 ): StepGameResult {
   const context = getAvailableOwnedCity(state, sourceCityId, "march", state.campaignRules.strategyBriefing !== undefined, troops);
   if (!context.ok) {
@@ -1693,7 +1855,18 @@ function march(
   }
   const realm = state.campaignRules.strategy === "realm";
   const tactics = state.campaignRules.tactics;
-  const foodCost = realm ? Math.ceil(troops / (tactics === undefined ? 5 : 10)) : 0;
+  const excessHops = simulationModelingRules ? expeditionSupplyExcessHops(state, faction.id, sourceCityId) : 0;
+  const carryoverMonths = simulationModelingRules ? activeCarryoverMonths(state, faction.id, targetCityId) : 0;
+  const foodCost = simulationModelingRules
+    ? estimateMarchFoodCost(state, sourceCityId, targetCityId, troops)
+    : (realm ? Math.ceil(troops / (tactics === undefined ? 5 : 10)) : 0);
+  const carryoverMoralePenalty = carryoverMonths * MODELING_CONFIG.combat.expeditionSupply.carryoverMoralePenaltyPerMonth;
+  const attackerInitialMorale = simulationModelingRules ? Math.max(1, sourceCity.morale - carryoverMoralePenalty) : sourceCity.morale;
+  const defenderInitialMorale = !simulationModelingRules
+    ? targetCity.morale
+    : targetCity.isSupplied
+      ? Math.max(1, targetCity.morale)
+      : Math.max(1, targetCity.morale - carryoverMoralePenalty);
   const attackerLine = [{ generalId, troops: troops - (wings ?? []).reduce((sum, unit) => sum + unit.troops, 0) }, ...(wings ?? [])];
   if (wings !== undefined && (tactics === undefined || !validAttackerLine(state, attackerLine, sourceCity))) {
     return reject({ code: "invalid-formation" });
@@ -1750,17 +1923,19 @@ function march(
     ...(defendingGeneral === undefined ? { garrisonDefender: true as const } : {}),
     initialAttackerTroops: troops,
     initialDefenderTroops: targetCity.troops,
+    ...(excessHops > 0 ? { expeditionExcessHops: excessHops } : {}),
+    ...(carryoverMonths > 0 ? { carryoverMonths } : {}),
     round: 1,
     tiles: layout === undefined ? createBattleTiles(terrainRoll.value) : layoutTiles(layout),
     units: layout !== undefined ? {
-      ...fieldUnits(attackerLine, sourceCity, layout.attacker),
-      ...fieldUnits(defenderLine, targetCity, layout.defender),
+      ...fieldUnits(attackerLine, sourceCity, layout.attacker, attackerInitialMorale),
+      ...fieldUnits(defenderLine, targetCity, layout.defender, defenderInitialMorale),
     } : {
       [general.id]: {
         generalId: general.id,
         factionId: faction.id,
         troops,
-        morale: sourceCity.morale,
+        morale: attackerInitialMorale,
         ...(sourceCity.training === undefined ? {} : { training: sourceCity.training }),
         position: { q: 0, r: 2 },
         actedThisRound: false,
@@ -1770,7 +1945,7 @@ function march(
         generalId: defender.id,
         factionId: targetCity.factionId,
         troops: targetCity.troops,
-        morale: targetCity.morale,
+        morale: defenderInitialMorale,
         ...(targetCity.training === undefined ? {} : { training: targetCity.training }),
         position: { q: 4, r: 2 },
         actedThisRound: false,
@@ -1821,7 +1996,7 @@ function march(
     }],
   } satisfies StepGameResult;
   if (!realm || targetCity.troops > 0) return started;
-  return finishRoutedBattle(started.nextState, started.nextRng, started.events, battle, true, faction.id, targetCity.factionId, "empty", prisonerLoyaltyRules);
+  return finishRoutedBattle(started.nextState, started.nextRng, started.events, battle, true, faction.id, targetCity.factionId, "empty", prisonerLoyaltyRules, simulationModelingRules);
 }
 
 function validAttackerLine(state: GameState, units: readonly BattleAssignment[], city: City): boolean {
@@ -1845,9 +2020,9 @@ function splitDefense(total: number, officers: readonly GeneralId[]): readonly B
   return officers.map((generalId, index) => ({ generalId, troops: index === 0 ? total - share * (officers.length - 1) : share }));
 }
 
-function fieldUnits(line: readonly BattleAssignment[], city: City, positions: readonly HexCoordinate[]): Record<string, BattleUnit> {
+function fieldUnits(line: readonly BattleAssignment[], city: City, positions: readonly HexCoordinate[], moraleOverride?: number): Record<string, BattleUnit> {
   return Object.fromEntries(line.map(({ generalId, troops }, index) => [generalId, {
-    generalId, factionId: city.factionId, troops, position: positions[index]!, morale: Math.max(1, city.morale),
+    generalId, factionId: city.factionId, troops, position: positions[index]!, morale: Math.max(1, moraleOverride ?? city.morale),
     ...(city.training === undefined ? {} : { training: city.training }),
     actedThisRound: false, confusedUntilRound: null,
   }]));
@@ -1965,6 +2140,25 @@ function waitBattleUnit(
   };
 }
 
+function expectedAttackMoraleLoss(
+  battle: BattleState,
+  attacker: BattleUnit,
+  target: BattleUnit,
+  casualties: number,
+  ranged: boolean,
+): number {
+  const { shakenThreshold, collapseExtraMoraleDamageMultiplier } = MODELING_CONFIG.combat.moraleCohesion;
+  const baseMoraleLoss = Math.max(1, battleMoraleLoss(casualties, target.training));
+  const targetCollapseMultiplier = target.morale < shakenThreshold ? collapseExtraMoraleDamageMultiplier : 1;
+  const envelopment = ranged ? { kind: "none" as const } : analyzeEnvelopment(battle, target.position, attacker.factionId);
+  const envelopmentMoraleShock = envelopment.kind === "surround"
+    ? MODELING_CONFIG.combat.envelopment.surround.moraleShock
+    : envelopment.kind === "flank"
+      ? MODELING_CONFIG.combat.envelopment.flank.moraleShock
+      : 0;
+  return Math.ceil(baseMoraleLoss * targetCollapseMultiplier) + envelopmentMoraleShock;
+}
+
 function attackBattleUnit(
   state: GameState,
   attackerGeneralId: GeneralId,
@@ -1972,6 +2166,7 @@ function attackBattleUnit(
   rng: RngState,
   ranged = false,
   prisonerLoyaltyRules = true,
+  simulationModelingRules = true,
 ): StepGameResult {
   const context = getActiveBattleUnit(state, attackerGeneralId);
   if ("result" in context) {
@@ -1983,12 +2178,57 @@ function attackBattleUnit(
   const target = battle.units[targetGeneralId]!;
 
   const attackerGeneral = state.generals[attackerGeneralId]!;
-  const roll = nextInt(rng, 80, 120);
   const targetTerrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
-  const casualties = calculateBattleAttackCasualties(attacker.troops, attackerGeneral.stats.might, target.troops, battleTileDefense(battle, target.position, targetTerrain), roll.value, ranged, attacker.training);
-  const moraleLoss = Math.max(1, battleMoraleLoss(casualties, target.training));
-  const counterCasualties = ranged ? 0 : battleCounterCasualties(state, battle, attacker, target, casualties);
-  const counterMoraleLoss = battleMoraleLoss(counterCasualties, attacker.training);
+  const defense = battleTileDefense(battle, target.position, targetTerrain);
+
+  let casualties: number;
+  let moraleLoss: number;
+  let counterCasualties: number;
+  let counterMoraleLoss: number;
+  let rollValue: number;
+  let nextRng: RngState;
+
+  if (!simulationModelingRules) {
+    const legacyRoll = nextInt(rng, 80, 120);
+    rollValue = legacyRoll.value;
+    nextRng = legacyRoll.nextState;
+    const melee = Math.floor(attacker.troops * (50 + attackerGeneral.stats.might) / 1_000);
+    const baseCasualties = ranged ? Math.floor(melee * 0.65) : melee;
+    casualties = Math.min(target.troops, Math.max(ranged ? 65 : 100, Math.floor(baseCasualties * legacyRoll.value / 100 * defense * trainingDamageMultiplier(attacker.training))));
+    moraleLoss = Math.max(1, battleMoraleLoss(casualties, target.training));
+    counterCasualties = ranged ? 0 : battleCounterCasualties(state, battle, attacker, target, casualties, false);
+    counterMoraleLoss = battleMoraleLoss(counterCasualties, attacker.training);
+  } else {
+    const frictionRoll = nextFrictionMultiplier(rng, attacker.training, battleUnitUnstable(state, battle, attacker));
+    rollValue = Math.round(frictionRoll.value * 100);
+    nextRng = frictionRoll.nextState;
+    const envelopment = ranged ? { kind: "none" as const, directions: 0 } : analyzeEnvelopment(battle, target.position, attacker.factionId);
+    const envelopmentDamageMultiplier = 1 + (envelopment.kind === "surround"
+      ? MODELING_CONFIG.combat.envelopment.surround.damageBonus
+      : envelopment.kind === "flank"
+        ? MODELING_CONFIG.combat.envelopment.flank.damageBonus
+        : 0);
+    const supplyMultiplier = expeditionEfficiencyMultiplier(battle, attacker.factionId);
+    casualties = calculateBattleAttackCasualties(
+      attacker.troops,
+      attackerGeneral.stats.might,
+      attacker.morale,
+      target.troops,
+      targetTerrain,
+      defense,
+      frictionRoll.value,
+      ranged,
+      attacker.training,
+      envelopmentDamageMultiplier,
+      supplyMultiplier,
+    );
+    moraleLoss = expectedAttackMoraleLoss(battle, attacker, target, casualties, ranged);
+    counterCasualties = ranged ? 0 : battleCounterCasualties(state, battle, attacker, target, casualties, true);
+    const { shakenThreshold, collapseExtraMoraleDamageMultiplier } = MODELING_CONFIG.combat.moraleCohesion;
+    const baseCounterMoraleLoss = battleMoraleLoss(counterCasualties, attacker.training);
+    const attackerCollapseMultiplier = attacker.morale < shakenThreshold ? collapseExtraMoraleDamageMultiplier : 1;
+    counterMoraleLoss = counterCasualties === 0 ? 0 : Math.ceil(baseCounterMoraleLoss * attackerCollapseMultiplier);
+  }
   const updatedBattle: BattleState = {
     ...battle,
     units: {
@@ -2009,26 +2249,45 @@ function attackBattleUnit(
     targetGeneralId,
     casualties,
     moraleLoss,
-    roll: roll.value,
+    roll: rollValue,
     ...(ranged ? { ranged: true as const } : {}),
     ...(counterCasualties === 0 ? {} : { counterCasualties, counterMoraleLoss }),
   };
   const nextState = { ...state, battle: updatedBattle };
-  return resolveRoutedBattle(nextState, roll.nextState, [event], prisonerLoyaltyRules) ?? {
+  return resolveRoutedBattle(nextState, nextRng, [event], prisonerLoyaltyRules, simulationModelingRules) ?? {
     ok: true,
     nextState,
-    nextRng: roll.nextState,
+    nextRng,
     events: [event],
   };
 }
 
-function battleCounterCasualties(state: GameState, battle: BattleState, attacker: BattleUnit, target: BattleUnit, casualties: number): number {
+function battleCounterCasualties(
+  state: GameState,
+  battle: BattleState,
+  attacker: BattleUnit,
+  target: BattleUnit,
+  casualties: number,
+  simulationModelingRules = true,
+): number {
   const survivors = target.troops - casualties;
-  if (battle.formation?.stronghold === undefined || survivors <= 0 || target.morale <= battleMoraleLoss(casualties, target.training)
+  const expectedMoraleLoss = simulationModelingRules
+    ? expectedAttackMoraleLoss(battle, attacker, target, casualties, false)
+    : battleMoraleLoss(casualties, target.training);
+  if (battle.formation?.stronghold === undefined || survivors <= 0 || target.morale <= expectedMoraleLoss
     || target.confusedUntilRound === battle.round) return 0;
   const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(attacker.position))?.terrain ?? "plain";
   const might = state.generals[target.generalId]!.stats.might;
-  return Math.min(attacker.troops, Math.floor(survivors * (50 + might) / 1_000 * .35 * battleTileDefense(battle, attacker.position, terrain) * trainingDamageMultiplier(target.training)));
+  if (!simulationModelingRules) {
+    return Math.min(attacker.troops, Math.floor(survivors * (50 + might) / 1_000 * 0.35 * battleTileDefense(battle, attacker.position, terrain) * trainingDamageMultiplier(target.training)));
+  }
+  const effectiveSurvivors = effectiveLanchesterTroops(survivors, lanchesterAlpha(terrain, false));
+  const cohesion = moraleCohesionMultiplier(target.morale);
+  const supplyMultiplier = expeditionEfficiencyMultiplier(battle, target.factionId);
+  return Math.min(
+    attacker.troops,
+    Math.floor(effectiveSurvivors * (50 + might) / 1_000 * 0.35 * battleTileDefense(battle, attacker.position, terrain) * trainingDamageMultiplier(target.training) * cohesion * supplyMultiplier),
+  );
 }
 
 function battleTileDefense(battle: BattleState, position: HexCoordinate, terrain: BattleTerrain): number {
@@ -2049,29 +2308,59 @@ function terrainDefense(terrain: BattleTerrain): number {
 function calculateBattleAttackCasualties(
   attackerTroops: number,
   attackerMight: number,
+  attackerMorale: number,
   targetTroops: number,
+  targetTerrain: BattleTerrain,
   defenseMultiplier: number,
-  powerRoll: number,
+  frictionMultiplier: number,
   ranged = false,
   training?: number,
+  envelopmentDamageMultiplier = 1,
+  supplyEfficiencyMultiplier = 1,
 ): number {
-  const melee = Math.floor(attackerTroops * (50 + attackerMight) / 1_000);
-  const baseCasualties = ranged ? Math.floor(melee * 0.65) : melee;
-  return Math.min(targetTroops, Math.max(ranged ? 65 : 100, Math.floor(baseCasualties * powerRoll / 100 * defenseMultiplier * trainingDamageMultiplier(training))));
+  const effectiveTroops = effectiveLanchesterTroops(attackerTroops, lanchesterAlpha(targetTerrain, ranged));
+  const melee = effectiveTroops * (50 + attackerMight) / 1_000;
+  const baseCasualties = ranged ? melee * 0.65 : melee;
+  const cohesion = moraleCohesionMultiplier(attackerMorale);
+  return Math.min(
+    targetTroops,
+    Math.max(
+      1,
+      Math.floor(
+        baseCasualties
+        * frictionMultiplier
+        * defenseMultiplier
+        * trainingDamageMultiplier(training)
+        * cohesion
+        * envelopmentDamageMultiplier
+        * supplyEfficiencyMultiplier,
+      ),
+    ),
+  );
 }
 
 function calculateBattleFireCasualties(
   attackerTroops: number,
   attackerIntellect: number,
+  attackerMorale: number,
   tacticsBonus: number,
   targetTroops: number,
   targetTerrain: BattleTerrain,
-  powerRoll: number,
+  frictionMultiplier: number,
   training?: number,
+  supplyEfficiencyMultiplier = 1,
 ): number {
   const terrainBonus = targetTerrain === "forest" ? 1.25 : targetTerrain === "river" ? 0.9 : 1;
-  const baseCasualties = Math.floor(attackerTroops * (25 + Math.floor(attackerIntellect / 2) + tacticsBonus * 2) / 1_000);
-  return Math.min(targetTroops, Math.max(100, Math.floor(baseCasualties * powerRoll / 100 * terrainBonus * trainingDamageMultiplier(training))));
+  const effectiveTroops = effectiveLanchesterTroops(attackerTroops, lanchesterAlpha(targetTerrain, true));
+  const baseCasualties = effectiveTroops * (25 + Math.floor(attackerIntellect / 2) + tacticsBonus * 2) / 1_000;
+  const cohesion = moraleCohesionMultiplier(attackerMorale);
+  return Math.min(
+    targetTroops,
+    Math.max(
+      1,
+      Math.floor(baseCasualties * frictionMultiplier * terrainBonus * trainingDamageMultiplier(training) * cohesion * supplyEfficiencyMultiplier),
+    ),
+  );
 }
 
 function battleTacticSuccessChance(
@@ -2118,6 +2407,7 @@ function useBattleTactic(
   targetGeneralId: GeneralId | undefined,
   rng: RngState,
   prisonerLoyaltyRules = true,
+  simulationModelingRules = true,
 ): StepGameResult {
   const context = getActiveBattleUnit(state, generalId);
   if ("result" in context) {
@@ -2156,12 +2446,36 @@ function useBattleTactic(
   let moraleChange = 0;
   let nextTarget: BattleUnit = target;
   if (success && tactic === "fire") {
-    const powerRoll = nextInt(nextRng, 80, 120);
-    nextRng = powerRoll.nextState;
-    powerRollValue = powerRoll.value;
     const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
-    casualties = calculateBattleFireCasualties(unit.troops, general.stats.intellect, tacticsBonus, target.troops, terrain, powerRoll.value, unit.training);
-    moraleChange = -Math.max(1, Math.ceil(casualties / 200 * (1 - (target.training ?? 0) / 400)));
+    if (!simulationModelingRules) {
+      const legacyPowerRoll = nextInt(nextRng, 80, 120);
+      nextRng = legacyPowerRoll.nextState;
+      powerRollValue = legacyPowerRoll.value;
+      const terrainBonus = terrain === "forest" ? 1.25 : terrain === "river" ? 0.9 : 1;
+      const baseCasualties = Math.floor(unit.troops * (25 + Math.floor(general.stats.intellect / 2) + tacticsBonus * 2) / 1_000);
+      casualties = Math.min(target.troops, Math.max(100, Math.floor(baseCasualties * legacyPowerRoll.value / 100 * terrainBonus * trainingDamageMultiplier(unit.training))));
+      moraleChange = -Math.max(1, Math.ceil(casualties / 200 * (1 - (target.training ?? 0) / 400)));
+    } else {
+      const frictionRoll = nextFrictionMultiplier(nextRng, unit.training, battleUnitUnstable(state, battle, unit));
+      nextRng = frictionRoll.nextState;
+      powerRollValue = Math.round(frictionRoll.value * 100);
+      const supplyMultiplier = expeditionEfficiencyMultiplier(battle, unit.factionId);
+      casualties = calculateBattleFireCasualties(
+        unit.troops,
+        general.stats.intellect,
+        unit.morale,
+        tacticsBonus,
+        target.troops,
+        terrain,
+        frictionRoll.value,
+        unit.training,
+        supplyMultiplier,
+      );
+      const baseFireMoraleLoss = Math.max(1, Math.ceil(casualties / 200 * (1 - (target.training ?? 0) / 400)));
+      const { shakenThreshold, collapseExtraMoraleDamageMultiplier } = MODELING_CONFIG.combat.moraleCohesion;
+      const collapseMultiplier = target.morale < shakenThreshold ? collapseExtraMoraleDamageMultiplier : 1;
+      moraleChange = -Math.ceil(baseFireMoraleLoss * collapseMultiplier);
+    }
     nextTarget = {
       ...target,
       troops: target.troops - casualties,
@@ -2185,7 +2499,7 @@ function useBattleTactic(
     roll: chanceRoll.value, powerRoll: powerRollValue,
   };
   const nextState = { ...state, battle: updatedBattle };
-  return resolveRoutedBattle(nextState, nextRng, [event], prisonerLoyaltyRules) ?? {
+  return resolveRoutedBattle(nextState, nextRng, [event], prisonerLoyaltyRules, simulationModelingRules) ?? {
     ok: true,
     nextState,
     nextRng,
@@ -2203,7 +2517,7 @@ function traitBonus(
     : state.traits.find((trait) => trait.id === general.traitId && trait.effect === effect)?.bonus ?? 0;
 }
 
-function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true): StepGameResult {
+function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true, simulationModelingRules = true): StepGameResult {
   const battle = state.battle;
   if (state.phase !== "battle" || battle === null) {
     return reject({ code: "battle-not-active" });
@@ -2228,10 +2542,10 @@ function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = t
     return reject({ code: "battle-not-active" });
   }
   if (formation !== undefined) {
-    const routed = resolveRoutedBattle(state, rng, [], prisonerLoyaltyRules);
+    const routed = resolveRoutedBattle(state, rng, [], prisonerLoyaltyRules, simulationModelingRules);
     if (routed !== null) return routed;
-    if (formation.attackerHeld && attackerHolds) return finishFormationBattle(state, rng, [], battle, true, "objective", prisonerLoyaltyRules);
-    if (battle.round >= 12) return finishFormationBattle(state, rng, [], battle, false, "timeLimit", prisonerLoyaltyRules);
+    if (formation.attackerHeld && attackerHolds) return finishFormationBattle(state, rng, [], battle, true, "objective", prisonerLoyaltyRules, simulationModelingRules);
+    if (battle.round >= 12) return finishFormationBattle(state, rng, [], battle, false, "timeLimit", prisonerLoyaltyRules, simulationModelingRules);
   }
   const round = battle.round + 1;
   const units = Object.fromEntries(Object.entries(battle.units).map(([id, unit]) => {
@@ -2255,11 +2569,11 @@ function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = t
   };
 }
 
-function retreatBattle(state: GameState, rng: RngState): StepGameResult {
+function retreatBattle(state: GameState, rng: RngState, simulationModelingRules = true): StepGameResult {
   const battle = state.battle;
   if (state.phase === "battle" && battle?.formation !== undefined && battle.formation.control !== "pending") {
-    if (battle.activeFactionId === battle.attackerFactionId) return finishFormationBattle(state, rng, [], battle, false, "retreat");
-    if (retreatCity(state, battle) !== undefined) return finishFormationBattle(state, rng, [], battle, true, "retreat");
+    if (battle.activeFactionId === battle.attackerFactionId) return finishFormationBattle(state, rng, [], battle, false, "retreat", true, simulationModelingRules);
+    if (retreatCity(state, battle) !== undefined) return finishFormationBattle(state, rng, [], battle, true, "retreat", true, simulationModelingRules);
   }
   if (state.phase !== "battle" || battle === null || battle.formation !== undefined || battle.activeFactionId !== battle.attackerFactionId) {
     return reject({ code: "battle-retreat-unavailable" });
@@ -2300,6 +2614,7 @@ function resolveRoutedBattle(
   rng: RngState,
   precedingEvents: readonly DomainEvent[],
   prisonerLoyaltyRules = true,
+  simulationModelingRules = true,
 ): StepGameResult | null {
   const battle = state.battle;
   if (state.phase !== "battle" || battle === null) {
@@ -2311,7 +2626,7 @@ function resolveRoutedBattle(
     const attackerReady = survives(battle.attackerFactionId);
     const defenderReady = survives(battle.defenderFactionId);
     if (attackerReady && defenderReady) return null;
-    return finishFormationBattle(state, rng, precedingEvents, battle, attackerReady && !defenderReady, "routed", prisonerLoyaltyRules);
+    return finishFormationBattle(state, rng, precedingEvents, battle, attackerReady && !defenderReady, "routed", prisonerLoyaltyRules, simulationModelingRules);
   }
   const attacker = battle.units[battle.attackerGeneralId]!;
   const defender = battle.units[battle.defenderGeneralId]!;
@@ -2323,7 +2638,7 @@ function resolveRoutedBattle(
   const attackerWon = defenderRouted && !attackerRouted;
   const winnerFactionId = attackerWon ? battle.attackerFactionId : battle.defenderFactionId;
   const loserFactionId = attackerWon ? battle.defenderFactionId : battle.attackerFactionId;
-  return finishRoutedBattle(state, rng, precedingEvents, battle, attackerWon, winnerFactionId, loserFactionId, "routed", prisonerLoyaltyRules);
+  return finishRoutedBattle(state, rng, precedingEvents, battle, attackerWon, winnerFactionId, loserFactionId, "routed", prisonerLoyaltyRules, simulationModelingRules);
 }
 
 function finishRoutedBattle(
@@ -2336,8 +2651,9 @@ function finishRoutedBattle(
   loserFactionId: FactionId,
   cause: "empty" | "routed" = "routed",
   prisonerLoyaltyRules = true,
+  simulationModelingRules = true,
 ): StepGameResult {
-  if (battle.formation !== undefined) return finishFormationBattle(state, rng, precedingEvents, battle, attackerWon, cause, prisonerLoyaltyRules);
+  if (battle.formation !== undefined) return finishFormationBattle(state, rng, precedingEvents, battle, attackerWon, cause, prisonerLoyaltyRules, simulationModelingRules);
   const attacker = battle.units[battle.attackerGeneralId]!;
   const defender = battle.units[battle.defenderGeneralId]!;
   const sourceCity = state.cities[battle.sourceCityId]!;
@@ -2383,6 +2699,8 @@ function finishRoutedBattle(
         cause,
         undefined,
         events,
+        undefined,
+        simulationModelingRules,
       );
       cities = fate.cities;
       generals = fate.generals;
@@ -2408,6 +2726,8 @@ function finishRoutedBattle(
         cause,
         sourceCity.id,
         events,
+        undefined,
+        simulationModelingRules,
       );
       cities = fate.cities;
       generals = fate.generals;
@@ -2469,6 +2789,7 @@ function finishFormationBattle(
   state: GameState, rng: RngState, preceding: readonly DomainEvent[], battle: BattleState, attackerWins: boolean,
   cause: Extract<DomainEvent, { type: "battleResolved" }>["cause"],
   prisonerLoyaltyRules = true,
+  simulationModelingRules = true,
 ): StepGameResult {
   const { attackerFactionId, defenderFactionId, sourceCityId, targetCityId: targetId } = battle;
   const source = state.cities[sourceCityId]!;
@@ -2528,6 +2849,7 @@ function finishFormationBattle(
         retreat?.id,
         events,
         rulerRetreat,
+        simulationModelingRules,
       );
       cities = fate.cities;
       generals = fate.generals;
@@ -2552,6 +2874,8 @@ function finishFormationBattle(
         cause,
         sourceCityId,
         events,
+        undefined,
+        simulationModelingRules,
       );
       cities = fate.cities;
       generals = fate.generals;
@@ -2572,8 +2896,21 @@ function finishFormationBattle(
     const winner = factions[attackerFactionId]!;
     factions[attackerFactionId] = { ...winner, delegatedCityIds: [...winner.delegatedCityIds, targetId].sort() };
   }
+  const key = carryoverKey(battle.attackerFactionId, targetId);
+  const existingCarryover = state.expeditionCarryover ?? {};
+  const nextCarryover = !simulationModelingRules
+    ? existingCarryover
+    : cause === "timeLimit"
+      ? {
+        ...existingCarryover,
+        [key]: { months: (battle.carryoverMonths ?? 0) + 1, lastMonthKey: monthKey(state.year, state.month) },
+      }
+      : Object.fromEntries(Object.entries(existingCarryover).filter(([entryKey]) => entryKey !== key));
+  const { expeditionCarryover: _prevCarryover, ...baseAfterBattle } = state;
   let nextState: GameState = {
-    ...state, cities, generals, factions, battle: null, phase: "strategy", activeFactionId: state.playerFactionId,
+    ...baseAfterBattle,
+    ...(simulationModelingRules && Object.keys(nextCarryover).length > 0 ? { expeditionCarryover: nextCarryover } : {}),
+    cities, generals, factions, battle: null, phase: "strategy", activeFactionId: state.playerFactionId,
   };
   if (attackerWins) nextState = reconcileTerritory(nextState, targetId, winningFaction, losingFaction, events);
   if (prisonerLoyaltyRules) {
@@ -3135,6 +3472,7 @@ function resolveBattleFates(
   fallbackEscapeCityId: CityId | undefined,
   events: DomainEvent[],
   rulerEscapeCityId?: CityId,
+  simulationModelingRules = true,
 ): {
   readonly cities: GameState["cities"];
   readonly generals: GameState["generals"];
@@ -3198,7 +3536,14 @@ function resolveBattleFates(
     const destination = !attackerWon
       ? fallbackEscapeCityId
       : id === rulerId ? (rulerEscapeCityId ?? fallbackEscapeCityId) : fallbackEscapeCityId;
-    const captureChance = destination === undefined || unit?.troops === 0 ? 35 : 18;
+    let captureChance = destination === undefined || unit?.troops === 0 ? 35 : 18;
+    if (simulationModelingRules && unit !== undefined && unit.morale < MODELING_CONFIG.combat.moraleCohesion.shakenThreshold) {
+      captureChance += MODELING_CONFIG.combat.moraleCohesion.collapseCaptureBonus;
+    }
+    if (simulationModelingRules && unit !== undefined && analyzeEnvelopment(battle, unit.position, winningFaction).kind === "surround") {
+      captureChance += MODELING_CONFIG.combat.envelopment.surround.escapePenalty;
+    }
+    captureChance = Math.min(95, captureChance);
     const captureRoll = nextInt(nextRng, 1, 100);
     nextRng = captureRoll.nextState;
     if (captureRoll.value <= captureChance) {

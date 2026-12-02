@@ -79,7 +79,7 @@ test("optional direct defense pauses on the player turn and leaves month close r
   assert.deepEqual(restored.state, session.state);
   auditReplay(session.replay);
 
-  for (let turn = 0; session.state.phase === "battle" && turn < 40; turn += 1) {
+  for (let turn = 0; session.state.phase === "battle" && turn < 80; turn += 1) {
     const action = listLegalCommands(session.state, session.state.playerFactionId).find((command) => command.type === "waitBattleUnit");
     assert.ok(action, "The player should have a legal defensive wait action.");
     const actionResult = applyBrowserCommand(session, action);

@@ -13,6 +13,7 @@ import {
   listBattleTargets,
   type BattleTargetAction,
   estimateFormationRetreat,
+  estimateMarchFoodCost,
   estimateCityImprovementIncomeChange,
   previewNegotiation,
   estimateGeneralRecruitmentSuccessChance,
@@ -2450,7 +2451,12 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   const marchCommander = marchCommanders.find((general) => general.id === marchCommanderId)
     ?? marchCommanders.find((general) => general.id === generalId)
     ?? marchCommanders[0];
-  const marchTroopOptions = Array.from({ length: Math.floor(Math.min(maximumMarchTroops(state), city?.troops ?? 0, state.campaignRules.strategy === "realm" ? (state.factions[state.playerFactionId]?.food ?? 0) * troopPerFood : Infinity) / 1_000) }, (_, index) => (index + 1) * 1_000);
+  const playerFood = state.factions[state.playerFactionId]?.food ?? 0;
+  const maxMarchCapacity = Math.floor(Math.min(maximumMarchTroops(state), city?.troops ?? 0) / 1_000);
+  const marchTroopOptions = Array.from({ length: maxMarchCapacity }, (_, index) => (index + 1) * 1_000)
+    .filter((count) => city !== undefined && marchTarget !== undefined
+      ? estimateMarchFoodCost(state, city.id, marchTarget.id, count) <= playerFood
+      : state.campaignRules.strategy !== "realm" || count <= playerFood * troopPerFood);
   const marchCount = marchTroopOptions.includes(marchTroops) ? marchTroops : marchTroopOptions[0] ?? 0;
   const soloMarch: GameCommand | null = city !== undefined && marchTarget !== undefined && marchCommander !== undefined && marchCount > 0
     ? { type: "march", sourceCityId: city.id, targetCityId: marchTarget.id, generalId: marchCommander.id, troops: marchCount }
@@ -2799,6 +2805,7 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
     state.generals[preview.generalId]?.name,
     `성공 ${preview.successChance}%`,
     preview.casualties === null ? "혼란 시 이번 라운드 행동 차단" : `피해 ${rangeText(preview.casualties)}`,
+    ...(preview.reasonTags ?? []),
     preview.casualties !== null && actor?.training !== undefined ? `훈련 피해 +${actor.training / 4}%` : null,
     preview.casualties !== null && battle.units[preview.generalId]?.training !== undefined ? `대상 사기 손실 −${battle.units[preview.generalId]!.training! / 4}%` : null,
     `반격 피해 ${preview.counterCasualties === null ? "0명" : rangeText(preview.counterCasualties)}`,

@@ -319,7 +319,8 @@ function chooseFormationCommand(state: GameState, factionId: FactionId): GameCom
       : isTacticalOutpost(formation, target.position)
         ? 300
         : 0;
-    const score = (damage?.maximum ?? 0) + objectivePriority;
+    const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
+    const score = expectedDamage + objectivePriority;
     return [{ candidate, score }];
   }).sort((a, b) => b.score - a.score);
   if (attacks[0] !== undefined) return attacks[0].candidate;
