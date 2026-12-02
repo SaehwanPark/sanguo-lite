@@ -1,10 +1,10 @@
+import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { advisorActive, canAskAdvisorDecision, decisiveBattle } from "./advisor-court.js";
-import { assessStrategyPolicies } from "./strategy.js";
+import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
 import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
-import { findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
-import { MODELING_CONFIG } from "./modeling-config.js";
+import { analyzeEnvelopment, coordinateKey, findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import { createRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
 import {
   REWARD_GENERAL_GOLD,
@@ -21,6 +21,7 @@ import {
 } from "./game.js";
 import type {
   AdvisorDecisionOrder,
+  BattleState,
   DomainError,
   DiplomacyObjective,
   CityId,
@@ -47,14 +48,12 @@ function decisionRng(state: GameState, factionId: FactionId, salt: string): RngS
   return createRng(hash);
 }
 
-function boundedRationalityTemperature(state: GameState, factionId: FactionId): number {
-  const { temperatures, advisorTemperatureMin, advisorTemperatureMax } = MODELING_CONFIG.friction.boundedRationality;
-  if (factionId === state.playerFactionId) {
-    const intellect = strategyAdvisor(state, factionId)?.stats.intellect ?? 70;
-    const ratio = Math.max(0, Math.min(1, (intellect - 50) / 50));
-    return advisorTemperatureMax - (advisorTemperatureMax - advisorTemperatureMin) * ratio;
-  }
-  return temperatures[state.difficulty ?? "normal"];
+function boundedRationalityTemperature(
+  state: GameState,
+  factionId: FactionId,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): number {
+  return factionDecisionProfile(state, factionId, balanceConfig).policyTemperature;
 }
 
 function selectBoundedCandidate<T>(
@@ -62,6 +61,7 @@ function selectBoundedCandidate<T>(
   factionId: FactionId,
   salt: string,
   candidates: readonly ScoredCandidate<T>[],
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
 ): T {
   if (candidates.length === 1) return candidates[0]!.item;
   const maxScore = Math.max(...candidates.map((candidate) => candidate.score));
@@ -71,7 +71,7 @@ function selectBoundedCandidate<T>(
     item: candidate.item,
     score: 100 + (100 * (candidate.score - maxScore)) / denom,
   }));
-  const temperature = boundedRationalityTemperature(state, factionId);
+  const temperature = boundedRationalityTemperature(state, factionId, balanceConfig);
   return selectWithTemperature(decisionRng(state, factionId, salt), normalized, temperature).value;
 }
 
@@ -110,7 +110,11 @@ interface MonthCommand {
 }
 
 /** Selects the next command at a committed boundary. Null means play stops for player input or an ending. */
-export function nextMonthCommand(state: GameState, progress: MonthProgress): MonthCommand | null {
+export function nextMonthCommand(
+  state: GameState,
+  progress: MonthProgress,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): MonthCommand | null {
   if (state.pendingDecision != null) return null;
   if (state.phase === "battle" && state.battle !== null) {
     const { defenderFactionId, formation } = state.battle;
@@ -118,15 +122,15 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
     if (courtBattle && progress.defensePolicy === "player" && decisiveBattle(state, state.battle)
       && formation?.control !== "automatic") {
       if (formation?.control === "pending") return null;
-      const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state);
+      const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state, balanceConfig);
       return command === null ? null : { command, progress };
     }
     if (!courtBattle && progress.defensePolicy === "player" && defenderFactionId === state.playerFactionId && formation?.control !== "automatic") {
       if (formation?.control === "pending") return null;
-      const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state);
+      const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state, balanceConfig);
       return command === null ? null : { command, progress };
     }
-    const command = nextAutomatedBattleCommand(state, progress.battleCommands);
+    const command = nextAutomatedBattleCommand(state, progress.battleCommands, balanceConfig);
     return command === null ? null : {
       command,
       progress: { ...progress, battleCommands: progress.battleCommands + 1 },
@@ -135,7 +139,7 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
   if (state.phase !== "strategy") return null;
 
   if (state.campaignRules.advisorCourt !== undefined && progress.factionIndex === 0 && progress.remainingCities === null) {
-    const selected = nextCourtOrder(state, progress);
+    const selected = nextCourtOrder(state, progress, balanceConfig);
     if (selected !== null) return selected;
   }
   if (state.campaignRules.advisorCourt === undefined && progress.factionIndex === 0
@@ -152,7 +156,9 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
   const factionIds = Object.values(state.factions).map((faction) => faction.id)
     .sort().filter((factionId) => factionId !== state.playerFactionId);
   let { factionIndex, remainingCities, marched } = progress;
-  let marches = progress.marches ?? (marched ? 1 : 0);
+  let marches = (progress.advisorStage ?? 0) < 4 && state.campaignRules.advisorCourt !== undefined
+    ? 0
+    : (progress.marches ?? (marched ? 1 : 0));
   const realm = state.campaignRules.strategy === "realm";
   const marchLimit = realm ? 2 : 1;
   const sharedStrategy = state.campaignRules.strategyBriefing === "lookahead";
@@ -196,7 +202,7 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
       .sort();
     for (const [index, cityId] of cityIds.entries()) {
       const eligible = realm && marches >= marchLimit ? legal.filter((command) => command.type !== "march") : legal;
-      const action = chooseAiCityAction(aiState, factionId, cityId, eligible);
+      const action = chooseAiCityAction(aiState, factionId, cityId, eligible, balanceConfig);
       if (action === null || (action.type === "march" ? marches >= marchLimit : sharedStrategy)) continue;
       return {
         command: { type: "aiAction", factionId, command: flankOrders(aiState, action) },
@@ -208,75 +214,96 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
       };
     }
     if (sharedStrategy && state.campaignRules.advisorStyles !== undefined) {
-      const action = chooseAiDiplomacyAction(aiState, factionId, legal);
+      const action = chooseAiDiplomacyAction(aiState, factionId, legal, balanceConfig);
       if (action !== null) return {
         command: { type: "aiAction", factionId, command: action },
-        progress: { ...progress, factionIndex, remainingCities: [], marched, marches, battleCommands: 0 },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }), factionIndex, remainingCities: [], marched, marches, battleCommands: 0 },
       };
     }
     if (sharedStrategy) {
-      const assessments = assessStrategyPolicies(aiState, factionId);
+      const assessments = assessStrategyPolicies(aiState, factionId, balanceConfig);
       const policy = assessments.length > 0
-        ? selectBoundedCandidate(aiState, factionId, "ai-policy", assessments.map((entry) => ({ item: entry.policy, score: entry.score })))
+        ? selectBoundedCandidate(aiState, factionId, "ai-policy", assessments.map((entry) => ({ item: entry.policy, score: entry.score })), balanceConfig)
         : defaultStrategyPolicy(aiState, factionId);
       if (policy !== null) return {
         command: { type: "aiAction", factionId, command: { type: "approveStrategyPolicy", policy } },
-        progress: { ...progress, factionIndex, remainingCities: [], marched, marches, battleCommands: 0 },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }), factionIndex, remainingCities: [], marched, marches, battleCommands: 0 },
       };
     }
-    const diplomacy = chooseAiDiplomacyAction(aiState, factionId, legal);
+    const diplomacy = chooseAiDiplomacyAction(aiState, factionId, legal, balanceConfig);
     remainingCities = null;
     marched = false;
     marches = 0;
     if (diplomacy !== null) {
       return {
         command: { type: "aiAction", factionId, command: diplomacy },
-        progress: { ...progress, factionIndex: factionIndex + 1, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }), factionIndex: factionIndex + 1, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
       };
     }
   }
   return { command: { type: "endTurn" }, progress: null };
 }
 
-function nextCourtOrder(state: GameState, progress: MonthProgress): MonthCommand | null {
+function nextCourtOrder(
+  state: GameState,
+  progress: MonthProgress,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): MonthCommand | null {
   const player = state.playerFactionId;
   const first = progress.advisorStage ?? 0;
   if (first >= 4) return null;
   if (!advisorActive(state)) {
-    if (progress.delegateRemaining && first === 0 && planStrategyPolicy(state, player, "stabilize", true).commands.length > 0) {
-      return { command: { type: "delegateRemaining", policy: "stabilize" }, progress: { ...progress, advisorStage: 4 } };
+    if (progress.delegateRemaining && first === 0 && planStrategyPolicy(state, player, "stabilize", true, true, balanceConfig).commands.length > 0) {
+      return { command: { type: "delegateRemaining", policy: "stabilize" }, progress: { ...progress, advisorStage: 4, marches: 0 } };
     }
     return null;
   }
   const legal = listLegalCommands(state, player);
   const ask = canAskAdvisorDecision(state) && progress.defensePolicy === "player";
+  const decisionProfile = factionDecisionProfile(state, player, balanceConfig);
+  const playerMarchLimit = state.campaignRules.strategy === "realm" && decisionProfile.lookaheadDepth >= 2 ? 2 : 1;
+  const playerMarches = first === 1 ? (progress.marches ?? 0) : 0;
+
   for (let stage = first; stage < 4; stage += 1) {
     let order: AdvisorDecisionOrder | undefined;
     let alternative: AdvisorDecisionOrder | undefined;
     let major = false;
+    let stayInStage = false;
+    let nextMarches = 0;
+
     if (stage === 0) {
-      const diplomatic = chooseAiDiplomacyAction(state, player, legal);
+      const diplomatic = chooseAiDiplomacyAction(state, player, legal, balanceConfig);
       if (diplomatic?.type === "declareHostility" || diplomatic?.type === "breakAlliance" || diplomatic?.type === "negotiate") {
         order = diplomatic;
         major = true;
       }
     } else if (stage === 1) {
       const cities = Object.values(state.cities).filter((city) => city.factionId === player && city.delegationPolicy !== null);
-      const selected = cities.flatMap((city) => {
-        const best = selectMarch(state, player, city.id, legal);
-        return best === undefined ? [] : [best];
-      }).sort((a, b) => b.troops / Math.max(1_000, state.cities[b.targetCityId]!.troops)
-        - a.troops / Math.max(1_000, state.cities[a.targetCityId]!.troops) || a.targetCityId.localeCompare(b.targetCityId))[0];
+      const marchCandidates = cities.flatMap((city) => {
+        const best = selectMarch(state, player, city.id, legal, balanceConfig);
+        if (best === undefined) return [];
+        const target = state.cities[best.targetCityId]!;
+        const capitalBonus = state.factions[target.factionId]?.capitalCityId === target.id ? 0.5 : 0;
+        const score = best.troops / Math.max(1_000, target.troops) + capitalBonus;
+        return [{ item: best, score }];
+      }).sort((a, b) => b.score - a.score || a.item.targetCityId.localeCompare(b.item.targetCityId));
+      const selected = marchCandidates.length === 0
+        ? undefined
+        : selectBoundedCandidate(state, player, `player-march-${playerMarches}`, marchCandidates, balanceConfig);
       if (selected !== undefined) {
         const planned = flankOrders(state, selected);
         if (planned.type === "march") order = planned;
         const target = state.cities[selected.targetCityId]!;
         major = selected.troops >= 12_000 || state.factions[target.factionId]?.capitalCityId === target.id;
+        if (playerMarches + 1 < playerMarchLimit) {
+          stayInStage = true;
+          nextMarches = playerMarches + 1;
+        }
       }
     } else if (stage === 2) {
       const reward = chooseRewardGeneralAction(state, player);
       if (reward !== null) {
-        return { command: reward, progress: { ...progress, advisorStage: stage, battleCommands: 0 } };
+        return { command: reward, progress: { ...progress, advisorStage: stage, marches: 0, battleCommands: 0 } };
       }
       order = selectAdvisorRecruitment(state, player, legal);
       if (order?.type === "recruitGeneral") {
@@ -287,9 +314,9 @@ function nextCourtOrder(state: GameState, progress: MonthProgress): MonthCommand
         }
       }
     } else {
-      const assessments = assessStrategyPolicies(state, player);
+      const assessments = assessStrategyPolicies(state, player, balanceConfig);
       const [best, second] = assessments;
-      if (best !== undefined && second !== undefined && Math.abs(best.score - second.score) <= Math.max(1, Math.abs(best.score) * 0.004)) {
+      if (ask && best !== undefined && second !== undefined && Math.abs(best.score - second.score) <= Math.max(1, Math.abs(best.score) * 0.004)) {
         order = { type: "approveStrategyPolicy", policy: best.policy };
         alternative = { type: "approveStrategyPolicy", policy: second.policy };
         major = true;
@@ -299,6 +326,7 @@ function nextCourtOrder(state: GameState, progress: MonthProgress): MonthCommand
           player,
           "advisor-policy",
           assessments.map((entry) => ({ item: entry.policy, score: entry.score })),
+          balanceConfig,
         );
         order = { type: "approveStrategyPolicy", policy: selectedPolicy };
       }
@@ -306,7 +334,15 @@ function nextCourtOrder(state: GameState, progress: MonthProgress): MonthCommand
     if (order === undefined) continue;
     const command: GameCommand = major && ask
       ? { type: "proposeAdvisorDecision", order, ...(alternative === undefined ? {} : { alternative }) } : order;
-    return { command, progress: { ...progress, advisorStage: stage + 1, battleCommands: 0 } };
+    return {
+      command,
+      progress: {
+        ...progress,
+        advisorStage: stayInStage ? stage : stage + 1,
+        marches: stayInStage ? nextMarches : 0,
+        battleCommands: 0,
+      },
+    };
   }
   return null;
 }
@@ -334,18 +370,24 @@ export function nextPlayerBattleCommand(state: GameState): GameCommand | null {
   return legal.length > 0 && !legal.some(isUnitBattleAction) ? { type: "endBattleTurn" } : null;
 }
 
-export function nextOpponentBattleCommand(state: GameState): GameCommand | null {
+export function nextOpponentBattleCommand(
+  state: GameState,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): GameCommand | null {
   if (state.phase !== "battle" || state.battle === null) return null;
   const factionId = state.battle.activeFactionId;
   if (factionId === state.playerFactionId || state.battle.formation?.control === "pending") return null;
-  if (state.battle.formation !== undefined) return chooseFormationCommand(state, factionId);
+  if (state.battle.formation !== undefined) return chooseFormationCommand(state, factionId, balanceConfig);
   const legal = listLegalCommands(state, factionId);
   const hasActed = Object.values(state.battle.units).some((unit) => unit.factionId === factionId && unit.actedThisRound);
   return hasActed ? { type: "endBattleTurn" } : chooseAutomaticBattleCommand(state, factionId, legal, 0);
 }
 
-export function nextRequestedAutoBattleCommand(state: GameState): GameCommand | null {
-  return state.battle?.formation?.control === "automatic" ? nextAutomatedBattleCommand(state, 0) : null;
+export function nextRequestedAutoBattleCommand(
+  state: GameState,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): GameCommand | null {
+  return state.battle?.formation?.control === "automatic" ? nextAutomatedBattleCommand(state, 0, balanceConfig) : null;
 }
 
 function flankOrders(state: GameState, action: FactionActionCommand): FactionActionCommand {
@@ -357,51 +399,131 @@ function flankOrders(state: GameState, action: FactionActionCommand): FactionAct
   return officers.length === 0 ? action : { ...action, wings: officers.map(({ id }) => ({ generalId: id, troops: share })) };
 }
 
-function chooseFormationCommand(state: GameState, factionId: FactionId): GameCommand {
+function chooseFormationCommand(
+  state: GameState,
+  factionId: FactionId,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): GameCommand {
   const battle = state.battle!;
   const formation = battle.formation!;
   const objective = findVictoryObjective(formation) ?? formation.objective;
   const legal = listLegalCommands(state, factionId);
-  const attacks = legal.flatMap((candidate) => {
-    if (candidate.type !== "attackBattleUnit" && candidate.type !== "shootBattleUnit") return [];
-    const target = battle.units[candidate.targetGeneralId]!;
-    const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, candidate.type === "shootBattleUnit");
-    const objectivePriority = hexDistance(target.position, objective) === 0
-      ? 4000
-      : isTacticalOutpost(formation, target.position)
-        ? 300
-        : 0;
-    const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
-    const score = expectedDamage + objectivePriority;
-    return [{ candidate, score }];
-  }).sort((a, b) => b.score - a.score);
-  if (attacks[0] !== undefined) return attacks[0].candidate;
+  const skill = factionDecisionProfile(state, factionId, balanceConfig).tacticalSkill;
 
+  const ownUnits = Object.values(battle.units).filter((unit) => unit.factionId === factionId && unit.troops > 0 && unit.morale > 0);
   const enemies = Object.values(battle.units).filter((unit) => unit.factionId !== factionId && unit.troops > 0 && unit.morale > 0);
-  const objectiveTaken = Object.values(battle.units).some((unit) => unit.factionId === factionId && unit.troops > 0
-    && unit.morale > 0 && hexDistance(unit.position, objective) === 0);
+  const ownTroops = ownUnits.reduce((sum, unit) => sum + unit.troops, 0);
+  const enemyTroops = enemies.reduce((sum, unit) => sum + unit.troops, 0);
+  const objectiveTaken = ownUnits.some((unit) => hexDistance(unit.position, objective) === 0);
+
+  if (factionId === battle.attackerFactionId && battle.round >= 5 && !objectiveTaken
+    && ownTroops < enemyTroops * (0.20 + 0.18 * skill)
+    && legal.some((candidate) => candidate.type === "retreatBattle")) {
+    return { type: "retreatBattle" };
+  }
+
+  const tileByKey = new Map(battle.tiles.map((tile) => [coordinateKey(tile.position), tile.terrain]));
+  const offensiveOptions = legal.flatMap<{ readonly candidate: GameCommand; readonly score: number }>((candidate) => {
+    if (candidate.type === "attackBattleUnit" || candidate.type === "shootBattleUnit") {
+      const target = battle.units[candidate.targetGeneralId]!;
+      const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, candidate.type === "shootBattleUnit");
+      const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
+      const objectivePriority = hexDistance(target.position, objective) === 0
+        ? 3_200 + skill * 1_400
+        : isTacticalOutpost(formation, target.position)
+          ? 250 + skill * 250
+          : 0;
+      const collapseBonus = (target.morale < 40 || expectedDamage >= target.troops * 0.85) ? skill * 1_500 : 0;
+      const envelopment = skill >= 0.55 ? analyzeEnvelopment(battle, target.position, factionId) : { kind: "none" as const };
+      const envelopmentBonus = envelopment.kind === "surround" ? 900 * skill : envelopment.kind === "flank" ? 450 * skill : 0;
+      return [{ candidate, score: expectedDamage + objectivePriority + collapseBonus + envelopmentBonus }];
+    }
+    if (candidate.type === "useBattleTactic" && candidate.tactic === "fire" && candidate.targetGeneralId !== undefined && skill >= 0.45) {
+      const target = battle.units[candidate.targetGeneralId]!;
+      const actor = state.generals[candidate.generalId];
+      const targetGeneral = state.generals[candidate.targetGeneralId];
+      const damage = estimateBattleAttackCasualties(state, candidate.generalId, candidate.targetGeneralId, true);
+      const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
+      const successProb = Math.min(0.90, Math.max(0.10,
+        (40 + Math.floor((actor?.stats.intellect ?? 50) / 2) - Math.floor((targetGeneral?.stats.might ?? 50) / 6)) / 100));
+      const terrain = tileByKey.get(coordinateKey(target.position));
+      const forestBonus = terrain === "forest" ? 450 * skill : 0;
+      const moraleBonus = target.morale < 45 ? 450 * skill : 0;
+      return [{ candidate, score: expectedDamage * successProb * (0.55 + 0.45 * skill) + forestBonus + moraleBonus }];
+    }
+    if (candidate.type === "useBattleTactic" && candidate.tactic === "confuse" && candidate.targetGeneralId !== undefined && skill >= 0.55) {
+      const target = battle.units[candidate.targetGeneralId]!;
+      const actor = state.generals[candidate.generalId];
+      const targetGeneral = state.generals[candidate.targetGeneralId];
+      if (target.confusedUntilRound === battle.round || (actor?.stats.intellect ?? 0) < 75) return [];
+      const successProb = Math.min(0.90, Math.max(0.10,
+        (35 + Math.floor((actor?.stats.intellect ?? 50) / 2) - Math.floor((targetGeneral?.stats.intellect ?? 50) / 3)) / 100));
+      const otherReadyFriendly = ownUnits.some((other) => other.generalId !== candidate.generalId && !other.actedThisRound);
+      if (!otherReadyFriendly && target.troops <= (battle.units[candidate.generalId]?.troops ?? 0) * 1.3) return [];
+      const blockerBonus = hexDistance(target.position, objective) === 0 ? 350 * skill : 0;
+      return [{ candidate, score: (Math.min(500, target.troops * 0.03) * skill + blockerBonus) * successProb }];
+    }
+    return [];
+  }).sort((a, b) => b.score - a.score);
+  if (offensiveOptions[0] !== undefined && offensiveOptions[0].score > 0) {
+    return offensiveOptions[0].candidate;
+  }
+
+  const rallyThreshold = 30 + Math.round(skill * 16);
+  const rally = legal.find((candidate) => candidate.type === "useBattleTactic" && candidate.tactic === "rally"
+    && battle.units[candidate.generalId]!.morale < rallyThreshold);
+
   const rawMoves = legal.filter((candidate): candidate is Extract<GameCommand, { type: "moveBattleUnit" }> =>
     candidate.type === "moveBattleUnit");
   const objectiveMove = factionId === battle.attackerFactionId && !objectiveTaken
     ? findBattleObjectiveMove(battle, rawMoves)
     : undefined;
+  const primaryTarget = [...enemies].sort((a, b) =>
+    hexDistance(a.position, objective) - hexDistance(b.position, objective) || a.troops - b.troops)[0];
+
   const moves = rawMoves.flatMap((candidate) => {
     const unit = battle.units[candidate.generalId]!;
     if (hexDistance(unit.position, objective) === 0) return [];
     const stronghold = formation.stronghold;
     if (factionId === battle.defenderFactionId && stronghold !== undefined
       && hexDistance(unit.position, stronghold) === 0 && hexDistance(stronghold, objective) <= 2) return [];
-    const distance = (position: typeof objective) => objectiveTaken
-      ? Math.min(...enemies.map((enemy) => hexDistance(position, enemy.position))) : hexDistance(position, objective);
+
+    if (factionId === battle.attackerFactionId && hexDistance(candidate.destination, objective) === 0) {
+      return [{ candidate, score: 4_000 + skill * 2_000 }];
+    }
+
+    const distance = (position: typeof objective) => (objectiveTaken || enemies.length > 0 && skill >= 0.65 && factionId === battle.defenderFactionId)
+      ? Math.min(...enemies.map((enemy) => hexDistance(position, enemy.position)))
+      : hexDistance(position, objective);
     const remaining = distance(candidate.destination);
     const gain = distance(unit.position) - remaining;
-    const pathBonus = objectiveMove !== undefined && JSON.stringify(objectiveMove) === JSON.stringify(candidate) ? 25 : 0;
-    const outpostBonus = isTacticalOutpost(formation, candidate.destination) ? 15 : 0;
-    if (gain < 1 && pathBonus === 0) return [];
-    return [{ candidate, score: gain * 40 - remaining * 10 + pathBonus + outpostBonus + unit.troops / 1000 }];
+    const enemyDistBefore = enemies.length === 0 ? 0 : Math.min(...enemies.map((enemy) => hexDistance(unit.position, enemy.position)));
+    const enemyDistAfter = enemies.length === 0 ? 0 : Math.min(...enemies.map((enemy) => hexDistance(candidate.destination, enemy.position)));
+    const enemyGain = enemyDistBefore - enemyDistAfter;
+    const pathBonus = objectiveMove !== undefined && JSON.stringify(objectiveMove) === JSON.stringify(candidate) ? 30 + skill * 25 : 0;
+    const outpostBonus = isTacticalOutpost(formation, candidate.destination) ? 15 + skill * 20 : 0;
+    const terrain = tileByKey.get(coordinateKey(candidate.destination));
+    const terrainBonus = (terrain === "fort" ? 25 : terrain === "forest" ? 12 : terrain === "river" ? -25 : 0) * skill;
+
+    let flankBonus = 0;
+    if (skill >= 0.55 && primaryTarget !== undefined && hexDistance(candidate.destination, primaryTarget.position) === 1) {
+      const beforeEnv = analyzeEnvelopment(battle, primaryTarget.position, factionId);
+      const movedBattle: BattleState = {
+        ...battle,
+        units: { ...battle.units, [unit.generalId]: { ...unit, position: candidate.destination } },
+      };
+      const afterEnv = analyzeEnvelopment(movedBattle, primaryTarget.position, factionId);
+      if (afterEnv.directions > beforeEnv.directions) {
+        flankBonus = (afterEnv.kind === "surround" ? 900 : afterEnv.kind === "flank" ? 450 : 120) * skill;
+      }
+    }
+
+    if (gain < 1 && pathBonus === 0 && flankBonus === 0 && !(skill >= 0.50 && enemyGain >= 1)) {
+      return [];
+    }
+    const score = gain * 40 + enemyGain * (25 * skill) - remaining * 10 + pathBonus + outpostBonus + terrainBonus + flankBonus + unit.troops / 1_000;
+    return [{ candidate, score }];
   }).sort((a, b) => b.score - a.score);
-  const rally = legal.find((candidate) => candidate.type === "useBattleTactic" && candidate.tactic === "rally"
-    && battle.units[candidate.generalId]!.morale < 35);
   return rally ?? moves[0]?.candidate ?? { type: "endBattleTurn" };
 }
 
@@ -410,11 +532,15 @@ function isUnitBattleAction(command: GameCommand): boolean {
     || command.type === "attackBattleUnit" || command.type === "useBattleTactic";
 }
 
-function nextAutomatedBattleCommand(state: GameState, index: number): GameCommand | null {
+function nextAutomatedBattleCommand(
+  state: GameState,
+  index: number,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): GameCommand | null {
   if (state.phase !== "battle" || state.battle === null) return null;
   const { activeFactionId, attackerFactionId, formation } = state.battle;
   if (formation !== undefined) return formation.control === "pending"
-    ? { type: "setBattleControl", control: "automatic" } : chooseFormationCommand(state, activeFactionId);
+    ? { type: "setBattleControl", control: "automatic" } : chooseFormationCommand(state, activeFactionId, balanceConfig);
   if (index >= MAX_AUTOMATED_BATTLE_COMMANDS) {
     return activeFactionId === attackerFactionId ? { type: "retreatBattle" } : { type: "endBattleTurn" };
   }
@@ -464,6 +590,7 @@ function chooseAiCityAction(
   factionId: FactionId,
   cityId: CityId,
   legal: readonly GameCommand[],
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
 ): FactionActionCommand | null {
   const city = state.cities[cityId];
   if (city === undefined || city.factionId !== factionId || city.actedThisTurn || city.delegationPolicy !== null) {
@@ -499,7 +626,7 @@ function chooseAiCityAction(
       action.type === "recruitTroops" && action.cityId === cityId && action.count === 2_000);
     if (reserve !== undefined) return reserve;
   }
-  const march = selectMarch(state, factionId, cityId, legal);
+  const march = selectMarch(state, factionId, cityId, legal, balanceConfig);
   if (march !== undefined) return march;
 
   if (canSustainRecruit && city.troops < (realm && pressure === 0 ? (expansion ? 10_000 : 5_000) : expansion ? 16_000 : 10_000)) {
@@ -533,47 +660,88 @@ function chooseAiCityAction(
     });
   return improvementCandidates.length === 0
     ? null
-    : selectBoundedCandidate(state, factionId, `city-${cityId}`, improvementCandidates);
+    : selectBoundedCandidate(state, factionId, `city-${cityId}`, improvementCandidates, balanceConfig);
 }
 
-function selectMarch(state: GameState, factionId: FactionId, cityId: CityId, legal: readonly GameCommand[]) {
+function selectMarch(
+  state: GameState,
+  factionId: FactionId,
+  cityId: CityId,
+  legal: readonly GameCommand[],
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+) {
   const city = state.cities[cityId]!;
   const realm = state.campaignRules.strategy === "realm";
   const expansion = state.campaignRules.aiPressure === true;
   const styled = state.campaignRules.advisorStyles !== undefined;
   const profile = advisorProfile(state, factionId);
+  const decisionProfile = factionDecisionProfile(state, factionId, balanceConfig);
   const pressure = Math.max(0, ...city.adjacentCityIds.flatMap((id) => {
     const target = state.cities[id];
     return target !== undefined && hostile(state, factionId, target.factionId) ? [target.troops] : [];
   }));
   const delegated = state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId && advisorActive(state);
-  const troopsByFaction = delegated ? Object.values(state.cities).reduce<Record<string, number>>((totals, item) => {
+  const troopsByFaction = styled ? Object.values(state.cities).reduce<Record<string, number>>((totals, item) => {
     totals[item.factionId] = (totals[item.factionId] ?? 0) + item.troops;
     return totals;
   }, {}) : {};
+  const availableWingCount = state.campaignRules.tactics === undefined
+    ? 0
+    : Math.min(2, Object.values(state.generals).filter((general) =>
+      general.cityId === cityId && general.factionId === factionId && isGeneralActive(general) && !general.actedThisTurn).length - 1);
   const reserve = realm && pressure > 0 ? Math.min(6_000, Math.max(1_000, Math.floor(pressure / 4))) : 0;
-  return legal.filter((command): command is Extract<AdvisorDecisionOrder, { type: "march" }> =>
-    command.type === "march" && command.sourceCityId === cityId).filter((command) => {
+  const reserveRatio = 0.65 - 0.30 * decisionProfile.tacticalSkill;
+
+  const candidates = legal.filter((command): command is Extract<AdvisorDecisionOrder, { type: "march" }> =>
+    command.type === "march" && command.sourceCityId === cityId).flatMap((command) => {
     const target = state.cities[command.targetCityId];
-    if (target === undefined || (realm && !city.isSupplied)) return false;
-    const safeRear = delegated && city.adjacentCityIds.every((id) => id === target.id || !hostile(state, factionId, state.cities[id]!.factionId));
-    const exposedTroops = delegated ? city.adjacentCityIds.reduce((total, id) => {
+    if (target === undefined || (realm && !city.isSupplied)) return [];
+    const safeRear = city.adjacentCityIds.every((id) => id === target.id || !hostile(state, factionId, state.cities[id]!.factionId));
+    const exposedTroops = city.adjacentCityIds.reduce((total, id) => {
       const neighbor = state.cities[id];
       return id !== target.id && neighbor !== undefined && hostile(state, factionId, neighbor.factionId)
         ? total + neighbor.troops : total;
-    }, 0) : 0;
-    const defensiveReserve = delegated && exposedTroops > 0
-      ? Math.ceil(exposedTroops * 0.7 / 1_000) * 1_000 : reserve;
-    if (city.troops - command.troops < (safeRear ? Math.min(defensiveReserve, 2_000) : defensiveReserve)) return false;
-    if (!styled) return command.troops >= target.troops * (expansion ? .73 : realm ? 1.05 : 1);
+    }, 0);
+    const defensiveReserve = (delegated || styled) && exposedTroops > 0
+      ? Math.ceil(exposedTroops * reserveRatio / 1_000) * 1_000 : reserve;
+    if (city.troops - command.troops < (safeRear ? Math.min(defensiveReserve, 2_000) : defensiveReserve)) return [];
+    if (!styled) {
+      return command.troops >= target.troops * (expansion ? .73 : realm ? 1.05 : 1)
+        ? [{ item: command, score: command.troops }]
+        : [];
+    }
     const general = state.generals[command.generalId]!;
+    const wingFactor = command.troops >= 4_000 && availableWingCount > 0
+      ? 1 + 0.08 * availableWingCount * decisionProfile.tacticalSkill
+      : 1;
+    const unsuppliedBonus = target.isSupplied ? 1 : 1 + 0.12 * decisionProfile.tacticalSkill;
     const attack = command.troops * trainingDamageMultiplier(city.training) * (city.morale + 100) * (general.stats.might + 100);
     const defense = Math.max(1, target.troops) * trainingDamageMultiplier(target.training) * (target.morale + 100) * 175;
+    const rawRatio = attack / (attack + defense);
+    // Common safety filter blocks suicidal attacks even at maximum intellect.
+    if (rawRatio < 0.36) return [];
+    const effectiveAttack = attack * wingFactor * unsuppliedBonus;
+    const winRatio = effectiveAttack / (effectiveAttack + defense);
+    const styleOffset = profile.marchChance - 0.56;
     const localSupport = safeRear && (troopsByFaction[factionId] ?? 0) >= 1.75 * (troopsByFaction[target.factionId] ?? Infinity);
-    return attack / (attack + defense) >= (localSupport ? Math.max(0.50, profile.marchChance - 0.13) : profile.marchChance);
-  }).sort((left, right) => right.troops - left.troops
-    || (realm ? state.generals[right.generalId]!.stats.might - state.generals[left.generalId]!.stats.might : 0)
-    || left.targetCityId.localeCompare(right.targetCityId))[0];
+    const baseThreshold = (localSupport ? balanceConfig.baseMarchThreshold - 0.08 : balanceConfig.baseMarchThreshold) + styleOffset;
+    const threshold = Math.max(0.42, baseThreshold + decisionProfile.attackMarginNoise);
+    if (winRatio < threshold) return [];
+    const isCapital = state.factions[target.factionId]?.capitalCityId === target.id;
+    const score = (winRatio - threshold) * 120
+      + (isCapital ? 18 * decisionProfile.tacticalSkill : 0)
+      + (!target.isSupplied ? 10 * decisionProfile.tacticalSkill : 0)
+      + command.troops / 2_000;
+    return [{ item: command, score }];
+  }).sort((left, right) => right.score - left.score
+    || right.item.troops - left.item.troops
+    || (realm ? state.generals[right.item.generalId]!.stats.might - state.generals[left.item.generalId]!.stats.might : 0)
+    || left.item.targetCityId.localeCompare(right.item.targetCityId));
+
+  if (candidates.length === 0) return undefined;
+  return candidates.length === 1 || !styled
+    ? candidates[0]!.item
+    : selectBoundedCandidate(state, factionId, `march-${cityId}`, candidates, balanceConfig);
 }
 
 function cityStat(
@@ -591,6 +759,7 @@ function chooseAiDiplomacyAction(
   state: GameState,
   factionId: FactionId,
   legal: readonly GameCommand[],
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
 ): FactionActionCommand | null {
   if (state.campaignRules.strategy === "realm") {
     const cities = Object.values(state.cities);
@@ -671,7 +840,7 @@ function chooseAiDiplomacyAction(
 
     if (candidates.length === 0) return null;
     candidates.sort((left, right) => right.score - left.score);
-    return selectBoundedCandidate(state, factionId, "diplomacy", candidates);
+    return selectBoundedCandidate(state, factionId, "diplomacy", candidates, balanceConfig);
   }
   const ownTroops = Object.values(state.cities).filter((city) => city.factionId === factionId).reduce((sum, city) => sum + city.troops, 0);
   const playerTroops = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).reduce((sum, city) => sum + city.troops, 0);
