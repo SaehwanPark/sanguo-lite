@@ -1,13 +1,15 @@
 import type { JSX } from "preact";
 import { advisorActive } from "../../core/src/advisor-court.js";
 import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard } from "./AdvisorCourt.js";
-import { cityActionCost, cityActionError, cityActionPoints, cityImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
+import { cityActionCost, cityActionError, cityActionPoints, diminishingImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
+import { cityAdministrativeEfficiency } from "../../core/src/economy.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { BattleId, BattleState, BattleSummary, CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import { coordinateKey, findVictoryObjective, hexDistance, isTacticalOutpost } from "../../core/src/battle-map.js";
 import {
   MAX_KEY_RETAINERS,
   REWARD_GENERAL_GOLD,
+  cityEconomicReasonTags,
   isGeneralActive,
   isPlayerInvolvedBattleSummary,
   listBattleTargets,
@@ -2570,11 +2572,17 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   const guideCommand = primaryAdvice.command;
   const showNextCity = advice === null && nextActionCity !== undefined && nextActionCity.id !== city?.id;
 
+  const cityEfficiency = city === undefined ? 1 : cityAdministrativeEfficiency(state, city);
+  const cityTags = city === undefined ? [] : cityEconomicReasonTags(state, city.id);
+  const citySubtitle = city === undefined
+    ? "지도에서 도시를 고르세요"
+    : [city.isSupplied ? "보급 연결 유지 중" : "보급 경로가 끊겼습니다", ...cityTags].join(" · ");
+
   return (
     <div className="context-content" data-testid="city-inspector" data-state={cityActionStatus.state}>
       <header className="city-context-header" data-testid="city-context-header">
         <div className="panel-kicker"><span className="kicker-icon">城</span><span>{city === undefined ? "도시 정보" : owner?.name ?? "도시 정보"}</span><span className={`state-pill ${cityActionStatus.state}`}>{cityActionStatus.label}</span></div>
-        <div className="city-title-row"><div><h3>{city?.name ?? "도시를 선택하세요"}</h3><p>{city === undefined ? "지도에서 도시를 고르세요" : city.isSupplied ? "보급 연결 유지 중" : "보급 경로가 끊겼습니다"}</p></div>{city !== undefined && <span className="city-crest" style={{ backgroundColor: owner?.color }}>{city.name.slice(0, 1)}</span>}</div>
+        <div className="city-title-row"><div><h3>{city?.name ?? "도시를 선택하세요"}</h3><p>{citySubtitle}</p></div>{city !== undefined && <span className="city-crest" style={{ backgroundColor: owner?.color }}>{city.name.slice(0, 1)}</span>}</div>
         {city !== undefined && isPlayerCity && (
           <div className="city-ap-bar">
             {city.actionPoints !== undefined ? (
@@ -2642,9 +2650,9 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
             <div className="command-section">
               <div className="subsection-heading"><span>도시 명령</span><small>{city.actionPoints === undefined ? "한 턴에 주요 내정 1회" : "같은 명령은 한 달에 한 번"}</small></div>
               <div className="action-grid">
-                <CommandTile command={{ type: "developCity", cityId: city.id }} label="개발" detail={`개발도 ${city.development} → ${Math.min(100, city.development + cityImprovementGain(city))} · ${developmentIncome > 0 ? `금 수입 +${formatNumber(developmentIncome)}/월` : "현재 결산 수입 변화 없음"}`} cost={`금 100${apCost("developCity")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "developCity", cityId: city.id })} apply={apply} />
-                <CommandTile command={{ type: "improveCityCommerce", cityId: city.id }} label="상업" detail={`상업 ${city.commerce} → ${Math.min(100, city.commerce + cityImprovementGain(city))} · 금 수입 +${formatNumber(commerceIncomeIncrease)}/월`} cost={`금 100${apCost("improveCityCommerce")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "improveCityCommerce", cityId: city.id })} apply={apply} />
-                <CommandTile command={{ type: "improveCityIrrigation", cityId: city.id }} label="치수" detail={`치수 ${city.irrigation} → ${Math.min(100, city.irrigation + cityImprovementGain(city))} · 군량 수입 +${formatNumber(irrigationIncomeIncrease)}/월`} cost={`금 100${apCost("improveCityIrrigation")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "improveCityIrrigation", cityId: city.id })} apply={apply} />
+                <CommandTile command={{ type: "developCity", cityId: city.id }} label="개발" detail={`개발도 ${city.development} → ${Math.min(100, city.development + diminishingImprovementGain(city, city.development, cityEfficiency))} · ${developmentIncome > 0 ? `금 수입 +${formatNumber(developmentIncome)}/월` : "현재 결산 수입 변화 없음"}`} cost={`금 100${apCost("developCity")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "developCity", cityId: city.id })} apply={apply} />
+                <CommandTile command={{ type: "improveCityCommerce", cityId: city.id }} label="상업" detail={`상업 ${city.commerce} → ${Math.min(100, city.commerce + diminishingImprovementGain(city, city.commerce, cityEfficiency))} · 금 수입 +${formatNumber(commerceIncomeIncrease)}/월`} cost={`금 100${apCost("improveCityCommerce")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "improveCityCommerce", cityId: city.id })} apply={apply} />
+                <CommandTile command={{ type: "improveCityIrrigation", cityId: city.id }} label="치수" detail={`치수 ${city.irrigation} → ${Math.min(100, city.irrigation + diminishingImprovementGain(city, city.irrigation, cityEfficiency))} · 군량 수입 +${formatNumber(irrigationIncomeIncrease)}/월`} cost={`금 100${apCost("improveCityIrrigation")}`} legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "improveCityIrrigation", cityId: city.id })} apply={apply} />
                 {city.training !== undefined && <CommandTile command={{ type: "trainTroops", cityId: city.id }} label="군사 훈련"
                   detail={`훈련도 ${city.training} → ${Math.min(100, city.training + trainingGain)}`} cost={`금 ${trainingCost}${apCost("trainTroops")}`}
                   legal={legal} unavailableReason={cityCommandUnavailableReason(state, city, { type: "trainTroops", cityId: city.id })} apply={apply} />}

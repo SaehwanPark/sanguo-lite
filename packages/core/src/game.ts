@@ -1,9 +1,9 @@
 import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
-import { battleMoraleLoss, cityActionError, cityImprovementGain, mergeTraining, recruitTraining, resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier, trainingGain } from "./city-actions.js";
+import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining, recruitMoraleCost, recruitTraining, resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier, trainingGain } from "./city-actions.js";
 import { analyzeEnvelopment, coordinateKey, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
 import { drawCityEvent } from "./city-events.js";
-import { monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
+import { cityAdministrativeEfficiency, monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import type {
   AdvisorDecisionOrder,
@@ -154,11 +154,31 @@ export function estimateCityImprovementIncomeChange(state: GameState, cityId: Ci
   const ownedCities = Object.values(state.cities).filter((ownedCity) => ownedCity.factionId === city.factionId);
   const isSupplied = suppliedCitiesForFaction(state, city.factionId, ownedCities).has(city.id);
   const suppliedCity = { ...city, isSupplied };
-  const nextCity = { ...suppliedCity, [stat]: Math.min(MAX_DEVELOPMENT, suppliedCity[stat] + cityImprovementGain(city)) };
+  const efficiency = cityAdministrativeEfficiency(state, suppliedCity);
+  const gain = diminishingImprovementGain(suppliedCity, suppliedCity[stat], efficiency);
+  const nextCity = { ...suppliedCity, [stat]: Math.min(MAX_DEVELOPMENT, suppliedCity[stat] + gain) };
   const realm = state.campaignRules.strategy === "realm";
-  const currentIncome = monthlyIncomeForCity(suppliedCity, realm);
-  const nextIncome = monthlyIncomeForCity(nextCity, realm);
+  const currentIncome = monthlyIncomeForCity(suppliedCity, realm, efficiency);
+  const nextIncome = monthlyIncomeForCity(nextCity, realm, efficiency);
   return { gold: nextIncome.gold - currentIncome.gold, food: nextIncome.food - currentIncome.food };
+}
+
+/** Returns top 1-2 concise economic/administrative reason tags for the city detail panel. */
+export function cityEconomicReasonTags(state: GameState, cityId: CityId): readonly string[] {
+  const city = state.cities[cityId];
+  if (city === undefined) return [];
+  const tags: string[] = [];
+  const efficiency = cityAdministrativeEfficiency(state, city);
+  if (efficiency < 1) {
+    tags.push("변경 행정 부담");
+  }
+  const baseGain = cityImprovementGain(city);
+  if (diminishingImprovementGain(city, city.commerce, 1) < baseGain
+    || diminishingImprovementGain(city, city.irrigation, 1) < baseGain
+    || diminishingImprovementGain(city, city.development, 1) < baseGain) {
+    tags.push("수확 체감");
+  }
+  return tags.slice(0, 2);
 }
 
 export function estimateGeneralSearchSuccessChance(state: GameState, cityId: CityId): number | null {
@@ -253,7 +273,7 @@ function activeCarryoverMonths(state: GameState, attackerFactionId: FactionId, t
   return monthKey(state.year, state.month) - entry.lastMonthKey <= 1 ? entry.months : 0;
 }
 
-/** Estimates march food cost including expedition distance and consecutive carryover months. */
+/** Estimates march food cost including standing-army expedition rate, supply distance, and carryover months. */
 export function estimateMarchFoodCost(
   state: GameState,
   sourceCityId: CityId,
@@ -267,7 +287,9 @@ export function estimateMarchFoodCost(
   const excessHops = sourceCity === undefined ? 0 : expeditionSupplyExcessHops(state, factionId, sourceCityId);
   const carryoverMonths = activeCarryoverMonths(state, factionId, targetCityId);
   const { foodPenaltyPerExcessHop, carryoverFoodPenaltyPerMonth } = MODELING_CONFIG.combat.expeditionSupply;
-  const multiplier = 1 + excessHops * foodPenaltyPerExcessHop + carryoverMonths * carryoverFoodPenaltyPerMonth;
+  const { expeditionMultiplier, maxTotalMultiplier } = MODELING_CONFIG.economy.standingArmyMaintenance;
+  const distanceAndCarryover = 1 + excessHops * foodPenaltyPerExcessHop + carryoverMonths * carryoverFoodPenaltyPerMonth;
+  const multiplier = Math.min(maxTotalMultiplier, expeditionMultiplier * distanceAndCarryover);
   return Math.ceil(baseFood * multiplier);
 }
 
@@ -705,9 +727,9 @@ function applyCommand(
       return resolveAdvisorDecision(state, command.choice, rng);
     case "delegateRemaining":
       return state.campaignRules.advisorCourt === undefined || advisorActive(state)
-        ? reject({ code: "advisor-unavailable" }) : approveStrategyPolicy(state, command.policy, rng, true);
+        ? reject({ code: "advisor-unavailable" }) : approveStrategyPolicy(state, command.policy, rng, true, simulationModelingRules);
     case "approveStrategyPolicy":
-      return approveStrategyPolicy(state, command.policy, rng);
+      return approveStrategyPolicy(state, command.policy, rng, false, simulationModelingRules);
     case "setBattleControl":
       return setBattleControl(state, command.control, command.defenders, rng);
     case "shootBattleUnit":
@@ -719,15 +741,15 @@ function applyCommand(
     case "declareHostility":
       return applyDiplomaticAction(state, command.type, () => declareHostility(state, command.targetFactionId, rng));
     case "developCity":
-      return developCity(state, command.cityId, rng);
+      return developCity(state, command.cityId, rng, simulationModelingRules);
     case "improveCityCommerce":
-      return improveCityStat(state, command.cityId, "commerce", rng);
+      return improveCityStat(state, command.cityId, "commerce", rng, simulationModelingRules);
     case "improveCityIrrigation":
-      return improveCityStat(state, command.cityId, "irrigation", rng);
+      return improveCityStat(state, command.cityId, "irrigation", rng, simulationModelingRules);
     case "trainTroops":
       return trainTroops(state, command.cityId, rng);
     case "recruitTroops":
-      return recruitTroops(state, command.cityId, command.count, rng);
+      return recruitTroops(state, command.cityId, command.count, rng, simulationModelingRules);
     case "transportTroops":
       return transportTroops(state, command.sourceCityId, command.targetCityId, command.count, rng);
     case "setCityDelegation":
@@ -938,8 +960,8 @@ function endTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true, s
   }
 
   const policy = state.campaignRules.advisorCourt === undefined ? defaultStrategyPolicy(state, state.activeFactionId) : null;
-  const plan = policy === null ? null : approveStrategyPolicy(state, policy, rng);
-  const delegatedActions = state.campaignRules.strategyBriefing === undefined ? resolvePlayerDelegations(state, rng)
+  const plan = policy === null ? null : approveStrategyPolicy(state, policy, rng, false, simulationModelingRules);
+  const delegatedActions = state.campaignRules.strategyBriefing === undefined ? resolvePlayerDelegations(state, rng, simulationModelingRules)
     : plan?.ok === true ? { state: plan.nextState, rng: plan.nextRng, events: plan.events } : { state, rng, events: [] };
   const year = delegatedActions.state.month === 12 ? delegatedActions.state.year + 1 : delegatedActions.state.year;
   const month = delegatedActions.state.month === 12 ? 1 : delegatedActions.state.month + 1;
@@ -984,7 +1006,7 @@ function endTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true, s
       ]),
     ),
   };
-  const settlement = settleMonthlyEconomy(nextState);
+  const settlement = settleMonthlyEconomy(nextState, undefined, simulationModelingRules);
   const loyaltyQuarterly = prisonerLoyaltyRules && month % 3 === 1
     ? applyQuarterlyLoyaltyBonuses(settlement.state)
     : { state: settlement.state, events: [] as const };
@@ -1161,6 +1183,7 @@ function developCity(
   state: GameState,
   cityId: CityId,
   rng: RngState,
+  simulationModelingRules = true,
 ): StepGameResult {
   const context = getAvailableOwnedCity(state, cityId, "developCity");
   if (!context.ok) return context.result;
@@ -1178,7 +1201,9 @@ function developCity(
     });
   }
 
-  const newDevelopment = Math.min(MAX_DEVELOPMENT, city.development + cityImprovementGain(city));
+  const efficiency = cityAdministrativeEfficiency(state, city, simulationModelingRules);
+  const gain = diminishingImprovementGain(city, city.development, efficiency, simulationModelingRules);
+  const newDevelopment = Math.min(MAX_DEVELOPMENT, city.development + gain);
   const nextState: GameState = {
     ...state,
     factions: {
@@ -1213,6 +1238,7 @@ function improveCityStat(
   cityId: CityId,
   stat: "commerce" | "irrigation",
   rng: RngState,
+  simulationModelingRules = true,
 ): StepGameResult {
   const action = stat === "commerce" ? "improveCityCommerce" : "improveCityIrrigation";
   const context = getAvailableOwnedCity(state, cityId, action);
@@ -1229,7 +1255,9 @@ function improveCityStat(
     return reject({ code: "insufficient-gold", required: DEVELOPMENT_COST, available: faction.gold });
   }
 
-  const newValue = Math.min(MAX_DEVELOPMENT, currentValue + cityImprovementGain(city));
+  const efficiency = cityAdministrativeEfficiency(state, city, simulationModelingRules);
+  const gain = diminishingImprovementGain(city, currentValue, efficiency, simulationModelingRules);
+  const newValue = Math.min(MAX_DEVELOPMENT, currentValue + gain);
   const nextState: GameState = {
     ...state,
     factions: { ...state.factions, [faction.id]: { ...faction, gold: faction.gold - DEVELOPMENT_COST } },
@@ -1265,7 +1293,7 @@ function trainTroops(state: GameState, cityId: CityId, rng: RngState): StepGameR
   };
 }
 
-function recruitTroops(state: GameState, cityId: CityId, count: number, rng: RngState): StepGameResult {
+function recruitTroops(state: GameState, cityId: CityId, count: number, rng: RngState, simulationModelingRules = true): StepGameResult {
   const context = getAvailableOwnedCity(state, cityId, "recruitTroops");
   if (!context.ok) {
     return context.result;
@@ -1288,6 +1316,7 @@ function recruitTroops(state: GameState, cityId: CityId, count: number, rng: Rng
     return reject({ code: "insufficient-food", required: foodCost, available: faction.food });
   }
 
+  const moraleBurden = simulationModelingRules ? recruitMoraleCost(count) : 0;
   return {
     ok: true,
     nextState: {
@@ -1296,7 +1325,15 @@ function recruitTroops(state: GameState, cityId: CityId, count: number, rng: Rng
         ...state.factions,
         [faction.id]: { ...faction, gold: faction.gold - goldCost, food: faction.food - foodCost },
       },
-      cities: { ...state.cities, [city.id]: { ...spendCityAction(city, "recruitTroops"), ...mergeTraining(city, count, recruitTraining), troops: city.troops + count } },
+      cities: {
+        ...state.cities,
+        [city.id]: {
+          ...spendCityAction(city, "recruitTroops"),
+          ...mergeTraining(city, count, recruitTraining),
+          troops: city.troops + count,
+          morale: Math.max(0, city.morale - moraleBurden),
+        },
+      },
     },
     nextRng: rng,
     events: [{ type: "troopsRecruited", cityId, factionId: faction.id, count, goldSpent: goldCost, foodSpent: foodCost }],
@@ -3050,7 +3087,13 @@ function canApproveStrategyPolicy(state: GameState, factionId: FactionId): boole
 }
 
 /** Projects legal city orders in priority order against the same shared treasury used by execution. */
-export function planStrategyPolicy(state: GameState, factionId: FactionId, policy: StrategyPolicy, includeManualCities = false) {
+export function planStrategyPolicy(
+  state: GameState,
+  factionId: FactionId,
+  policy: StrategyPolicy,
+  includeManualCities = false,
+  simulationModelingRules = true,
+) {
   const commands: PolicyAction[] = [];
   const events: DomainEvent[] = [];
   if (!canApproveStrategyPolicy(state, factionId)) return { commands, events, nextState: state };
@@ -3072,7 +3115,7 @@ export function planStrategyPolicy(state: GameState, factionId: FactionId, polic
         : policyCityAction(nextState, city, pressure, effectivePolicy);
       if (command === null) break;
       const actionState: GameState = { ...nextState, cities: { ...nextState.cities, [id]: { ...city, delegationPolicy: null } } };
-      const result = applyCommand(actionState, command, rng);
+      const result = applyCommand(actionState, command, rng, { simulationModelingRules });
       if (!result.ok) break;
       commands.push(command);
       events.push(...result.events);
@@ -3095,11 +3138,18 @@ function greedyCityAction(
       candidates.push({ command, score });
     }
   };
+  const efficiency = cityAdministrativeEfficiency(state, city);
+  const gamma = MODELING_CONFIG.economy.diminishingReturnsGamma;
   if (faction.gold >= DEVELOPMENT_COST) {
     const investments = { commerce: "improveCityCommerce", irrigation: "improveCityIrrigation", development: "developCity" } as const;
     for (const stat of ["commerce", "irrigation", "development"] as const) {
-      if (city[stat] < MAX_DEVELOPMENT) offer({ type: investments[stat], cityId: city.id },
-        (82 + (100 - city[stat]) * 0.45) * profile.economy * (policy === "stabilize" ? 1.12 : 1));
+      if (city[stat] < MAX_DEVELOPMENT) {
+        const marginalFactor = Math.pow(Math.max(0, 1 - city[stat] / 100), gamma) * efficiency;
+        offer(
+          { type: investments[stat], cityId: city.id },
+          (62 + 46 * marginalFactor) * profile.economy * (policy === "stabilize" ? 1.12 : 1),
+        );
+      }
     }
   }
   if (city.training !== undefined && city.training < 100 && city.troops > 0 && faction.gold >= trainingCost) {
@@ -3110,11 +3160,21 @@ function greedyCityAction(
   const easyCourt = state.campaignRules.advisorCourt !== undefined && state.difficulty === "easy";
   const reserveLimit = !easyCourt ? 26_000 : city.factionId === state.playerFactionId ? 29_000 : 17_000;
   const desired = Math.max(5_000, Math.min(reserveLimit, pressure * 1.5 + 1_000));
-  const count = listRecruitableTroopCounts(state, city.id, city.factionId)
-    .filter((value) => value <= 4_000 && city.troops + value <= desired + 1_000
-      && faction.gold - value >= 300 && faction.food - 2 * value >= 1_000).at(-1);
-  if (count !== undefined) offer({ type: "recruitTroops", cityId: city.id, count },
-    (86 + 55 * Math.max(0, desired - city.troops) / desired) * profile.reserves * (policy === "stabilize" ? 0.85 : 1.12));
+  const totalFactionMaintenance = Object.values(state.cities)
+    .filter((owned) => owned.factionId === city.factionId)
+    .reduce((sum, owned) => sum + Math.ceil(owned.troops / 10), 0);
+  const count = city.morale < 35
+    ? undefined
+    : listRecruitableTroopCounts(state, city.id, city.factionId)
+      .filter((value) => value <= 4_000 && city.troops + value <= desired + 1_000
+        && faction.gold - value >= 300
+        && faction.food - 2 * value >= Math.max(1_000, Math.ceil((totalFactionMaintenance + value / 10) * 1.2)))
+      .at(-1);
+  if (count !== undefined) {
+    const moralePenalty = Math.max(0, (55 - city.morale) * 0.4);
+    offer({ type: "recruitTroops", cityId: city.id, count },
+      (86 + 55 * Math.max(0, desired - city.troops) / desired - moralePenalty) * profile.reserves * (policy === "stabilize" ? 0.85 : 1.12));
+  }
   if (policy === "muster" && pressure === 0 && city.troops >= 6_000) {
     for (const id of city.adjacentCityIds) {
       const target = state.cities[id];
@@ -3178,10 +3238,16 @@ export function defaultStrategyPolicy(state: GameState, factionId: FactionId): S
   return [preferred, ...strategyPolicies].find((policy) => planStrategyPolicy(state, factionId, policy).commands.length > 0) ?? null;
 }
 
-function approveStrategyPolicy(state: GameState, policy: StrategyPolicy, rng: RngState, includeManualCities = false): StepGameResult {
+function approveStrategyPolicy(
+  state: GameState,
+  policy: StrategyPolicy,
+  rng: RngState,
+  includeManualCities = false,
+  simulationModelingRules = true,
+): StepGameResult {
   const factionId = state.activeFactionId;
   if (!strategyPolicies.includes(policy)) return reject({ code: "strategy-policy-unavailable" });
-  const plan = planStrategyPolicy(state, factionId, policy, includeManualCities);
+  const plan = planStrategyPolicy(state, factionId, policy, includeManualCities, simulationModelingRules);
   if (plan.commands.length === 0) return reject({ code: "strategy-policy-unavailable" });
   const faction = plan.nextState.factions[factionId]!;
   return {
@@ -3193,7 +3259,11 @@ function approveStrategyPolicy(state: GameState, policy: StrategyPolicy, rng: Rn
   };
 }
 
-function resolvePlayerDelegations(state: GameState, rng: RngState): { readonly state: GameState; readonly rng: RngState; readonly events: readonly DomainEvent[] } {
+function resolvePlayerDelegations(
+  state: GameState,
+  rng: RngState,
+  simulationModelingRules = true,
+): { readonly state: GameState; readonly rng: RngState; readonly events: readonly DomainEvent[] } {
   let currentState = state;
   let currentRng = rng;
   const events: DomainEvent[] = [];
@@ -3214,7 +3284,7 @@ function resolvePlayerDelegations(state: GameState, rng: RngState): { readonly s
       ...currentState,
       cities: { ...currentState.cities, [city.id]: { ...city, delegationPolicy: null } },
     };
-    const result = applyCommand(actionState, command, currentRng);
+    const result = applyCommand(actionState, command, currentRng, { simulationModelingRules });
     if (result.ok) {
       currentState = {
         ...result.nextState,

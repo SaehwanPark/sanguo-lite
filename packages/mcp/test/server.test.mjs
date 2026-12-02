@@ -131,7 +131,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       command: { type: "developCity", cityId: "city_xuchang" },
     });
     assert.equal(developed.value.outcome.ok, true);
-    assert.equal(developed.value.state.cities.city_xuchang.development, 85);
+    assert.equal(developed.value.state.cities.city_xuchang.development, 82);
     assert.equal(developed.value.events[0].type, "cityDevelopmentImproved");
 
     const advanced = await callTool(client, "advance_turns", { sessionId, turns: 1, aiPolicy: "passive" });

@@ -1,6 +1,7 @@
 import { advisorActive, canAskAdvisorDecision, decisiveBattle } from "./advisor-court.js";
 import { assessStrategyPolicies } from "./strategy.js";
-import { trainingDamageMultiplier } from "./city-actions.js";
+import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
+import { cityAdministrativeEfficiency } from "./economy.js";
 import { findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import {
   REWARD_GENERAL_GOLD,
@@ -438,7 +439,11 @@ function chooseAiCityAction(
       && state.cities[command.targetCityId]!.troops < 15_000);
     if (reinforce) return reinforce as Extract<FactionActionCommand, { type: "transportTroops" }>;
   }
-  if (realm && pressure > city.troops * 1.3 && city.troops < 16_000) {
+  const totalMaintenance = Object.values(state.cities)
+    .filter((owned) => owned.factionId === factionId)
+    .reduce((sum, owned) => sum + Math.ceil(owned.troops / 10), 0);
+  const canSustainRecruit = city.morale >= 35 && state.factions[factionId]!.food >= totalMaintenance + 2_000;
+  if (realm && canSustainRecruit && pressure > city.troops * 1.3 && city.troops < 16_000) {
     const reserve = legal.find((action): action is Extract<FactionActionCommand, { type: "recruitTroops" }> =>
       action.type === "recruitTroops" && action.cityId === cityId && action.count === 2_000);
     if (reserve !== undefined) return reserve;
@@ -446,7 +451,7 @@ function chooseAiCityAction(
   const march = selectMarch(state, factionId, cityId, legal);
   if (march !== undefined) return march;
 
-  if (city.troops < (realm && pressure === 0 ? (expansion ? 10_000 : 5_000) : expansion ? 16_000 : 10_000)) {
+  if (canSustainRecruit && city.troops < (realm && pressure === 0 ? (expansion ? 10_000 : 5_000) : expansion ? 16_000 : 10_000)) {
     const recruitment = legal.find((command): command is Extract<FactionActionCommand, { readonly type: "recruitTroops" }> =>
       command.type === "recruitTroops" && command.cityId === cityId && command.count === 1_000);
     if (recruitment !== undefined) {
@@ -463,13 +468,19 @@ function chooseAiCityAction(
   if (search !== undefined) {
     return search;
   }
+  const efficiency = cityAdministrativeEfficiency(state, city);
   const improvement = legal.filter((command): command is Extract<FactionActionCommand, {
     readonly type: "developCity" | "improveCityCommerce" | "improveCityIrrigation"
   }> =>
     (command.type === "developCity" || command.type === "improveCityCommerce" || command.type === "improveCityIrrigation")
       && command.cityId === cityId)
-    .sort((left, right) => cityStat(state, cityId, left.type) - cityStat(state, cityId, right.type)
-      || left.type.localeCompare(right.type))[0];
+    .sort((left, right) => {
+      const rightGain = diminishingImprovementGain(city, cityStat(state, cityId, right.type), efficiency);
+      const leftGain = diminishingImprovementGain(city, cityStat(state, cityId, left.type), efficiency);
+      return rightGain - leftGain
+        || cityStat(state, cityId, left.type) - cityStat(state, cityId, right.type)
+        || left.type.localeCompare(right.type);
+    })[0];
   return improvement ?? null;
 }
 

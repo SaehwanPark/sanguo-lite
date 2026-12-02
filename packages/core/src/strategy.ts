@@ -1,5 +1,6 @@
 import { advisorProfile, cityFrontPressure, planStrategyPolicy, projectStrategyMonth, strategyAdvisor } from "./game.js";
 import { trainingDamageMultiplier } from "./city-actions.js";
+import { cityAdministrativeEfficiency, monthlyIncomeForCity } from "./economy.js";
 import { strategyPolicies, type CityId, type FactionId, type GameState, type StrategyPolicy } from "./model.js";
 
 export function strategySearchDepth(state: GameState, factionId: FactionId): number {
@@ -44,16 +45,21 @@ function mostThreateningRival(state: GameState, factionId: FactionId): FactionId
 function assess(state: GameState, factionId: FactionId): { score: number; cityId: CityId | null; troopShortage: number } {
   const faction = state.factions[factionId]!;
   const styled = state.campaignRules.advisorStyles !== undefined;
+  const realm = state.campaignRules.strategy === "realm";
   const profile = advisorProfile(state, factionId);
   let score = (12 * Math.sqrt(faction.gold) + 4 * Math.sqrt(faction.food)) * profile.economy;
   let cityId: CityId | null = null;
   let troopShortage = 0;
+  let netFoodFlow = 0;
   for (const city of Object.values(state.cities)) {
     if (city.factionId !== factionId) continue;
     const enemy = cityFrontPressure(state, city);
     const effectiveTroops = city.troops * (0.5 + city.morale / 200) * trainingDamageMultiplier(styled ? city.training : undefined);
     const shortage = Math.max(0, Math.ceil(enemy - effectiveTroops));
-    const development = (city.development + city.commerce + city.irrigation) * (city.isSupplied ? 4 : 2);
+    const efficiency = cityAdministrativeEfficiency(state, city);
+    const income = monthlyIncomeForCity(city, realm, efficiency);
+    netFoodFlow += income.food - Math.ceil(city.troops / 10);
+    const development = (city.development + city.commerce + city.irrigation) * (city.isSupplied ? 4 : 2) * efficiency;
     score += styled
       ? development * profile.economy + effectiveTroops * 0.035 * profile.training
         + (Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28) * profile.reserves
@@ -62,6 +68,9 @@ function assess(state: GameState, factionId: FactionId): { score: number; cityId
       cityId = city.id;
       troopShortage = shortage;
     }
+  }
+  if (netFoodFlow < 0) {
+    score -= Math.abs(netFoodFlow) * 0.04;
   }
   return { score, cityId, troopShortage };
 }
