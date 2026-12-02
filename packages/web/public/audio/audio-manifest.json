@@ -2,139 +2,177 @@
   "version": 1,
   "bgm": {
     "title": {
-      "file": "title.mp3",
-      "title": "SanGuo Lite Title Theme (Legacy Synth)",
-      "author": "SanGuo Lite",
-      "license": "CC0",
-      "edited": false
+      "file": "bgm/title.mp3",
+      "title": "Wuxia (Loop)",
+      "author": "PeriTune (Sakuya2)",
+      "sourceUrl": "https://peritune.com/blog/2018/06/24/wuxia/",
+      "license": "CC-BY-4.0",
+      "edited": true,
+      "editNote": "Loop-ready segment encoded to 128 kbps stereo MP3 (44.1 kHz) and normalized to -18 LUFS."
     },
     "strategy-peace": {
-      "file": "strategy.mp3",
-      "title": "SanGuo Lite Strategy Theme (Legacy Synth)",
-      "author": "SanGuo Lite",
-      "license": "CC0",
-      "edited": false
+      "file": "bgm/strategy-peace.mp3",
+      "title": "Taohua (Loop)",
+      "author": "PeriTune (Sakuya2)",
+      "sourceUrl": "https://peritune.com/blog/2021/03/03/taohua/",
+      "license": "CC-BY-4.0",
+      "edited": true,
+      "editNote": "Loop-ready segment encoded to 128 kbps stereo MP3 (44.1 kHz) and normalized to -18 LUFS."
     },
     "strategy-tension": {
-      "file": "strategy.mp3",
-      "title": "SanGuo Lite Strategy Theme (Legacy Synth)",
-      "author": "SanGuo Lite",
-      "license": "CC0",
-      "edited": false
+      "file": "bgm/strategy-tension.mp3",
+      "title": "Big Mojo",
+      "author": "Kevin MacLeod (Incompetech)",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100306",
+      "license": "CC-BY-4.0",
+      "edited": true,
+      "editNote": "Leading/trailing silence trimmed, encoded to 128 kbps stereo MP3 (44.1 kHz), normalized to -18 LUFS."
     },
     "diplomacy": {
-      "file": "diplomacy.mp3",
-      "title": "SanGuo Lite Diplomacy Theme (Legacy Synth)",
-      "author": "SanGuo Lite",
-      "license": "CC0",
-      "edited": false
+      "file": "bgm/diplomacy.mp3",
+      "title": "Shenxian (Loop)",
+      "author": "PeriTune (Sakuya2)",
+      "sourceUrl": "https://peritune.com/blog/2020/06/05/shenxian/",
+      "license": "CC-BY-4.0",
+      "edited": true,
+      "editNote": "Loop-ready segment encoded to 128 kbps stereo MP3 (44.1 kHz) and normalized to -18 LUFS."
     },
     "battle-field": {
-      "file": "battle.mp3",
-      "title": "SanGuo Lite Battle Theme (Legacy Synth)",
-      "author": "SanGuo Lite",
-      "license": "CC0",
-      "edited": false
+      "file": "bgm/battle-field.mp3",
+      "title": "Wuxia2 (Loop)",
+      "author": "PeriTune (Sakuya2)",
+      "sourceUrl": "https://peritune.com/blog/2018/10/13/wuxia2/",
+      "license": "CC-BY-4.0",
+      "edited": true,
+      "editNote": "Loop-ready segment encoded to 128 kbps stereo MP3 (44.1 kHz) and normalized to -18 LUFS."
     },
     "battle-siege": {
-      "file": "battle.mp3",
-      "title": "SanGuo Lite Battle Theme (Legacy Synth)",
-      "author": "SanGuo Lite",
-      "license": "CC0",
-      "edited": false
+      "file": "bgm/battle-siege.mp3",
+      "title": "Wuxia3 (Loop)",
+      "author": "PeriTune (Sakuya2)",
+      "sourceUrl": "https://peritune.com/blog/2021/05/22/wuxia3/",
+      "license": "CC-BY-4.0",
+      "edited": true,
+      "editNote": "Loop-ready segment encoded to 128 kbps stereo MP3 (44.1 kHz) and normalized to -18 LUFS."
     },
     "victory": {
-      "file": "victory.mp3",
-      "title": "SanGuo Lite Victory Fanfare (Legacy Synth)",
-      "author": "SanGuo Lite",
-      "license": "CC0",
-      "edited": false
+      "file": "bgm/victory.mp3",
+      "title": "The Curtain Rises",
+      "author": "Kevin MacLeod (Incompetech)",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100370",
+      "license": "CC-BY-4.0",
+      "edited": true,
+      "editNote": "Leading/trailing silence trimmed, encoded to 128 kbps stereo MP3 (44.1 kHz), normalized to -18 LUFS."
     },
     "defeat": {
-      "file": "defeat.mp3",
-      "title": "SanGuo Lite Defeat Theme (Legacy Synth)",
-      "author": "SanGuo Lite",
-      "license": "CC0",
-      "edited": false
+      "file": "bgm/defeat.mp3",
+      "title": "News of Sorrow",
+      "author": "Kevin MacLeod (Incompetech)",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100740",
+      "license": "CC-BY-4.0",
+      "edited": true,
+      "editNote": "Leading/trailing silence trimmed, encoded to 128 kbps stereo MP3 (44.1 kHz), normalized to -18 LUFS."
     }
   },
   "sfx": {
     "select": {
-      "file": "select.mp3",
-      "title": "Select (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/select.mp3",
+      "title": "UI Click 1 (click1.wav)",
+      "author": "Kenney",
+      "sourceUrl": "https://kenney.nl/assets/ui-audio",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "Leading/trailing silence trimmed to 0 ms onset, peak-safe normalized to -16 dBFS, 44.1 kHz mono MP3."
     },
     "confirm": {
-      "file": "confirm.mp3",
-      "title": "Confirm (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/confirm.mp3",
+      "title": "Interface Confirmation 002",
+      "author": "Kenney",
+      "sourceUrl": "https://kenney.nl/assets/interface-sounds",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
     },
     "reject": {
-      "file": "reject.mp3",
-      "title": "Reject (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/reject.mp3",
+      "title": "Interface Error 004",
+      "author": "Kenney",
+      "sourceUrl": "https://kenney.nl/assets/interface-sounds",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "Silence trimmed, peak-safe normalized to -16 dBFS, 44.1 kHz mono MP3."
     },
     "move": {
-      "file": "move.mp3",
-      "title": "Move (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/move.mp3",
+      "title": "Horde War Drums (March Excerpt)",
+      "author": "William Hector",
+      "sourceUrl": "https://opengameart.org/content/horde-war-drums-loop",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "First 0.65 s extracted with 0.14 s fade-out, silence trimmed, normalized to -16 LUFS."
     },
     "attack-melee": {
-      "file": "attack.mp3",
-      "title": "Attack Melee (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/attack-melee.mp3",
+      "title": "Sword Clash 1 (sword.1.ogg)",
+      "author": "StarNinjas",
+      "sourceUrl": "https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
     },
     "attack-ranged": {
-      "file": "attack.mp3",
-      "title": "Attack Ranged (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/attack-ranged.mp3",
+      "title": "Battle Bow Shot (Bow.wav)",
+      "author": "artisticdude",
+      "sourceUrl": "https://opengameart.org/content/battle-sound-effects",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "Silence trimmed, peak-safe normalized to -16 dBFS, 44.1 kHz mono MP3."
     },
     "attack-fire": {
-      "file": "attack.mp3",
-      "title": "Attack Fire (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/attack-fire.mp3",
+      "title": "Fire Spell Impact 1",
+      "author": "lentikula",
+      "sourceUrl": "https://opengameart.org/content/150-combat-sound-effects",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "Trimmed to 1.35 s with 0.25 s fade-out, silence trimmed, normalized to -16 LUFS."
     },
     "status-debuff": {
-      "file": "event.mp3",
-      "title": "Status Debuff (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/status-debuff.mp3",
+      "title": "RPG Spell 02",
+      "author": "rubberduck",
+      "sourceUrl": "https://opengameart.org/content/80-cc0-rpg-sfx",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
     },
     "status-buff": {
-      "file": "confirm.mp3",
-      "title": "Status Buff (Legacy Synth)",
-      "author": "SanGuo Lite",
-      "license": "CC0",
-      "edited": false
+      "file": "sfx/status-buff.mp3",
+      "title": "Attack Buff 04",
+      "author": "leohpaz",
+      "sourceUrl": "https://opengameart.org/content/8-heals-and-buffs-sfx",
+      "license": "CC-BY-4.0",
+      "edited": true,
+      "editNote": "Trimmed to 1.30 s with 0.25 s fade-out, silence trimmed, normalized to -16 LUFS."
     },
     "event": {
-      "file": "event.mp3",
-      "title": "Event (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/event.mp3",
+      "title": "Scroll / Book 01",
+      "author": "rubberduck",
+      "sourceUrl": "https://opengameart.org/content/80-cc0-rpg-sfx",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
     },
     "diplomacy": {
-      "file": "confirm.mp3",
-      "title": "Diplomacy (Legacy Synth)",
-      "author": "SanGuo Lite",
+      "file": "sfx/diplomacy.mp3",
+      "title": "Interface Confirmation 004",
+      "author": "Kenney",
+      "sourceUrl": "https://kenney.nl/assets/interface-sounds",
       "license": "CC0",
-      "edited": false
+      "edited": true,
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
     }
   }
 }

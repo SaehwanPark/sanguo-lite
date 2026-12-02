@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import { loadScenarioCatalog } from "../../../dist/packages/mcp/src/session-manager.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
@@ -637,5 +639,34 @@ test("CampaignAudio crossfades BGM, falls back on corrupt custom audio, and hand
     globalThis.AudioContext = originalAudioContext;
     globalThis.fetch = originalFetch;
     globalThis.document = originalDocument;
+  }
+});
+
+test("bundled audio-manifest.json covers all BGM/SFX slots with CC-BY-4.0 or CC0 assets within bundle budget", async () => {
+  const audioRoot = path.resolve(process.cwd(), "packages/web/public/audio");
+  const raw = JSON.parse(await readFile(path.join(audioRoot, "audio-manifest.json"), "utf8"));
+  const manifest = parseAudioManifest(raw);
+  assert.ok(manifest !== null);
+
+  const allowedLicenses = new Set(["CC-BY-4.0", "CC0"]);
+  let totalBgmBytes = 0;
+  for (const slot of BGM_SLOTS) {
+    const entry = manifest.bgm[slot];
+    assert.ok(entry !== undefined, `Missing BGM manifest entry for '${slot}'`);
+    assert.ok(allowedLicenses.has(entry.license ?? ""), `Disallowed license '${entry.license}' for BGM '${slot}'`);
+    assert.ok(entry.author && entry.sourceUrl && entry.title, `Incomplete attribution for BGM '${slot}'`);
+    const fileStat = await stat(path.join(audioRoot, entry.file));
+    assert.ok(fileStat.size > 1_000, `Empty or corrupt BGM file '${entry.file}'`);
+    totalBgmBytes += fileStat.size;
+  }
+  assert.ok(totalBgmBytes <= 20 * 1024 * 1024, `BGM bundle exceeds 20 MB budget: ${totalBgmBytes} bytes`);
+
+  for (const slot of SFX_SLOTS) {
+    const entry = manifest.sfx[slot];
+    assert.ok(entry !== undefined, `Missing SFX manifest entry for '${slot}'`);
+    assert.ok(allowedLicenses.has(entry.license ?? ""), `Disallowed license '${entry.license}' for SFX '${slot}'`);
+    assert.ok(entry.author && entry.sourceUrl && entry.title, `Incomplete attribution for SFX '${slot}'`);
+    const fileStat = await stat(path.join(audioRoot, entry.file));
+    assert.ok(fileStat.size > 500, `Empty or corrupt SFX file '${entry.file}'`);
   }
 });

@@ -30,7 +30,7 @@ import { findVulnerableFronts } from "./frontline.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignName, defaultCampaign, recommendedFaction } from "./campaigns.js";
 import { PresentationOptions, SpeedPicker } from "./PresentationOptions.js";
-import { allottedTurnDelay, automaticTurnInterval, CampaignAudio, commandSound, deriveManualDomesticHighlight, describeTurnBeat, eventMapCity, extractCombatAnimation, extractDomesticTurnSteps, loadPresentationSettings, mapImpact, savePresentationSettings,
+import { allottedTurnDelay, automaticTurnInterval, CampaignAudio, commandSound, deriveManualDomesticHighlight, describeTurnBeat, eventMapCity, extractCombatAnimation, extractDomesticTurnSteps, extractEventSfxCues, loadPresentationSettings, mapImpact, savePresentationSettings,
   selectBgmSlot, stepTurnSpeed, TurnPacer, type ActiveTrackSnapshot, type CombatAnimationEffect, type DomesticTurnStep, type MapImpact, type PresentationSettings, type TurnBeat, type TurnSpeed } from "./presentation.js";
 import { CampaignHelp } from "./CampaignHelp.js";
 import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
@@ -959,11 +959,22 @@ export function App() {
             }
             const beat = describeTurnBeat(boundary.command, before, boundary.events);
             setTurnBeat(beat);
+            const eventCues = extractEventSfxCues(boundary.events);
             if (beat.sound !== null) {
               const key = `${beat.group}:${beat.factionId}:${beat.sound}`;
               if (!cues.has(key)) {
                 cues.add(key);
                 audio.play(beat.sound);
+              }
+            } else {
+              for (const cue of eventCues) {
+                if (cue === "diplomacy" || cue === "event") {
+                  const key = `${beat.group}:${beat.factionId}:${cue}`;
+                  if (!cues.has(key)) {
+                    cues.add(key);
+                    audio.play(cue);
+                  }
+                }
               }
             }
             const spent = spentByGroup.get(beat.group) ?? 0;
@@ -980,7 +991,13 @@ export function App() {
               await pacer.wait(delay, () => settingsRef.current);
             }
           } else if (boundary.command.type !== "endTurn" && boundary.outcome.ok) {
-            audio.play(commandSound(boundary.command, boundary.events));
+            const eventCues = extractEventSfxCues(boundary.events);
+            const primaryCue = eventCues[0] ?? commandSound(boundary.command, boundary.events);
+            audio.play(primaryCue);
+            if (primaryCue !== "event" && eventCues.includes("event") && !cues.has("event")) {
+              cues.add("event");
+              audio.play("event");
+            }
             if (domesticSteps.length > 0) {
               setRecentManualStep(domesticSteps.at(-1)!);
             }

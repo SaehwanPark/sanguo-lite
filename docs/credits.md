@@ -2,20 +2,52 @@
 
 ## 음악과 효과음
 
-기본 음악과 효과음은 삼국지 라이트용으로 작곡하고 합성했다. [음향 제작 소스](../scripts/generate-audio.py) · [배포용 음원](../packages/web/public/audio)
+기본 배경 음악(8슬롯)과 효과음(11슬롯)은 모두 `CC-BY-4.0` 또는 `CC0` 라이선스 음원을 선별해 전처리한 자산이다. 단일 출처 메타데이터는 [audio-manifest.json](../packages/web/public/audio/audio-manifest.json)에서 관리하며, 게임 내 음향·연출 설정 모달에서도 현재 재생 중인 트랙 정보를 확인할 수 있다.
 
-| 곡과 음원 | 제작·출처 |
-| --- | --- |
-| 타이틀 `title.mp3`, 전략 `strategy.mp3`, 외교 `diplomacy.mp3`, 전투 `battle.mp3` | 게임 전용 오음음계 장단과 플루트·현·타악 합성 |
-| 승리 `victory.mp3`, 패배 `defeat.mp3` | 게임 전용 선율 두 곡 |
-| 선택, 확인, 거절, 사건, 이동, 공격 | 게임 전용 짧은 합성 효과음 |
-| 상대 턴 시작, 공세, 전술 반응, 완료 | 게임 전용 짧은 합성 효과음 |
+### 배경 음악 (BGM)
 
-작업 WAV와 번들 MP3는 `python3 scripts/generate-audio.py --masters /tmp/sanguo-wav --assets packages/web/public/audio`로 재생성한다. Python 3와 FFmpeg의 MP3 인코더가 필요하다. 제작 소스와 배포 자산은 저장소에 포함된다.
+삼국지 5의 상황별 무드를 참고해 8개 슬롯으로 구성했으며, 전체 번들은 128 kbps 스테레오 MP3(`44.1 kHz`, `-18 LUFS`) 기준으로 `12.68 MB`다.
 
-로컬 빌드에 아래 두 트랙을 넣으면 내정·외교·타이틀과 전투에 각각 사용한다. 저장소 루트에서 `npm run music:setup`을 실행하면 각 Pixabay 곡 페이지를 열고, 내려받은 MP3 경로를 물어본 뒤 `packages/web/src/audio-local/`에 필요한 이름으로 복사한다. 페이지에서 **Free download**를 직접 눌러 파일을 받은 다음 터미널에 파일 경로를 붙여 넣으면 된다. 기존 파일을 바꾸려면 `npm run music:setup -- --force`를 사용한다. 설치 후 `npm run dev` 또는 `npm run build:web`를 실행한다. 공개 소스 체크아웃에서는 기본 합성 음원을 사용한다. 외부 음악에는 [Pixabay 콘텐츠 라이선스](https://pixabay.com/service/terms/#license)가 적용된다.
+| 슬롯 | 트랙명 | 저작자 | 라이선스 | 편집 여부 | 출처 |
+| --- | --- | --- | --- | --- | --- |
+| `title` | Wuxia (Loop) | PeriTune (Sakuya2) | CC-BY-4.0 | 루프 구간 128 kbps MP3 변환 및 `-18 LUFS` 정규화 | [PeriTune](https://peritune.com/blog/2018/06/24/wuxia/) |
+| `strategy-peace` | Taohua (Loop) | PeriTune (Sakuya2) | CC-BY-4.0 | 루프 구간 128 kbps MP3 변환 및 `-18 LUFS` 정규화 | [PeriTune](https://peritune.com/blog/2021/03/03/taohua/) |
+| `strategy-tension` | Big Mojo | Kevin MacLeod (Incompetech) | CC-BY-4.0 | 앞뒤 무음 제거, 128 kbps MP3 변환 및 `-18 LUFS` 정규화 | [Incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100306) |
+| `diplomacy` | Shenxian (Loop) | PeriTune (Sakuya2) | CC-BY-4.0 | 루프 구간 128 kbps MP3 변환 및 `-18 LUFS` 정규화 | [PeriTune](https://peritune.com/blog/2020/06/05/shenxian/) |
+| `battle-field` | Wuxia2 (Loop) | PeriTune (Sakuya2) | CC-BY-4.0 | 루프 구간 128 kbps MP3 변환 및 `-18 LUFS` 정규화 | [PeriTune](https://peritune.com/blog/2018/10/13/wuxia2/) |
+| `battle-siege` | Wuxia3 (Loop) | PeriTune (Sakuya2) | CC-BY-4.0 | 루프 구간 128 kbps MP3 변환 및 `-18 LUFS` 정규화 | [PeriTune](https://peritune.com/blog/2021/05/22/wuxia3/) |
+| `victory` | The Curtain Rises | Kevin MacLeod (Incompetech) | CC-BY-4.0 | 앞뒤 무음 제거, 128 kbps MP3 변환 및 `-18 LUFS` 정규화 | [Incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100370) |
+| `defeat` | News of Sorrow | Kevin MacLeod (Incompetech) | CC-BY-4.0 | 앞뒤 무음 제거, 128 kbps MP3 변환 및 `-18 LUFS` 정규화 | [Incompetech](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100740) |
 
-| 장면 | 외부 트랙 |
+### 효과음 (SFX)
+
+모든 효과음은 `44.1 kHz` 모노 128 kbps MP3로 통일하고 앞뒤 무음 제거(`select`는 시작 지점 0 ms 트리밍)와 `-16 LUFS` 정규화를 적용했다.
+
+| 슬롯 | 트랙명 | 저작자 | 라이선스 | 편집 여부 | 출처 |
+| --- | --- | --- | --- | --- | --- |
+| `select` | UI Click 1 (`click1.wav`) | Kenney | CC0 | 0 ms 시작 무음 제거, 피크 안전 `-16 dBFS` 정규화 | [Kenney UI Audio](https://kenney.nl/assets/ui-audio) |
+| `confirm` | Interface Confirmation 002 | Kenney | CC0 | 무음 제거 및 `-16 LUFS` 정규화 | [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) |
+| `reject` | Interface Error 004 | Kenney | CC0 | 무음 제거 및 피크 안전 `-16 dBFS` 정규화 | [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) |
+| `move` | Horde War Drums (March Excerpt) | William Hector | CC0 | 앞 `0.65s` 추출·페이드아웃 및 `-16 LUFS` 정규화 | [OpenGameArt](https://opengameart.org/content/horde-war-drums-loop) |
+| `attack-melee` | Sword Clash 1 (`sword.1.ogg`) | StarNinjas | CC0 | 무음 제거 및 `-16 LUFS` 정규화 | [OpenGameArt](https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes) |
+| `attack-ranged` | Battle Bow Shot (`Bow.wav`) | artisticdude | CC0 | 무음 제거 및 피크 안전 `-16 dBFS` 정규화 | [OpenGameArt](https://opengameart.org/content/battle-sound-effects) |
+| `attack-fire` | Fire Spell Impact 1 | lentikula | CC0 | `1.35s` 트리밍·페이드아웃 및 `-16 LUFS` 정규화 | [OpenGameArt](https://opengameart.org/content/150-combat-sound-effects) |
+| `status-debuff` | RPG Spell 02 | rubberduck | CC0 | 무음 제거 및 `-16 LUFS` 정규화 | [OpenGameArt](https://opengameart.org/content/80-cc0-rpg-sfx) |
+| `status-buff` | Attack Buff 04 | leohpaz | CC-BY-4.0 | `1.30s` 트리밍·페이드아웃 및 `-16 LUFS` 정규화 | [OpenGameArt](https://opengameart.org/content/8-heals-and-buffs-sfx) |
+| `event` | Scroll / Book 01 | rubberduck | CC0 | 무음 제거 및 `-16 LUFS` 정규화 | [OpenGameArt](https://opengameart.org/content/80-cc0-rpg-sfx) |
+| `diplomacy` | Interface Confirmation 004 | Kenney | CC0 | 무음 제거 및 `-16 LUFS` 정규화 | [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) |
+
+### 전처리 및 사용자 지정 음원(BYOM)
+
+신규 효과음이나 배경 음악을 교체할 때는 [음향 전처리 스크립트](../scripts/prepare-audio.py)(Python 3 + FFmpeg 필요)로 동일한 무음 제거와 음압 기준을 유지할 수 있다.
+
+```bash
+python3 scripts/prepare-audio.py single --input raw.wav --output packages/web/public/audio/sfx/select.mp3 --mode sfx --start-threshold -40
+```
+
+개인 소장 음원이나 Pixabay 음원을 슬롯별로 지정하려면 저장소 루트에서 `npm run music:setup`을 실행한다.
+
+| 장면 | 외부 보조 트랙 |
 | --- | --- |
 | 전투 | [Battle Cinematic Heroic Orchestra · echoes_of_lumen](https://pixabay.com/music/orchestral-battle-cinematic-heroic-orchestra-586988/) |
 | 비전투 | [Asian - Asian China Chinese Music · NastelBom](https://pixabay.com/music/china-asian-asian-china-chinese-music-452940/) |
