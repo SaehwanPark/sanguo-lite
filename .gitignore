@@ -6,3 +6,6 @@ src-tauri/target/
 
 # User-provided Pixabay tracks are incorporated by Vite when available.
 /packages/web/src/audio-local/*.mp3
+
+# User-provided BYOM custom music tracks and override manifest.
+/packages/web/public/audio/custom/

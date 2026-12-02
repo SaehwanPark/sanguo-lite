@@ -1,6 +1,6 @@
 {
   "name": "sanguo-lite",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "dev": "vite --config packages/web/vite.config.ts --host 127.0.0.1",
     "preview:web": "vite preview --config packages/web/vite.config.ts --host 127.0.0.1",
     "music:setup": "node scripts/download-local-music.mjs",
+    "music:tui": "node scripts/download-local-music.mjs --tui",
     "audit:release": "npm run build && node scripts/audit-release.mjs",
     "audit:simulations": "npm run build && node scripts/audit-simulations.mjs",
     "audit:diplomacy": "npm run build && node scripts/audit-diplomacy.mjs",

@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.20.0]
+
+- 기본 효과음(11종: `select`, `confirm`, `reject`, `move`, `attack-melee`, `attack-ranged`, `attack-fire`, `status-debuff`, `status-buff`, `event`, `diplomacy`)과 삼국지 5 무드 기반 배경 음악(8종: `title`, `strategy-peace`, `strategy-tension`, `diplomacy`, `battle-field`, `battle-siege`, `victory`, `defeat`)을 `CC-BY-4.0`/`CC0` 음원으로 전면 교체하고 무음 제거(선택음 0ms 어택)·라우드니스 정규화(`-16 LUFS`/`-18 LUFS`)·전처리 도구(`scripts/prepare-audio.py`)를 도입했다.
+- `CampaignAudio`에 1.2초 장면 크로스페이드, `x4`/`x8` 고속 배속 SFX 스로틀링, 동시 발음 수 상한, 전투·이동 SFX 미세 피치 변동(±4%), `audio-manifest.json` + `custom-audio-manifest.json` 기반 오버라이드·폴백 파이프라인 및 음향 설정 모달 내 활성 배경음 표시를 추가했다.
+- `npm run music:tui`(`scripts/download-local-music.mjs`) 커서키 기반 BYOM(Bring Your Own Music) TUI 매니저를 추가해 로컬 `.mp3`/`.ogg`/`.wav` 파일 탐색·슬롯 매핑·`.ogg` 호환성 안내 및 `ffmpeg` 선택 변환·기본값 복원을 지원하며, `packages/web/public/audio/custom/`을 `.gitignore`에 등록해 저장소 오염을 방지했다.
+
 ## [1.19.0]
 
 - 내정 턴 중 지도 상단 중앙 반투명 배너(`domestic-turn-banner`), 처리 중 도시 노드 스포트라이트(`data-turn-active="true"`) 및 플로팅 액션 배지(`domestic-floating-badge`)를 추가해 `직접 조종`·`책사 위임`·`타 세력` 내정 진행 상황을 즉시 확인할 수 있게 했다.
