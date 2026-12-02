@@ -1,5 +1,36 @@
 import { useEffect, useRef } from "preact/hooks";
-import { TURN_SPEED_LABELS, TURN_SPEED_PRESETS, type PresentationSettings, type TurnSpeed } from "./presentation.js";
+import {
+  TURN_SPEED_LABELS,
+  TURN_SPEED_PRESETS,
+  type ActiveTrackSnapshot,
+  type BgmSlot,
+  type PresentationSettings,
+  type TurnSpeed,
+} from "./presentation.js";
+
+const BGM_SLOT_LABELS: Readonly<Record<BgmSlot, string>> = {
+  title: "타이틀",
+  "strategy-peace": "전략 · 평온",
+  "strategy-tension": "전략 · 전운",
+  diplomacy: "외교 · 결재",
+  "battle-field": "전투 · 야전",
+  "battle-siege": "전투 · 공성·결전",
+  victory: "승리",
+  defeat: "패배",
+};
+
+function trackSourceBadge(track: ActiveTrackSnapshot): string {
+  switch (track.source) {
+    case "custom":
+      return `[커스텀: ${track.file}]`;
+    case "local":
+      return `[로컬: ${track.file}]`;
+    case "default":
+      return track.license ? `[기본 ${track.license}]` : "[기본 CC-BY]";
+    default:
+      return "[기본 폴백]";
+  }
+}
 
 /** Renders a 4-step snap slider and clickable preset labels (x1/x2/x4/x8). */
 export function SpeedPicker({
@@ -52,8 +83,11 @@ export function SpeedPicker({
   );
 }
 
-export function PresentationOptions({ settings, onChange, onClose }: {
-  settings: PresentationSettings; onChange: (settings: PresentationSettings) => void; onClose: () => void;
+export function PresentationOptions({ settings, activeTrack = null, onChange, onClose }: {
+  settings: PresentationSettings;
+  activeTrack?: ActiveTrackSnapshot | null;
+  onChange: (settings: PresentationSettings) => void;
+  onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -72,6 +106,15 @@ export function PresentationOptions({ settings, onChange, onClose }: {
       data-testid="effects-enabled" /> 효과음</label>
     <label>효과음 음량 <input type="range" aria-label="효과음 음량" min="0" max="100" value={Math.round(settings.effectsVolume * 100)}
       onInput={(event) => onChange({ ...settings, effectsVolume: event.currentTarget.valueAsNumber / 100 })} /></label>
+    <div className="audio-track-status" data-testid="active-audio-track" data-state={activeTrack?.source ?? "idle"}>
+      <div className="audio-track-status-head">
+        <span>활성 배경음</span>
+        <strong>{activeTrack === null ? "대기 중" : `${BGM_SLOT_LABELS[activeTrack.slot]} · ${trackSourceBadge(activeTrack)}`}</strong>
+      </div>
+      {activeTrack !== null && <small className="audio-track-meta">
+        {activeTrack.title}{activeTrack.author ? ` — ${activeTrack.author}` : ""}
+      </small>}
+    </div>
     <SpeedPicker value={settings.speed} onChange={(speed) => onChange({ ...settings, speed })} />
     <label><input type="checkbox" checked={settings.reducedMotion} onChange={(event) => onChange({ ...settings, reducedMotion: event.currentTarget.checked })}
       data-testid="reduced-motion" /> 움직임 줄이기</label>

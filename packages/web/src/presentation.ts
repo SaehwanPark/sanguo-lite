@@ -88,27 +88,518 @@ export function savePresentationSettings(settings: PresentationSettings): void {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* Settings remain active for the session. */ }
 }
 
-export type MusicMode = "title" | "strategy" | "diplomacy" | "battle" | "victory" | "defeat";
-export type Sound = "select" | "confirm" | "reject" | "event" | "move" | "attack"
-  | "enemy-start" | "enemy-march" | "enemy-response" | "enemy-end";
+export const BGM_SLOTS = [
+  "title",
+  "strategy-peace",
+  "strategy-tension",
+  "diplomacy",
+  "battle-field",
+  "battle-siege",
+  "victory",
+  "defeat",
+] as const;
+export type BgmSlot = (typeof BGM_SLOTS)[number];
+export type MusicMode = BgmSlot | "strategy" | "battle";
 
-export const SFX_THROTTLE_MS: Readonly<Record<Sound, number>> = {
+export const SFX_SLOTS = [
+  "select",
+  "confirm",
+  "reject",
+  "move",
+  "attack-melee",
+  "attack-ranged",
+  "attack-fire",
+  "status-debuff",
+  "status-buff",
+  "event",
+  "diplomacy",
+] as const;
+export type SfxSlot = (typeof SFX_SLOTS)[number];
+export type AudioCue = SfxSlot | "attack" | "enemy-start" | "enemy-march" | "enemy-response" | "enemy-end";
+export type Sound = AudioCue;
+export type SfxCategory = "ui" | "combat" | "strategic";
+
+export const BGM_CROSSFADE_SECONDS = 1.2;
+export const BGM_INITIAL_FADE_SECONDS = 0.4;
+export const SFX_MAX_POLYPHONY = 6;
+export const SFX_PITCH_VARIATION = 0.04;
+
+export const SFX_CATEGORY_POLYPHONY: Readonly<Record<SfxCategory, number>> = {
+  ui: 2,
+  combat: 3,
+  strategic: 2,
+};
+
+export const SFX_THROTTLE_MS: Readonly<Record<AudioCue, number>> = {
   select: 70,
   confirm: 90,
   reject: 120,
   event: 200,
-  move: 160,
-  attack: 160,
+  diplomacy: 200,
+  move: 150,
+  "attack-melee": 150,
+  "attack-ranged": 150,
+  "attack-fire": 180,
+  "status-debuff": 180,
+  "status-buff": 180,
+  attack: 150,
   "enemy-start": 200,
   "enemy-march": 160,
   "enemy-response": 160,
   "enemy-end": 200,
 };
 
-/** Checks whether a sound effect is outside its minimum per-sound playback cooldown. */
-export function canPlaySound(sound: Sound, nowMs: number, lastPlayedAt: ReadonlyMap<Sound, number>): boolean {
-  const previous = lastPlayedAt.get(sound);
-  return previous === undefined || nowMs - previous >= SFX_THROTTLE_MS[sound];
+const SFX_CATEGORY_COOLDOWN_MS: Readonly<Record<SfxCategory, number>> = {
+  ui: 45,
+  combat: 95,
+  strategic: 140,
+};
+
+const BGM_LEGACY_FILES: Readonly<Record<BgmSlot, string>> = {
+  title: "title.mp3",
+  "strategy-peace": "strategy.mp3",
+  "strategy-tension": "strategy.mp3",
+  diplomacy: "diplomacy.mp3",
+  "battle-field": "battle.mp3",
+  "battle-siege": "battle.mp3",
+  victory: "victory.mp3",
+  defeat: "defeat.mp3",
+};
+
+const SFX_LEGACY_FILES: Readonly<Record<SfxSlot, string>> = {
+  select: "select.mp3",
+  confirm: "confirm.mp3",
+  reject: "reject.mp3",
+  move: "move.mp3",
+  "attack-melee": "attack.mp3",
+  "attack-ranged": "attack.mp3",
+  "attack-fire": "attack.mp3",
+  "status-debuff": "event.mp3",
+  "status-buff": "confirm.mp3",
+  event: "event.mp3",
+  diplomacy: "confirm.mp3",
+};
+
+/** Maps legacy music mode aliases onto the canonical 8-slot BGM set. */
+export function normalizeBgmSlot(mode: MusicMode): BgmSlot {
+  if (mode === "strategy") return "strategy-peace";
+  if (mode === "battle") return "battle-field";
+  return mode;
+}
+
+/** Maps legacy or semantic audio cues onto the curated SFX slot set. */
+export function resolveSfxSlot(cue: AudioCue): SfxSlot {
+  switch (cue) {
+    case "attack":
+    case "enemy-response":
+      return "attack-melee";
+    case "enemy-start":
+      return "event";
+    case "enemy-march":
+      return "move";
+    case "enemy-end":
+      return "confirm";
+    default:
+      return cue;
+  }
+}
+
+/** Classifies each SFX slot for polyphony limits, speed throttling, and pitch jitter. */
+export function sfxCategory(slot: SfxSlot): SfxCategory {
+  if (slot === "select" || slot === "confirm" || slot === "reject") return "ui";
+  if (slot === "event" || slot === "diplomacy") return "strategic";
+  return "combat";
+}
+
+/** Computes minimum per-cue cooldown adjusted for high-speed automatic turns (x4/x8). */
+export function effectiveSfxThrottleMs(cue: AudioCue, speed: TurnSpeed = "x2"): number {
+  const base = SFX_THROTTLE_MS[cue];
+  const category = sfxCategory(resolveSfxSlot(cue));
+  if (speed === "x8") {
+    if (category === "combat") return Math.max(base, 260);
+    if (category === "strategic") return Math.max(base, 260);
+  } else if (speed === "x4" && category === "combat") {
+    return Math.max(base, 200);
+  }
+  return base;
+}
+
+export interface SoundPlaybackGate {
+  readonly speed?: TurnSpeed;
+  readonly lastCategoryPlayedAt?: ReadonlyMap<SfxCategory, number>;
+  readonly activeVoices?: number;
+  readonly activeCategoryVoices?: ReadonlyMap<SfxCategory, number>;
+}
+
+/** Checks whether a sound effect passes per-slot cooldown, speed throttling, and polyphony caps. */
+export function canPlaySound(
+  sound: AudioCue,
+  nowMs: number,
+  lastPlayedAt: ReadonlyMap<AudioCue, number>,
+  gate: SoundPlaybackGate = {},
+): boolean {
+  const slot = resolveSfxSlot(sound);
+  const category = sfxCategory(slot);
+  const speed = gate.speed ?? "x2";
+  const previous = lastPlayedAt.get(sound) ?? (slot === sound ? undefined : lastPlayedAt.get(slot));
+  if (previous !== undefined && nowMs - previous < effectiveSfxThrottleMs(sound, speed)) return false;
+
+  if (gate.lastCategoryPlayedAt !== undefined) {
+    const previousCategory = gate.lastCategoryPlayedAt.get(category);
+    const categoryGap = speed === "x8" && category === "combat"
+      ? 180
+      : speed === "x4" && category === "combat"
+        ? 135
+        : SFX_CATEGORY_COOLDOWN_MS[category];
+    if (previousCategory !== undefined && nowMs - previousCategory < categoryGap) return false;
+  }
+
+  if (gate.activeVoices !== undefined && gate.activeVoices >= SFX_MAX_POLYPHONY) return false;
+  if (gate.activeCategoryVoices !== undefined) {
+    const categoryVoices = gate.activeCategoryVoices.get(category) ?? 0;
+    if (categoryVoices >= SFX_CATEGORY_POLYPHONY[category]) return false;
+  }
+  return true;
+}
+
+/** Applies subtle pitch jitter (±4%) to repetitive combat/movement SFX while keeping UI cues pure. */
+export function nextSfxPitchRate(slot: SfxSlot, randomSample: number): number {
+  if (sfxCategory(slot) !== "combat") return 1;
+  const clamped = Number.isFinite(randomSample) ? Math.max(0, Math.min(1, randomSample)) : 0.5;
+  return 1 + (clamped * 2 - 1) * SFX_PITCH_VARIATION;
+}
+
+export interface BgmSelectionContext {
+  readonly showTitle: boolean;
+  readonly pageMode: "game" | "audit";
+  readonly viewMode: string;
+  readonly state: GameState | null;
+}
+
+const DECISIVE_BATTLE_TROOP_THRESHOLD = 12_000;
+
+/** Selects the contextual BGM slot modeled after SanGuo V moods. */
+export function selectBgmSlot(context: BgmSelectionContext): BgmSlot {
+  const { showTitle, pageMode, viewMode, state } = context;
+  if (showTitle || state === null) return "title";
+  if (pageMode !== "game") return "strategy-peace";
+  if (state.phase === "ended") {
+    return state.campaignOutcome?.result === "victory" ? "victory" : "defeat";
+  }
+  if (state.phase === "battle" && state.battle !== null) {
+    const battle = state.battle;
+    const defenderFaction = state.factions[battle.defenderFactionId];
+    const isCapitalDefense = defenderFaction?.capitalCityId === battle.targetCityId;
+    const isFortressMap = battle.formation?.kind === "fortress";
+    const totalTroops = Object.values(battle.units).reduce((sum, unit) => sum + Math.max(0, unit.troops), 0);
+    return isCapitalDefense || isFortressMap || totalTroops >= DECISIVE_BATTLE_TROOP_THRESHOLD
+      ? "battle-siege"
+      : "battle-field";
+  }
+  if (viewMode === "diplomacy" || state.pendingDecision != null) return "diplomacy";
+
+  const playerCities = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId);
+  if (playerCities.length <= 1) return "strategy-tension";
+  const hasHostileFrontier = playerCities.some((city) =>
+    city.adjacentCityIds.some((neighborId) => {
+      const neighbor = state.cities[neighborId];
+      if (neighbor === undefined || neighbor.factionId === state.playerFactionId || neighbor.factionId === null) return false;
+      const relation = state.diplomacy.find((rel) =>
+        (rel.factionA === state.playerFactionId && rel.factionB === neighbor.factionId)
+        || (rel.factionB === state.playerFactionId && rel.factionA === neighbor.factionId),
+      )?.status;
+      return relation === undefined || relation === "hostile";
+    }),
+  );
+  return hasHostileFrontier ? "strategy-tension" : "strategy-peace";
+}
+
+export interface AudioManifestEntry {
+  readonly file: string;
+  readonly title?: string | undefined;
+  readonly author?: string | undefined;
+  readonly sourceUrl?: string | undefined;
+  readonly license?: string | undefined;
+  readonly edited?: boolean | undefined;
+  readonly editNote?: string | undefined;
+}
+
+export interface AudioManifest {
+  readonly version: number;
+  readonly bgm: Readonly<Partial<Record<BgmSlot, AudioManifestEntry>>>;
+  readonly sfx: Readonly<Partial<Record<SfxSlot, AudioManifestEntry>>>;
+}
+
+export interface CustomBgmEntry {
+  readonly file: string;
+  readonly label?: string | undefined;
+  readonly format?: string | undefined;
+  readonly originalFile?: string | undefined;
+  readonly updatedAt?: string | undefined;
+}
+
+export interface CustomAudioManifest {
+  readonly version: number;
+  readonly bgm: Readonly<Partial<Record<BgmSlot, CustomBgmEntry>>>;
+}
+
+export interface AudioFormatProbe {
+  canPlayType(type: string): string;
+}
+
+export interface TrackCandidate {
+  readonly source: "custom" | "local" | "default" | "fallback";
+  readonly url: string;
+  readonly slot: string;
+  readonly file: string;
+  readonly title: string;
+  readonly author?: string | undefined;
+  readonly license?: string | undefined;
+  readonly sourceUrl?: string | undefined;
+}
+
+export interface ActiveTrackSnapshot {
+  readonly slot: BgmSlot;
+  readonly source: TrackCandidate["source"];
+  readonly title: string;
+  readonly file: string;
+  readonly author?: string | undefined;
+  readonly license?: string | undefined;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function isSafeRelativeAudioFile(file: string): boolean {
+  return file.length > 0 && !file.startsWith("/") && !file.includes("..") && !/^[a-z]+:/i.test(file);
+}
+
+function parseManifestEntry(raw: unknown): AudioManifestEntry | null {
+  if (!isPlainRecord(raw)) return null;
+  const file = readOptionalString(raw.file);
+  if (file === undefined || !isSafeRelativeAudioFile(file)) return null;
+  return {
+    file,
+    title: readOptionalString(raw.title),
+    author: readOptionalString(raw.author),
+    sourceUrl: readOptionalString(raw.sourceUrl),
+    license: readOptionalString(raw.license),
+    edited: typeof raw.edited === "boolean" ? raw.edited : undefined,
+    editNote: readOptionalString(raw.editNote),
+  };
+}
+
+/** Validates and parses the bundled default `audio-manifest.json` payload. */
+export function parseAudioManifest(raw: unknown): AudioManifest | null {
+  if (!isPlainRecord(raw)) return null;
+  const bgm: Partial<Record<BgmSlot, AudioManifestEntry>> = {};
+  const sfx: Partial<Record<SfxSlot, AudioManifestEntry>> = {};
+  if (isPlainRecord(raw.bgm)) {
+    for (const slot of BGM_SLOTS) {
+      const entry = parseManifestEntry(raw.bgm[slot]);
+      if (entry !== null) bgm[slot] = entry;
+    }
+  }
+  if (isPlainRecord(raw.sfx)) {
+    for (const slot of SFX_SLOTS) {
+      const entry = parseManifestEntry(raw.sfx[slot]);
+      if (entry !== null) sfx[slot] = entry;
+    }
+  }
+  return {
+    version: typeof raw.version === "number" && Number.isFinite(raw.version) ? raw.version : 1,
+    bgm,
+    sfx,
+  };
+}
+
+/** Validates and parses the optional BYOM `custom-audio-manifest.json` override file. */
+export function parseCustomAudioManifest(raw: unknown): CustomAudioManifest | null {
+  if (!isPlainRecord(raw)) return null;
+  const bgm: Partial<Record<BgmSlot, CustomBgmEntry>> = {};
+  if (isPlainRecord(raw.bgm)) {
+    for (const slot of BGM_SLOTS) {
+      const item = raw.bgm[slot];
+      if (!isPlainRecord(item)) continue;
+      const file = readOptionalString(item.file);
+      if (file === undefined || !isSafeRelativeAudioFile(file)) continue;
+      bgm[slot] = {
+        file,
+        label: readOptionalString(item.label),
+        format: readOptionalString(item.format),
+        originalFile: readOptionalString(item.originalFile),
+        updatedAt: readOptionalString(item.updatedAt),
+      };
+    }
+  }
+  return {
+    version: typeof raw.version === "number" && Number.isFinite(raw.version) ? raw.version : 1,
+    bgm,
+  };
+}
+
+const FORMAT_MIME_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
+  mp3: ["audio/mpeg", "audio/mp3"],
+  wav: ["audio/wav", 'audio/wav; codecs="1"'],
+  ogg: ['audio/ogg; codecs="vorbis"', "audio/ogg"],
+  m4a: ["audio/mp4", "audio/aac"],
+  aac: ["audio/aac", "audio/mp4"],
+  flac: ["audio/flac"],
+  webm: ['audio/webm; codecs="opus"', "audio/webm"],
+};
+
+/** Checks whether the runtime audio element/WebView reports support for a custom file format. */
+export function canPlayAudioFormat(fileOrFormat: string, probe?: AudioFormatProbe | null): boolean {
+  const normalized = fileOrFormat.trim().toLowerCase();
+  const ext = normalized.includes(".") ? normalized.split(".").pop() ?? "" : normalized;
+  const mimes = FORMAT_MIME_CANDIDATES[ext];
+  if (mimes === undefined) return false;
+  if (probe == null) return ext === "mp3" || ext === "wav" || ext === "ogg";
+  return mimes.some((mime) => probe.canPlayType(mime) !== "");
+}
+
+function joinAudioPath(baseUrl: string, relativePath: string): string {
+  const normalizedBase = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+  return `${normalizedBase}audio/${relativePath}`;
+}
+
+/** Builds ordered BGM track candidates: BYOM custom override -> bundled manifest -> legacy fallback. */
+export function resolveBgmCandidates(
+  slot: BgmSlot,
+  baseUrl: string,
+  defaultManifest: AudioManifest | null,
+  customManifest: CustomAudioManifest | null,
+  probe?: AudioFormatProbe | null,
+  legacyLocalUrl?: string,
+): readonly TrackCandidate[] {
+  const candidates: TrackCandidate[] = [];
+  const seenUrls = new Set<string>();
+  const push = (candidate: TrackCandidate) => {
+    if (seenUrls.has(candidate.url)) return;
+    seenUrls.add(candidate.url);
+    candidates.push(candidate);
+  };
+
+  const custom = customManifest?.bgm[slot];
+  if (custom !== undefined && canPlayAudioFormat(custom.format ?? custom.file, probe)) {
+    const relative = custom.file.startsWith("custom/") ? custom.file : `custom/${custom.file}`;
+    push({
+      source: "custom",
+      url: joinAudioPath(baseUrl, relative),
+      slot,
+      file: custom.file,
+      title: custom.label ?? custom.file,
+      license: "사용자 지정(BYOM)",
+    });
+  }
+
+  if (legacyLocalUrl !== undefined) {
+    push({
+      source: "local",
+      url: legacyLocalUrl,
+      slot,
+      file: legacyLocalUrl.split("/").pop() ?? legacyLocalUrl,
+      title: slot,
+      license: "로컬 음원",
+    });
+  }
+
+  const bundled = defaultManifest?.bgm[slot];
+  if (bundled !== undefined) {
+    push({
+      source: "default",
+      url: joinAudioPath(baseUrl, bundled.file),
+      slot,
+      file: bundled.file,
+      title: bundled.title ?? slot,
+      author: bundled.author,
+      license: bundled.license,
+      sourceUrl: bundled.sourceUrl,
+    });
+  }
+
+  push({
+    source: "fallback",
+    url: joinAudioPath(baseUrl, `${slot}.mp3`),
+    slot,
+    file: `${slot}.mp3`,
+    title: slot,
+  });
+
+  const legacyFile = BGM_LEGACY_FILES[slot];
+  push({
+    source: "fallback",
+    url: joinAudioPath(baseUrl, legacyFile),
+    slot,
+    file: legacyFile,
+    title: slot,
+  });
+
+  return candidates;
+}
+
+/** Builds ordered SFX track candidates: bundled manifest -> canonical slot mp3 -> legacy fallback. */
+export function resolveSfxCandidates(
+  cue: AudioCue,
+  baseUrl: string,
+  defaultManifest: AudioManifest | null,
+): readonly TrackCandidate[] {
+  const slot = resolveSfxSlot(cue);
+  const candidates: TrackCandidate[] = [];
+  const seenUrls = new Set<string>();
+  const push = (candidate: TrackCandidate) => {
+    if (seenUrls.has(candidate.url)) return;
+    seenUrls.add(candidate.url);
+    candidates.push(candidate);
+  };
+
+  const bundled = defaultManifest?.sfx[slot];
+  if (bundled !== undefined) {
+    push({
+      source: "default",
+      url: joinAudioPath(baseUrl, bundled.file),
+      slot,
+      file: bundled.file,
+      title: bundled.title ?? slot,
+      author: bundled.author,
+      license: bundled.license,
+      sourceUrl: bundled.sourceUrl,
+    });
+  }
+
+  if (cue !== slot) {
+    push({
+      source: "fallback",
+      url: joinAudioPath(baseUrl, `${cue}.mp3`),
+      slot,
+      file: `${cue}.mp3`,
+      title: cue,
+    });
+  }
+
+  push({
+    source: "fallback",
+    url: joinAudioPath(baseUrl, `${slot}.mp3`),
+    slot,
+    file: `${slot}.mp3`,
+    title: slot,
+  });
+
+  const legacyFile = SFX_LEGACY_FILES[slot];
+  push({
+    source: "fallback",
+    url: joinAudioPath(baseUrl, legacyFile),
+    slot,
+    file: legacyFile,
+    title: slot,
+  });
+
+  return candidates;
 }
 
 const localMusic = typeof import.meta.glob === "function"
@@ -118,43 +609,158 @@ const battleMusic = localMusic["./audio-local/echoes_of_lumen-battle-cinematic-h
 const nonBattleMusic = localMusic["./audio-local/nastelbom-asian-asian-china-chinese-music-452940.mp3"];
 
 interface PlayingTrack {
-  readonly mode: MusicMode;
+  readonly mode: BgmSlot;
   readonly source: AudioBufferSourceNode;
   readonly gain: GainNode;
+  readonly snapshot: ActiveTrackSnapshot;
 }
 
 export class CampaignAudio {
   private context: AudioContext | null = null;
   private musicOutput: GainNode | null = null;
   private effectsOutput: GainNode | null = null;
-  private readonly buffers = new Map<string, Promise<AudioBuffer>>();
-  private readonly lastPlayedAt = new Map<Sound, number>();
+  private readonly buffers = new Map<string, Promise<{ readonly buffer: AudioBuffer; readonly candidate: TrackCandidate }>>();
+  private readonly lastPlayedAt = new Map<AudioCue, number>();
+  private readonly lastCategoryPlayedAt = new Map<SfxCategory, number>();
+  private readonly activeCategoryVoices = new Map<SfxCategory, number>();
+  private readonly fadingTracks = new Set<PlayingTrack>();
+  private readonly listeners = new Set<() => void>();
+  private activeVoices = 0;
   private current: PlayingTrack | null = null;
-  private loading: MusicMode | null = null;
-  private ended: MusicMode | null = null;
-  private mode: MusicMode = nonBattleMusic === undefined ? "title" : "strategy";
+  private loading: BgmSlot | null = null;
+  private ended: BgmSlot | null = null;
+  private mode: BgmSlot = nonBattleMusic === undefined ? "title" : "strategy-peace";
   private settings = defaultSettings;
   private gesture = 0;
   private consumedGesture = -1;
+  private defaultManifestPromise: Promise<AudioManifest | null> | null = null;
+  private customManifestPromise: Promise<CustomAudioManifest | null> | null = null;
+  private activeSnapshot: ActiveTrackSnapshot | null = null;
+  private formatProbe: AudioFormatProbe | null | undefined = undefined;
 
-  constructor(private readonly now: () => number = () => globalThis.performance?.now() ?? Date.now()) {}
+  constructor(
+    private readonly now: () => number = () => globalThis.performance?.now() ?? Date.now(),
+    private readonly random: () => number = () => Math.random(),
+  ) {}
 
-  private buffer(context: AudioContext, track: MusicMode | Sound): Promise<AudioBuffer> {
-    const cached = this.buffers.get(track);
+  private baseUrl(): string {
+    return typeof import.meta.env?.BASE_URL === "string" ? import.meta.env.BASE_URL : "/";
+  }
+
+  private getFormatProbe(): AudioFormatProbe | null {
+    if (this.formatProbe !== undefined) return this.formatProbe;
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      this.formatProbe = null;
+      return null;
+    }
+    try {
+      this.formatProbe = document.createElement("audio");
+    } catch {
+      this.formatProbe = null;
+    }
+    return this.formatProbe;
+  }
+
+  private async fetchManifestJson(url: string): Promise<unknown> {
+    if (typeof fetch !== "function") return null;
+    try {
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) return null;
+      return await response.json();
+    } catch {
+      return null;
+    }
+  }
+
+  private loadDefaultManifest(): Promise<AudioManifest | null> {
+    if (this.defaultManifestPromise === null) {
+      this.defaultManifestPromise = this.fetchManifestJson(joinAudioPath(this.baseUrl(), "audio-manifest.json"))
+        .then((raw) => parseAudioManifest(raw))
+        .catch(() => null);
+    }
+    return this.defaultManifestPromise;
+  }
+
+  private loadCustomManifest(): Promise<CustomAudioManifest | null> {
+    if (this.customManifestPromise === null) {
+      this.customManifestPromise = this.fetchManifestJson(joinAudioPath(this.baseUrl(), "custom/custom-audio-manifest.json"))
+        .then((raw) => parseCustomAudioManifest(raw))
+        .catch(() => null);
+    }
+    return this.customManifestPromise;
+  }
+
+  /** Reloads optional BYOM overrides and clears cached buffers when user files change. */
+  public reloadManifests(): void {
+    this.customManifestPromise = null;
+    this.buffers.clear();
+    this.refreshMusic();
+  }
+
+  public getTrackSnapshot(): ActiveTrackSnapshot | null {
+    return this.activeSnapshot;
+  }
+
+  public subscribeTrackSnapshot(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private publishSnapshot(snapshot: ActiveTrackSnapshot | null): void {
+    this.activeSnapshot = snapshot;
+    for (const listener of this.listeners) listener();
+  }
+
+  private async decodeCandidates(
+    context: AudioContext,
+    cacheKey: string,
+    loadCandidates: () => Promise<readonly TrackCandidate[]>,
+  ): Promise<{ readonly buffer: AudioBuffer; readonly candidate: TrackCandidate }> {
+    const cached = this.buffers.get(cacheKey);
     if (cached !== undefined) return cached;
-    const original = `${import.meta.env.BASE_URL}audio/${track}.mp3`;
-    const custom = track === "battle" ? battleMusic : track === "strategy" ? nonBattleMusic : undefined;
-    const decodeTrack = (url: string) => fetch(url).then((response) => {
-      if (!response.ok) throw new Error(`Audio file '${track}' is unavailable.`);
-      return response.arrayBuffer();
-    }).then((data) => context.decodeAudioData(data));
-    const request = (custom === undefined ? decodeTrack(original) : decodeTrack(custom).catch(() => decodeTrack(original)))
-      .catch((error: unknown) => {
-        if (this.buffers.get(track) === request) this.buffers.delete(track);
-        throw error;
-      });
-    this.buffers.set(track, request);
+
+    const request = loadCandidates().then(async (candidates) => {
+      for (const candidate of candidates) {
+        try {
+          const response = await fetch(candidate.url);
+          if (!response.ok) continue;
+          const data = await response.arrayBuffer();
+          const buffer = await context.decodeAudioData(data);
+          return { buffer, candidate };
+        } catch {
+          // Try the next fallback candidate cleanly without surfacing an unhandled rejection.
+        }
+      }
+      throw new Error(`Audio track '${cacheKey}' is unavailable.`);
+    }).catch((error: unknown) => {
+      if (this.buffers.get(cacheKey) === request) this.buffers.delete(cacheKey);
+      throw error;
+    });
+
+    this.buffers.set(cacheKey, request);
     return request;
+  }
+
+  private bgmBuffer(context: AudioContext, slot: BgmSlot): Promise<{ readonly buffer: AudioBuffer; readonly candidate: TrackCandidate }> {
+    return this.decodeCandidates(context, `bgm:${slot}`, async () => {
+      const [defaultManifest, customManifest] = await Promise.all([
+        this.loadDefaultManifest(),
+        this.loadCustomManifest(),
+      ]);
+      const legacyLocalUrl = slot === "battle-field" || slot === "battle-siege"
+        ? battleMusic
+        : slot === "strategy-peace" || slot === "strategy-tension" || slot === "diplomacy" || slot === "title"
+          ? nonBattleMusic
+          : undefined;
+      return resolveBgmCandidates(slot, this.baseUrl(), defaultManifest, customManifest, this.getFormatProbe(), legacyLocalUrl);
+    });
+  }
+
+  private sfxBuffer(context: AudioContext, cue: AudioCue): Promise<{ readonly buffer: AudioBuffer; readonly candidate: TrackCandidate }> {
+    return this.decodeCandidates(context, `sfx:${cue}`, async () => {
+      const defaultManifest = await this.loadDefaultManifest();
+      return resolveSfxCandidates(cue, this.baseUrl(), defaultManifest);
+    });
   }
 
   public setSettings(settings: PresentationSettings): void {
@@ -165,9 +771,10 @@ export class CampaignAudio {
   }
 
   public setMode(mode: MusicMode): void {
-    if (nonBattleMusic !== undefined && (mode === "title" || mode === "diplomacy")) mode = "strategy";
-    if (mode === this.mode) return;
-    this.mode = mode;
+    let slot = normalizeBgmSlot(mode);
+    if (nonBattleMusic !== undefined && (slot === "title" || slot === "diplomacy")) slot = "strategy-peace";
+    if (slot === this.mode) return;
+    this.mode = slot;
     this.ended = null;
     this.refreshMusic();
   }
@@ -201,18 +808,48 @@ export class CampaignAudio {
     this.consumedGesture = this.gesture;
   }
 
-  public play(sound: Sound): void {
+  public play(sound: AudioCue): void {
     const context = this.context;
     const output = this.effectsOutput;
-    if (context === null || output === null || document.hidden || !this.settings.effects || this.settings.effectsVolume === 0) return;
+    if (context === null || output === null || (typeof document !== "undefined" && document.hidden)
+      || !this.settings.effects || this.settings.effectsVolume === 0) return;
     const timestamp = this.now();
-    if (!canPlaySound(sound, timestamp, this.lastPlayedAt)) return;
+    if (!canPlaySound(sound, timestamp, this.lastPlayedAt, {
+      speed: this.settings.speed,
+      lastCategoryPlayedAt: this.lastCategoryPlayedAt,
+      activeVoices: this.activeVoices,
+      activeCategoryVoices: this.activeCategoryVoices,
+    })) return;
+
+    const slot = resolveSfxSlot(sound);
+    const category = sfxCategory(slot);
     this.lastPlayedAt.set(sound, timestamp);
-    void this.buffer(context, sound).then((buffer) => {
-      if (this.context !== context || context.state !== "running" || document.hidden || !this.settings.effects) return;
+    this.lastPlayedAt.set(slot, timestamp);
+    this.lastCategoryPlayedAt.set(category, timestamp);
+
+    void this.sfxBuffer(context, sound).then(({ buffer }) => {
+      if (this.context !== context || context.state !== "running" || (typeof document !== "undefined" && document.hidden)
+        || !this.settings.effects) return;
+      if (this.activeVoices >= SFX_MAX_POLYPHONY || (this.activeCategoryVoices.get(category) ?? 0) >= SFX_CATEGORY_POLYPHONY[category]) {
+        return;
+      }
       const source = context.createBufferSource();
       source.buffer = buffer;
+      if (source.playbackRate !== undefined) {
+        source.playbackRate.value = nextSfxPitchRate(slot, this.random());
+      }
       source.connect(output);
+      this.activeVoices += 1;
+      this.activeCategoryVoices.set(category, (this.activeCategoryVoices.get(category) ?? 0) + 1);
+      let released = false;
+      const releaseVoice = () => {
+        if (released) return;
+        released = true;
+        this.activeVoices = Math.max(0, this.activeVoices - 1);
+        this.activeCategoryVoices.set(category, Math.max(0, (this.activeCategoryVoices.get(category) ?? 1) - 1));
+        source.disconnect();
+      };
+      source.onended = releaseVoice;
       source.start();
     }).catch(() => undefined);
   }
@@ -224,17 +861,32 @@ export class CampaignAudio {
     void action.then(() => this.refreshMusic()).catch(() => undefined);
   }
 
+  private fadeOutTrack(track: PlayingTrack, now: number, fadeSeconds: number): void {
+    this.fadingTracks.add(track);
+    track.gain.gain.cancelScheduledValues(now);
+    track.gain.gain.setValueAtTime(track.gain.gain.value, now);
+    track.gain.gain.linearRampToValueAtTime(0, now + fadeSeconds);
+    try {
+      track.source.stop(now + fadeSeconds);
+    } catch {
+      this.fadingTracks.delete(track);
+    }
+  }
+
   private refreshMusic(): void {
     const context = this.context;
     const output = this.musicOutput;
     const mode = this.mode;
-    if (context === null || output === null || context.state !== "running" || document.hidden
+    const hidden = typeof document !== "undefined" && document.hidden;
+    if (context === null || output === null || context.state !== "running" || hidden
       || !this.settings.music || this.settings.musicVolume === 0 || this.current?.mode === mode
       || this.loading === mode || this.ended === mode) return;
     this.loading = mode;
-    void this.buffer(context, mode).then((buffer) => {
-      if (this.context !== context || this.mode !== mode || this.current?.mode === mode || !this.settings.music || document.hidden) return;
+    void this.bgmBuffer(context, mode).then(({ buffer, candidate }) => {
+      const stillHidden = typeof document !== "undefined" && document.hidden;
+      if (this.context !== context || this.mode !== mode || this.current?.mode === mode || !this.settings.music || stillHidden) return;
       const previous = this.current;
+      const fadeSeconds = previous !== null ? BGM_CROSSFADE_SECONDS : BGM_INITIAL_FADE_SECONDS;
       const source = context.createBufferSource();
       const gain = context.createGain();
       source.buffer = buffer;
@@ -243,12 +895,22 @@ export class CampaignAudio {
       gain.connect(output);
       const now = context.currentTime;
       gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(1, now + 0.25);
-      const playing = { mode, source, gain };
+      gain.gain.linearRampToValueAtTime(1, now + fadeSeconds);
+      const snapshot: ActiveTrackSnapshot = {
+        slot: mode,
+        source: candidate.source,
+        title: candidate.title,
+        file: candidate.file,
+        author: candidate.author,
+        license: candidate.license,
+      };
+      const playing: PlayingTrack = { mode, source, gain, snapshot };
       this.current = playing;
+      this.publishSnapshot(snapshot);
       source.onended = () => {
         source.disconnect();
         gain.disconnect();
+        this.fadingTracks.delete(playing);
         if (this.current === playing) {
           this.current = null;
           this.ended = mode;
@@ -256,10 +918,7 @@ export class CampaignAudio {
       };
       source.start();
       if (previous !== null) {
-        previous.gain.gain.cancelScheduledValues(now);
-        previous.gain.gain.setValueAtTime(previous.gain.gain.value, now);
-        previous.gain.gain.linearRampToValueAtTime(0, now + 0.25);
-        previous.source.stop(now + 0.25);
+        this.fadeOutTrack(previous, now, fadeSeconds);
       }
     }).catch(() => undefined).finally(() => {
       if (this.loading === mode) this.loading = null;
@@ -271,9 +930,13 @@ export class CampaignAudio {
     this.context = null;
     if (context !== null && context.state !== "closed") void context.close().catch(() => undefined);
     this.buffers.clear();
+    this.fadingTracks.clear();
+    this.activeVoices = 0;
+    this.activeCategoryVoices.clear();
     this.current = null;
     this.loading = null;
     this.ended = null;
+    this.publishSnapshot(null);
   }
 }
 
@@ -358,10 +1021,77 @@ export function mapImpact(state: GameState, event: DomainEvent): readonly (reado
   }
 }
 
-export function commandSound(command: GameCommand): Sound {
-  if (command.type === "moveBattleUnit") return "move";
-  if (command.type === "attackBattleUnit" || command.type === "shootBattleUnit" || command.type === "useBattleTactic") return "attack";
-  return "confirm";
+/** Maps a player command to its primary immediate sound effect slot. */
+export function commandSound(command: GameCommand, events?: readonly DomainEvent[]): Sound {
+  switch (command.type) {
+    case "moveBattleUnit":
+      return "move";
+    case "attackBattleUnit": {
+      const attack = events?.find((event): event is Extract<DomainEvent, { type: "battleAttackResolved" }> =>
+        event.type === "battleAttackResolved");
+      return attack?.ranged ? "attack-ranged" : "attack-melee";
+    }
+    case "useBattleTactic":
+      return command.tactic === "fire"
+        ? "attack-fire"
+        : command.tactic === "confuse"
+          ? "status-debuff"
+          : "status-buff";
+    case "negotiate":
+    case "breakAlliance":
+    case "declareHostility":
+      return "diplomacy";
+    default:
+      return "confirm";
+  }
+}
+
+/** Derives fine-grained SFX cues from committed domain events (battle attacks, tactics, diplomacy, campaign events). */
+export function extractEventSfxCues(events: readonly DomainEvent[]): readonly SfxSlot[] {
+  const cues: SfxSlot[] = [];
+  const pushUnique = (slot: SfxSlot) => {
+    if (!cues.includes(slot)) cues.push(slot);
+  };
+  for (const event of events) {
+    switch (event.type) {
+      case "battleAttackResolved":
+        pushUnique(event.ranged ? "attack-ranged" : "attack-melee");
+        break;
+      case "battleTacticResolved":
+        if (event.tactic === "fire") {
+          pushUnique(event.success ? "attack-fire" : "reject");
+        } else if (event.tactic === "confuse") {
+          pushUnique(event.success ? "status-debuff" : "reject");
+        } else {
+          pushUnique(event.success ? "status-buff" : "reject");
+        }
+        break;
+      case "battleUnitMoved":
+        pushUnique("move");
+        break;
+      case "diplomacySucceeded":
+      case "allianceCancelled":
+      case "hostilityDeclared":
+        pushUnique("diplomacy");
+        break;
+      case "diplomacyFailed":
+        pushUnique("reject");
+        break;
+      case "generalFateResolved":
+        if (event.fate === "captured") pushUnique("event");
+        break;
+      case "prisonerResolved":
+        pushUnique(event.success ? "confirm" : "reject");
+        break;
+      case "eventTriggered":
+      case "factionEliminated":
+        pushUnique("event");
+        break;
+      default:
+        break;
+    }
+  }
+  return cues;
 }
 
 export function describeTurnBeat(command: GameCommand, before: GameState, events: readonly DomainEvent[]): TurnBeat {
@@ -406,8 +1136,17 @@ export function describeTurnBeat(command: GameCommand, before: GameState, events
       : defeated !== undefined ? "전투 종료"
       : attack !== undefined && attack.casualties > 0 ? `피해 ${attack.casualties.toLocaleString("ko-KR")}명`
       : attack !== undefined ? "전술 반응" : move !== undefined ? "부대 이동" : "전술 차례";
+    const battleSound: AudioCue | null = attack?.type === "battleAttackResolved"
+      ? (attack.ranged ? "attack-ranged" : "attack-melee")
+      : attack?.type === "battleTacticResolved"
+        ? (attack.tactic === "fire"
+          ? (attack.success ? "attack-fire" : "reject")
+          : attack.tactic === "confuse"
+            ? (attack.success ? "status-debuff" : "reject")
+            : (attack.success ? "status-buff" : "reject"))
+        : null;
     return { factionId, group: `${active.id}:${active.round}:${factionId}`, label: `${faction} · ${label}`,
-      sound: attack !== undefined ? "enemy-response" : null, duration: attack !== undefined ? 240 : move !== undefined ? 140 : defeated !== undefined ? 240 : 0,
+      sound: battleSound, duration: attack !== undefined ? 240 : move !== undefined ? 140 : defeated !== undefined ? 240 : 0,
       cityIds: [active.sourceCityId, active.targetCityId], generalIds: ids };
   }
   return { factionId: undefined, group: "strategy", label: "월간 결산", sound: null, duration: 0, cityIds: [], generalIds: [] };

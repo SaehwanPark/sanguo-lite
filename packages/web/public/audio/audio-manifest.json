@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "bgm": {
+    "title": {
+      "file": "title.mp3",
+      "title": "SanGuo Lite Title Theme (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "strategy-peace": {
+      "file": "strategy.mp3",
+      "title": "SanGuo Lite Strategy Theme (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "strategy-tension": {
+      "file": "strategy.mp3",
+      "title": "SanGuo Lite Strategy Theme (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "diplomacy": {
+      "file": "diplomacy.mp3",
+      "title": "SanGuo Lite Diplomacy Theme (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "battle-field": {
+      "file": "battle.mp3",
+      "title": "SanGuo Lite Battle Theme (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "battle-siege": {
+      "file": "battle.mp3",
+      "title": "SanGuo Lite Battle Theme (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "victory": {
+      "file": "victory.mp3",
+      "title": "SanGuo Lite Victory Fanfare (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "defeat": {
+      "file": "defeat.mp3",
+      "title": "SanGuo Lite Defeat Theme (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    }
+  },
+  "sfx": {
+    "select": {
+      "file": "select.mp3",
+      "title": "Select (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "confirm": {
+      "file": "confirm.mp3",
+      "title": "Confirm (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "reject": {
+      "file": "reject.mp3",
+      "title": "Reject (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "move": {
+      "file": "move.mp3",
+      "title": "Move (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "attack-melee": {
+      "file": "attack.mp3",
+      "title": "Attack Melee (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "attack-ranged": {
+      "file": "attack.mp3",
+      "title": "Attack Ranged (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "attack-fire": {
+      "file": "attack.mp3",
+      "title": "Attack Fire (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "status-debuff": {
+      "file": "event.mp3",
+      "title": "Status Debuff (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "status-buff": {
+      "file": "confirm.mp3",
+      "title": "Status Buff (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "event": {
+      "file": "event.mp3",
+      "title": "Event (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    },
+    "diplomacy": {
+      "file": "confirm.mp3",
+      "title": "Diplomacy (Legacy Synth)",
+      "author": "SanGuo Lite",
+      "license": "CC0",
+      "edited": false
+    }
+  }
+}
