@@ -5,10 +5,15 @@ import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
 import { beginMonthClose, nextMonthCommand, planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
 import {
   REWARD_GENERAL_GOLD,
+  estimateBattleAttackCasualties,
+  estimateBattleFireCasualties,
   estimateCityImprovementIncomeChange,
   estimateDiplomacySuccessChance,
+  estimateMarchFoodCost,
   estimatePrisonerRecruitChance,
+  expeditionSupplyExcessHops,
   isPlayerInvolvedBattleSummary,
+  listBattleTargets,
   listLegalCommands,
   listRecruitableTroopCounts,
   planStrategyPolicy,
@@ -17,6 +22,12 @@ import {
   previewNegotiation,
   stepGame,
 } from "../../../dist/packages/core/src/game.js";
+import {
+  analyzeEnvelopment,
+  effectiveLanchesterTroops,
+  lanchesterAlpha,
+  moraleCohesionMultiplier,
+} from "../../../dist/packages/core/src/battle-map.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { assessStrategyPolicies, strategySearchDepth } from "../../../dist/packages/core/src/strategy.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
@@ -1411,4 +1422,216 @@ test("loyalty reward, key retainers max 3, quarterly bonus, and advisor auto-rew
   assert.ok(aiMonthCmd !== null && aiMonthCmd.command.type === "aiAction");
   assert.equal(aiMonthCmd.command.factionId, "fac_yuan");
   assert.equal(aiMonthCmd.command.command.type, "resolvePrisoner");
+});
+
+test("Lanchester normalization, morale cohesion collapse, and reason tags apply consistently in preview and combat", () => {
+  assert.equal(effectiveLanchesterTroops(1_000, lanchesterAlpha("hill", false)), 1_000);
+  assert.equal(effectiveLanchesterTroops(1_000, lanchesterAlpha("plain", false)), 1_000);
+  assert.ok(
+    effectiveLanchesterTroops(5_000, lanchesterAlpha("plain", false))
+      > effectiveLanchesterTroops(5_000, lanchesterAlpha("hill", false)),
+  );
+  assert.ok(
+    effectiveLanchesterTroops(5_000, lanchesterAlpha("plain", true))
+      > effectiveLanchesterTroops(5_000, lanchesterAlpha("plain", false)),
+  );
+  assert.equal(moraleCohesionMultiplier(45), 1);
+  assert.ok(Math.abs(moraleCohesionMultiplier(25) - 0.85) < 1e-9);
+  assert.ok(moraleCohesionMultiplier(10) < 0.65);
+
+  const initial = createInitialState(scenario, "fac_cao");
+  const started = stepGame(initial, {
+    type: "march",
+    sourceCityId: "city_luoyang",
+    targetCityId: "city_ye",
+    generalId: "gen_xuhuang",
+    troops: 5_000,
+  }, createRng(15));
+  assert.equal(started.ok, true);
+
+  const baseBattle = started.nextState.battle;
+  const makeState = (attackerMorale, targetMorale, tilePos) => ({
+    ...started.nextState,
+    battle: {
+      ...baseBattle,
+      tiles: baseBattle.tiles.map((t) =>
+        t.position.q === tilePos.q && t.position.r === tilePos.r ? { ...t, terrain: "hill" } : t),
+      units: {
+        ...baseBattle.units,
+        gen_xuhuang: { ...baseBattle.units.gen_xuhuang, position: { q: 1, r: 2 }, morale: attackerMorale, actedThisRound: false },
+        gen_yuantan: { ...baseBattle.units.gen_yuantan, position: tilePos, morale: targetMorale, actedThisRound: false },
+      },
+    },
+  });
+
+  const normalHill = makeState(80, 80, { q: 2, r: 2 });
+  const shakenHill = makeState(30, 80, { q: 2, r: 2 });
+  const collapsedHill = makeState(15, 20, { q: 2, r: 2 });
+
+  const normalPreview = listBattleTargets(normalHill, "gen_xuhuang", "attackBattleUnit")[0];
+  const shakenPreview = listBattleTargets(shakenHill, "gen_xuhuang", "attackBattleUnit")[0];
+  const collapsedPreview = listBattleTargets(collapsedHill, "gen_xuhuang", "attackBattleUnit")[0];
+
+  assert.ok(shakenPreview.casualties.maximum < normalPreview.casualties.maximum);
+  assert.ok(collapsedPreview.casualties.maximum < shakenPreview.casualties.maximum);
+  assert.ok(normalPreview.reasonTags.includes("길목 방어(집중 제한)"));
+  assert.ok(shakenPreview.reasonTags.includes("사기 동요"));
+  assert.ok(collapsedPreview.reasonTags.includes("응집력 붕괴"));
+  assert.ok(collapsedPreview.reasonTags.length <= 2);
+
+  // Actual combat stays within friction preview range and applies +25% extra morale damage when target < 25 morale.
+  const execNormal = stepGame(normalHill, { type: "attackBattleUnit", attackerGeneralId: "gen_xuhuang", targetGeneralId: "gen_yuantan" }, started.nextRng);
+  const execCollapsed = stepGame(collapsedHill, { type: "attackBattleUnit", attackerGeneralId: "gen_xuhuang", targetGeneralId: "gen_yuantan" }, started.nextRng);
+  assert.equal(execNormal.ok, true);
+  assert.equal(execCollapsed.ok, true);
+  const cNorm = execNormal.events[0].casualties;
+  assert.ok(cNorm >= normalPreview.casualties.minimum && cNorm <= normalPreview.casualties.maximum);
+  const cColl = execCollapsed.events[0].casualties;
+  assert.ok(cColl >= collapsedPreview.casualties.minimum && cColl <= collapsedPreview.casualties.maximum);
+
+  const fireEstimate = estimateBattleFireCasualties(normalHill, "gen_xuhuang", "gen_yuantan");
+  assert.ok(fireEstimate !== null && fireEstimate.minimum <= fireEstimate.maximum);
+});
+
+test("non-adjacent hex envelopment detects 2-way flank and 3-way surround without manual facing", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const started = stepGame(initial, {
+    type: "march",
+    sourceCityId: "city_luoyang",
+    targetCityId: "city_ye",
+    generalId: "gen_xuhuang",
+    troops: 5_000,
+  }, createRng(21));
+  const battle = started.nextState.battle;
+  const targetPos = { q: 2, r: 2 };
+  const makeMultiUnitBattle = (positions, confusedFirst = false) => ({
+    ...started.nextState,
+    battle: {
+      ...battle,
+      units: {
+        gen_yuantan: { ...battle.units.gen_yuantan, position: targetPos, troops: 8_000, morale: 90 },
+        ...Object.fromEntries(positions.map((pos, idx) => {
+          const generalId = idx === 0 ? "gen_xuhuang" : `ally_${idx}`;
+          return [
+            generalId,
+            {
+              generalId,
+              factionId: "fac_cao",
+              troops: 3_000,
+              morale: 90,
+              position: pos,
+              actedThisRound: false,
+              confusedUntilRound: idx === 1 && confusedFirst ? battle.round : null,
+            },
+          ];
+        })),
+      },
+    },
+  });
+
+  // Adjacent indices 0 (3,2) and 1 (3,1) are 60 deg apart -> NOT flanked.
+  const adjacentState = makeMultiUnitBattle([{ q: 3, r: 2 }, { q: 3, r: 1 }]);
+  assert.equal(analyzeEnvelopment(adjacentState.battle, targetPos, "fac_cao").kind, "none");
+
+  // Non-adjacent indices 0 (3,2) and 3 (1,2) -> 2-way flank (+15%, -5 morale).
+  const flankState = makeMultiUnitBattle([{ q: 3, r: 2 }, { q: 1, r: 2 }]);
+  assert.equal(analyzeEnvelopment(flankState.battle, targetPos, "fac_cao").kind, "flank");
+  const confusedFlankState = makeMultiUnitBattle([{ q: 3, r: 2 }, { q: 1, r: 2 }], true);
+  assert.equal(analyzeEnvelopment(confusedFlankState.battle, targetPos, "fac_cao").kind, "none");
+
+  // Non-adjacent indices 0 (3,2), 2 (2,1), 4 (1,3) -> 3-way surround (+25%, -10 morale).
+  const surroundState = makeMultiUnitBattle([{ q: 3, r: 2 }, { q: 2, r: 1 }, { q: 1, r: 3 }]);
+  assert.equal(analyzeEnvelopment(surroundState.battle, targetPos, "fac_cao").kind, "surround");
+
+  const baseEst = estimateBattleAttackCasualties(adjacentState, "gen_xuhuang", "gen_yuantan", false);
+  const flankEst = estimateBattleAttackCasualties(flankState, "gen_xuhuang", "gen_yuantan", false);
+  const surroundEst = estimateBattleAttackCasualties(surroundState, "gen_xuhuang", "gen_yuantan", false);
+  assert.ok(flankEst.maximum > baseEst.maximum);
+  assert.ok(surroundEst.maximum > flankEst.maximum);
+
+  const flankTarget = listBattleTargets(flankState, "gen_xuhuang", "attackBattleUnit")[0];
+  const surroundTarget = listBattleTargets(surroundState, "gen_xuhuang", "attackBattleUnit")[0];
+  assert.ok(flankTarget.reasonTags.includes("양면 협공(+15%)"));
+  assert.ok(surroundTarget.reasonTags.includes("포위 섬멸(+25%)"));
+
+  const baseHit = stepGame(
+    adjacentState,
+    { type: "attackBattleUnit", attackerGeneralId: "gen_xuhuang", targetGeneralId: "gen_yuantan" },
+    createRng(5),
+  );
+  const flankHit = stepGame(
+    flankState,
+    { type: "attackBattleUnit", attackerGeneralId: "gen_xuhuang", targetGeneralId: "gen_yuantan" },
+    createRng(5),
+  );
+  assert.ok(flankHit.events[0].moraleLoss >= baseHit.events[0].moraleLoss + 5);
+});
+
+test("expedition supply distance and battle carryover apply food surcharge, efficiency decay, and morale loss", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  // Setup a 3-hop chain from capital: city_xuchang (capital) -> city_chenliu (1 hop) -> city_luoyang (2 hops) -> city_ye (hostile)
+  const realmState = {
+    ...initial,
+    campaignRules: { ...initial.campaignRules, strategy: "realm" },
+    factions: {
+      ...initial.factions,
+      fac_cao: { ...initial.factions.fac_cao, capitalCityId: "city_xuchang", food: 20_000 },
+    },
+    cities: {
+      ...initial.cities,
+      city_xuchang: { ...initial.cities.city_xuchang, factionId: "fac_cao", isSupplied: true },
+      city_chenliu: { ...initial.cities.city_chenliu, factionId: "fac_cao", isSupplied: true },
+      city_luoyang: { ...initial.cities.city_luoyang, factionId: "fac_cao", isSupplied: true, troops: 10_000 },
+      city_ye: { ...initial.cities.city_ye, factionId: "fac_yuan", isSupplied: true, troops: 5_000 },
+    },
+  };
+
+  assert.equal(expeditionSupplyExcessHops(realmState, "fac_cao", "city_xuchang"), 0);
+  const luoyangExcess = expeditionSupplyExcessHops(realmState, "fac_cao", "city_luoyang");
+  assert.ok(luoyangExcess >= 1);
+  assert.ok(
+    estimateMarchFoodCost(realmState, "city_luoyang", "city_ye", 5_000)
+      > estimateMarchFoodCost(realmState, "city_xuchang", "city_luoyang", 5_000),
+  );
+
+  // With 1 month of carryover against city_ye, food cost increases +10% and attacker starts with -4 morale.
+  const monthKeyNow = realmState.year * 12 + realmState.month;
+  const carryoverState = {
+    ...realmState,
+    expeditionCarryover: { "fac_cao:city_ye": { months: 1, lastMonthKey: monthKeyNow - 1 } },
+  };
+  assert.ok(
+    estimateMarchFoodCost(carryoverState, "city_luoyang", "city_ye", 5_000)
+      > estimateMarchFoodCost(realmState, "city_luoyang", "city_ye", 5_000),
+  );
+  const marched = stepGame(carryoverState, {
+    type: "march",
+    sourceCityId: "city_luoyang",
+    targetCityId: "city_ye",
+    generalId: "gen_xuhuang",
+    troops: 5_000,
+  }, createRng(10));
+  assert.equal(marched.ok, true);
+  assert.equal(marched.nextState.battle.carryoverMonths, 1);
+  assert.equal(marched.nextState.battle.expeditionExcessHops, luoyangExcess);
+  assert.equal(
+    marched.nextState.battle.units.gen_xuhuang.morale,
+    Math.max(1, realmState.cities.city_luoyang.morale - 4),
+  );
+  // Defender is supplied so exempt from carryover morale penalty.
+  assert.equal(marched.nextState.battle.units.gen_yuantan.morale, realmState.cities.city_ye.morale);
+
+  const positioned = {
+    ...marched.nextState,
+    battle: {
+      ...marched.nextState.battle,
+      units: {
+        ...marched.nextState.battle.units,
+        gen_xuhuang: { ...marched.nextState.battle.units.gen_xuhuang, position: { q: 1, r: 2 } },
+        gen_yuantan: { ...marched.nextState.battle.units.gen_yuantan, position: { q: 2, r: 2 } },
+      },
+    },
+  };
+  const targetPreview = listBattleTargets(positioned, "gen_xuhuang", "attackBattleUnit")[0];
+  assert.ok(targetPreview.reasonTags.includes("원정 보급 부담"));
 });

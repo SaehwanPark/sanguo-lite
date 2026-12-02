@@ -40,6 +40,7 @@ export interface ReplayDocument {
   readonly diplomacyRetryRulesVersion?: 1;
   readonly prisonerLoyaltyRulesVersion?: 1;
   readonly battleObjectiveRulesVersion?: 1;
+  readonly simulationModelingRulesVersion?: 1;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];

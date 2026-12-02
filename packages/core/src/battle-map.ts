@@ -1,6 +1,8 @@
-import type { BattleState, BattleTerrain, BattleUnit, FormationBattle, GameCommand, GameState, GeneralId, HexCoordinate } from "./model.js";
+import type { BattleState, BattleTerrain, BattleUnit, FactionId, FormationBattle, GameCommand, GameState, GeneralId, HexCoordinate } from "./model.js";
+import { MODELING_CONFIG } from "./modeling-config.js";
 
 type BattleMove = Extract<GameCommand, { type: "moveBattleUnit" }>;
+export type EnvelopmentKind = "none" | "flank" | "surround";
 
 /** Returns the victory objective tile (main castle) for a formation battle. */
 export function findVictoryObjective(formation: FormationBattle | undefined): HexCoordinate | undefined {
@@ -19,15 +21,98 @@ export function hexDistance(left: HexCoordinate, right: HexCoordinate): number {
   return Math.max(Math.abs(left.q - right.q), Math.abs(left.r - right.r), Math.abs(left.q + left.r - right.q - right.r));
 }
 
+/**
+ * Returns the 6 axial neighbors ordered continuously around the center hex (60-degree steps)
+ * so direction index distance >= 2 represents non-adjacent flanking angles (>= 120 degrees).
+ */
 function adjacentHexes(position: HexCoordinate): HexCoordinate[] {
   return [
     { q: position.q + 1, r: position.r },
-    { q: position.q - 1, r: position.r },
-    { q: position.q, r: position.r + 1 },
-    { q: position.q, r: position.r - 1 },
     { q: position.q + 1, r: position.r - 1 },
+    { q: position.q, r: position.r - 1 },
+    { q: position.q - 1, r: position.r },
     { q: position.q - 1, r: position.r + 1 },
+    { q: position.q, r: position.r + 1 },
   ];
+}
+
+/** Returns the Lanchester exponent alpha for the target terrain and attack mode. */
+export function lanchesterAlpha(terrain: BattleTerrain, ranged: boolean): number {
+  const { alpha } = MODELING_CONFIG.combat.lanchester;
+  if (ranged) return alpha.ranged;
+  if (terrain === "hill" || terrain === "fort") return alpha.narrowMelee;
+  if (terrain === "forest" || terrain === "river") return alpha.restrictedMelee;
+  return alpha.openMelee;
+}
+
+/** Normalizes troop strength using N_ref * (max(1, N) / N_ref)^alpha. */
+export function effectiveLanchesterTroops(troops: number, alpha: number): number {
+  const { referenceTroops } = MODELING_CONFIG.combat.lanchester;
+  return referenceTroops * Math.pow(Math.max(1, troops) / referenceTroops, alpha);
+}
+
+/**
+ * Evaluates unit combat efficiency from morale cohesion:
+ * normal (>= 40) = 1.0, shaken (25..39) = linear 0.85..1.0, collapse (< 25) = nonlinear drop.
+ */
+export function moraleCohesionMultiplier(morale: number): number {
+  const {
+    normalThreshold,
+    shakenThreshold,
+    shakenMinEfficiency,
+    collapseFloorEfficiency,
+    collapseCurveWeight,
+  } = MODELING_CONFIG.combat.moraleCohesion;
+  if (morale >= normalThreshold) return 1;
+  if (morale >= shakenThreshold) {
+    const span = normalThreshold - shakenThreshold;
+    return shakenMinEfficiency + (1 - shakenMinEfficiency) * ((morale - shakenThreshold) / span);
+  }
+  const ratio = Math.max(0, morale) / shakenThreshold;
+  return collapseFloorEfficiency + collapseCurveWeight * ratio * ratio;
+}
+
+/**
+ * Counts mutually non-adjacent hex directions around targetPosition held by active units of attackingFactionId
+ * to detect 2-direction flank or 3-direction surround without manual unit facing.
+ */
+export function analyzeEnvelopment(
+  battle: BattleState,
+  targetPosition: HexCoordinate,
+  attackingFactionId: FactionId,
+): { readonly kind: EnvelopmentKind; readonly directions: number } {
+  const activeHexKeys = new Set(
+    Object.values(battle.units)
+      .filter((unit) =>
+        unit.factionId === attackingFactionId
+        && unit.troops > 0
+        && unit.morale > 0
+        && unit.confusedUntilRound !== battle.round)
+      .map((unit) => coordinateKey(unit.position)),
+  );
+  const neighbors = adjacentHexes(targetPosition);
+  let occupiedMask = 0;
+  for (let index = 0; index < neighbors.length; index += 1) {
+    if (activeHexKeys.has(coordinateKey(neighbors[index]!))) {
+      occupiedMask |= 1 << index;
+    }
+  }
+  if (occupiedMask === 0) return { kind: "none", directions: 0 };
+
+  let maxIndependent = 0;
+  for (let subset = 1; subset < 64; subset += 1) {
+    if ((subset & occupiedMask) !== subset) continue;
+    const rotated = ((subset << 1) | (subset >>> 5)) & 0b111111;
+    if ((subset & rotated) !== 0) continue;
+    let count = 0;
+    for (let bit = subset; bit !== 0; bit &= bit - 1) count += 1;
+    if (count > maxIndependent) maxIndependent = count;
+  }
+
+  return {
+    kind: maxIndependent >= 3 ? "surround" : maxIndependent === 2 ? "flank" : "none",
+    directions: maxIndependent,
+  };
 }
 
 function battleMovementRange(state: GameState, generalId: GeneralId): number {

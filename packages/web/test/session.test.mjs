@@ -391,7 +391,7 @@ test("direct defense resumes the exact remaining month in the browser and MCP", 
   assert.equal(browser.monthProgress.marched, true);
   await reopen();
 
-  for (let turn = 0; browser.state.phase === "battle" && turn < 40; turn += 1) {
+  for (let turn = 0; browser.state.phase === "battle" && turn < 80; turn += 1) {
     run({ type: "waitBattleUnit", generalId: browser.state.battle.defenderGeneralId });
   }
   assert.equal(browser.state.phase, "strategy");

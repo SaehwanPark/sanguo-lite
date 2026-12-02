@@ -229,6 +229,8 @@ export interface BattleState {
   readonly formation?: FormationBattle;
   readonly initialAttackerTroops: number;
   readonly initialDefenderTroops: number;
+  readonly expeditionExcessHops?: number;
+  readonly carryoverMonths?: number;
   readonly round: number;
   readonly tiles: readonly BattleTile[];
   readonly units: Readonly<Record<string, BattleUnit>>;
@@ -382,6 +384,7 @@ export interface GameState {
   readonly cityEvents?: CityEventTable;
   readonly pendingEventId: EventId | null;
   readonly pendingDecision?: PendingDecision | null;
+  readonly expeditionCarryover?: Readonly<Record<string, { readonly months: number; readonly lastMonthKey: number }>>;
   readonly advisorQuarter?: AdvisorQuarter;
   readonly quarterlyBriefing?: QuarterlyBriefing;
   readonly resolvedEventIds: readonly EventId[];

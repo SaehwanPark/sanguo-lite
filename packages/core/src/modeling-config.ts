@@ -1,0 +1,131 @@
+/**
+ * Centralized calibration constants for combat, operational logistics,
+ * domestic economy, geopolitical balance of threat, reputation, and
+ * controlled stochastic friction.
+ */
+export const MODELING_CONFIG = {
+  combat: {
+    lanchester: {
+      /** Reference unit strength so changing alpha preserves baseline scale at 1,000 troops. */
+      referenceTroops: 1_000,
+      alpha: {
+        /** Mountain/pass and fort/gate close-quarters melee restricts frontage. */
+        narrowMelee: 0.55,
+        /** Forest and river crossing melee restricts maneuver. */
+        restrictedMelee: 0.65,
+        /** Open plains melee allows broader frontage. */
+        openMelee: 0.80,
+        /** Ranged volleys concentrate fire across frontage. */
+        ranged: 0.90,
+      },
+    },
+    moraleCohesion: {
+      normalThreshold: 40,
+      shakenThreshold: 25,
+      shakenMinEfficiency: 0.85,
+      collapseFloorEfficiency: 0.55,
+      collapseCurveWeight: 0.30,
+      /** Extra incoming morale shock multiplier when unit is already collapsing (morale < 25). */
+      collapseExtraMoraleDamageMultiplier: 1.25,
+      /** Capture chance percentage-point bonus when losing unit's cohesion collapsed (morale < 25). */
+      collapseCaptureBonus: 15,
+    },
+    envelopment: {
+      flank: {
+        damageBonus: 0.15,
+        moraleShock: 5,
+      },
+      surround: {
+        damageBonus: 0.25,
+        moraleShock: 10,
+        escapePenalty: 15,
+      },
+    },
+    expeditionSupply: {
+      /** Adjacent 1-hop march from supply origin has no excess hop penalty. */
+      freeHops: 1,
+      /** Maximum excess hops counted toward supply penalties (4 excess hops = -16% efficiency). */
+      maxExcessHops: 4,
+      foodPenaltyPerExcessHop: 0.15,
+      efficiencyPenaltyPerExcessHop: 0.04,
+      maxEfficiencyPenalty: 0.16,
+      carryoverMoralePenaltyPerMonth: 4,
+      carryoverFoodPenaltyPerMonth: 0.10,
+    },
+  },
+  economy: {
+    /** Concave diminishing-returns exponent for domestic investments (0..100). */
+    diminishingReturnsGamma: 0.65,
+    recruitment: {
+      /** Morale burden per recruitment action scaled by recruit count. */
+      minMoraleCost: 3,
+      maxMoraleCost: 6,
+      /** Troop count at which maximum recruitment morale burden is reached. */
+      maxScaleTroops: 6_000,
+    },
+    standingArmyMaintenance: {
+      garrisonMultiplier: 1.0,
+      expeditionMultiplier: 1.5,
+      maxTotalMultiplier: 2.2,
+    },
+    lossOfStrengthGradient: {
+      freeHops: 2,
+      penaltyPerExcessHop: 0.05,
+      minEfficiency: 0.75,
+      mitigatedPenaltyPerExcessHop: 0.025,
+      mitigatedMinEfficiency: 0.85,
+    },
+  },
+  diplomacy: {
+    balanceOfThreat: {
+      weights: {
+        power: 0.30,
+        proximity: 0.25,
+        offense: 0.20,
+        intent: 0.25,
+      },
+      proximityScores: {
+        adjacent: 1.0,
+        twoHops: 0.5,
+        distant: 0.15,
+      },
+      hegemonThreshold: 65,
+      antiHegemonAllianceBonus: 20,
+      hegemonAlliancePenalty: -20,
+    },
+    reputation: {
+      min: 0,
+      max: 100,
+      neutral: 60,
+      deltas: {
+        allianceMaintainedQuarterly: 2,
+        prisonerReleased: 3,
+        prisonerExecuted: -5,
+        rulerExecuted: -10,
+        betrayal: -25,
+      },
+      quarterlyRegressionStep: 1,
+      diplomacySuccessPerPoint: 0.4,
+      lowReputationIntentThreshold: 40,
+    },
+  },
+  friction: {
+    baseHalfWidth: 0.18,
+    trainingReduction: 0.12,
+    minHalfWidth: 0.06,
+    maxHalfWidth: 0.22,
+    instabilityExtraHalfWidth: 0.05,
+    boundedRationality: {
+      /** Score gap (0..100 normalized) above which the top choice is deterministic. */
+      decisiveScoreGap: 12,
+      maxCandidates: 3,
+      temperatures: {
+        easy: 8.0,
+        normal: 3.5,
+        hard: 1.5,
+      },
+      advisorTemperatureMin: 2.0,
+      advisorTemperatureMax: 4.5,
+    },
+  },
+} as const;

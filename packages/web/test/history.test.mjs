@@ -39,10 +39,10 @@ test("month outcome uses the prior month's settlement and event dates preserve s
   assert.equal(summary.factionName, "조조군");
   assert.ok(settlement);
   assert.equal(summary.goldIncome, settlement.event.goldIncome);
-  assert.equal(summary.foodChange, 10_930);
+  assert.equal(summary.foodChange, settlement.event.foodIncome - settlement.event.maintenance);
   assert.equal(summary.foodIncome, settlement.event.foodIncome);
   assert.equal(summary.maintenance, settlement.event.maintenance);
-  assert.equal(summary.outcome, "낙양 방어 성공 · 병력 -8,304명");
+  assert.match(summary.outcome, /^낙양 방어 성공 · 병력 -[0-9,]+명$/);
   assert.ok(advanced);
   assert.ok(triggered);
   assert.deepEqual(replayEventDate(session.replay, advanced), { year: 200, month: 2 });
