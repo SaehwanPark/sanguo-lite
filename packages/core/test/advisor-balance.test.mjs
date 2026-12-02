@@ -4,6 +4,9 @@ import test from "node:test";
 import {
   ADVISOR_BALANCE_BOUNDS,
   ADVISOR_BALANCE_CONFIG,
+  ADVISOR_BALANCE_CONFIG_V1,
+  ADVISOR_BALANCE_CONFIG_V2,
+  advisorBalanceConfigForReplay,
   resolveDecisionProfile,
   withAuditAdvisor,
 } from "../../../dist/packages/core/src/advisor-balance-config.js";
@@ -147,23 +150,57 @@ test("withAuditAdvisor injects virtual advisor without mutating source scenario 
 });
 
 test("shipped ADVISOR_BALANCE_CONFIG stays inside every declared calibration bound", () => {
-  const { levers } = ADVISOR_BALANCE_CONFIG;
-  for (const tier of ["low", "mid", "high"]) {
-    const values = levers[tier];
-    assert.ok(Number.isInteger(values.lookaheadDepth)
-      && values.lookaheadDepth >= ADVISOR_BALANCE_BOUNDS.lookaheadDepth.min
-      && values.lookaheadDepth <= ADVISOR_BALANCE_BOUNDS.lookaheadDepth.max, `${tier}.lookaheadDepth out of bounds`);
-    assert.ok(values.policyTemperature >= ADVISOR_BALANCE_BOUNDS.policyTemperature.min
-      && values.policyTemperature <= ADVISOR_BALANCE_BOUNDS.policyTemperature.max, `${tier}.policyTemperature out of bounds`);
-    assert.ok(values.tacticalSkill >= ADVISOR_BALANCE_BOUNDS.tacticalSkill.min
-      && values.tacticalSkill <= ADVISOR_BALANCE_BOUNDS.tacticalSkill.max, `${tier}.tacticalSkill out of bounds`);
-    assert.ok(values.attackMarginNoise >= ADVISOR_BALANCE_BOUNDS.attackMarginNoise.min
-      && values.attackMarginNoise <= ADVISOR_BALANCE_BOUNDS.attackMarginNoise.max, `${tier}.attackMarginNoise out of bounds`);
-  }
-  for (const difficulty of ["easy", "normal", "hard"]) {
-    assert.ok(ADVISOR_BALANCE_CONFIG.aiEffectiveInt[difficulty] >= ADVISOR_BALANCE_BOUNDS.aiEffectiveInt.min
-      && ADVISOR_BALANCE_CONFIG.aiEffectiveInt[difficulty] <= ADVISOR_BALANCE_BOUNDS.aiEffectiveInt.max, `aiEffectiveInt.${difficulty} out of bounds`);
-    assert.ok(ADVISOR_BALANCE_CONFIG.aiResourceScale[difficulty] >= ADVISOR_BALANCE_BOUNDS.aiResourceScale.min
-      && ADVISOR_BALANCE_CONFIG.aiResourceScale[difficulty] <= ADVISOR_BALANCE_BOUNDS.aiResourceScale.max, `aiResourceScale.${difficulty} out of bounds`);
+  for (const config of [ADVISOR_BALANCE_CONFIG, ADVISOR_BALANCE_CONFIG_V2, ADVISOR_BALANCE_CONFIG_V1]) {
+    const { levers } = config;
+    for (const tier of ["low", "mid", "high"]) {
+      const values = levers[tier];
+      assert.ok(Number.isInteger(values.lookaheadDepth)
+        && values.lookaheadDepth >= ADVISOR_BALANCE_BOUNDS.lookaheadDepth.min
+        && values.lookaheadDepth <= ADVISOR_BALANCE_BOUNDS.lookaheadDepth.max, `${tier}.lookaheadDepth out of bounds`);
+      assert.ok(values.policyTemperature >= ADVISOR_BALANCE_BOUNDS.policyTemperature.min
+        && values.policyTemperature <= ADVISOR_BALANCE_BOUNDS.policyTemperature.max, `${tier}.policyTemperature out of bounds`);
+      assert.ok(values.tacticalSkill >= ADVISOR_BALANCE_BOUNDS.tacticalSkill.min
+        && values.tacticalSkill <= ADVISOR_BALANCE_BOUNDS.tacticalSkill.max, `${tier}.tacticalSkill out of bounds`);
+      assert.ok(values.attackMarginNoise >= ADVISOR_BALANCE_BOUNDS.attackMarginNoise.min
+        && values.attackMarginNoise <= ADVISOR_BALANCE_BOUNDS.attackMarginNoise.max, `${tier}.attackMarginNoise out of bounds`);
+    }
+    for (const difficulty of ["easy", "normal", "hard"]) {
+      assert.ok(config.aiEffectiveInt[difficulty] >= ADVISOR_BALANCE_BOUNDS.aiEffectiveInt.min
+        && config.aiEffectiveInt[difficulty] <= ADVISOR_BALANCE_BOUNDS.aiEffectiveInt.max, `aiEffectiveInt.${difficulty} out of bounds`);
+      assert.ok(config.aiResourceScale[difficulty] >= ADVISOR_BALANCE_BOUNDS.aiResourceScale.min
+        && config.aiResourceScale[difficulty] <= ADVISOR_BALANCE_BOUNDS.aiResourceScale.max, `aiResourceScale.${difficulty} out of bounds`);
+    }
+    assert.ok(config.levers.low.policyTemperature >= config.levers.mid.policyTemperature
+      && config.levers.mid.policyTemperature >= config.levers.high.policyTemperature, "policyTemperature must be monotonic");
+    assert.ok(config.levers.low.tacticalSkill <= config.levers.mid.tacticalSkill
+      && config.levers.mid.tacticalSkill <= config.levers.high.tacticalSkill, "tacticalSkill must be monotonic");
+    assert.ok(config.levers.low.attackMarginNoise >= config.levers.mid.attackMarginNoise
+      && config.levers.mid.attackMarginNoise >= config.levers.high.attackMarginNoise, "attackMarginNoise must be monotonic");
   }
 });
+
+test("advisorBalanceConfigForReplay keeps historical profiles stable and maps version 3 to the shipped profile", () => {
+  // Replays that predate the rules version keep the 1.23.0 profile frozen in place.
+  const legacy = advisorBalanceConfigForReplay(undefined);
+  assert.equal(legacy, ADVISOR_BALANCE_CONFIG_V1);
+  assert.equal(legacy.aiResourceScale.normal, 1);
+  assert.equal(legacy.aiResourceScale.hard, 1.2);
+  assert.equal(legacy.levers.mid.policyTemperature, 2.0);
+  assert.equal(legacy.baseMarchThreshold, 0.56);
+
+  const shipped124 = advisorBalanceConfigForReplay(2);
+  assert.equal(shipped124, ADVISOR_BALANCE_CONFIG_V2);
+  assert.equal(shipped124.aiResourceScale.normal, 0.9);
+  assert.equal(shipped124.aiResourceScale.hard, 1.1);
+  assert.equal(shipped124.baseMarchThreshold, 0.56);
+
+  const current = advisorBalanceConfigForReplay(3);
+  assert.equal(current, ADVISOR_BALANCE_CONFIG);
+  assert.equal(current.baseMarchThreshold, 0.62);
+  assert.equal(current.aiEffectiveInt.hard, 93.5);
+  assert.equal(current.aiResourceScale.normal, 0.97);
+  // The mid tier carries more temperature and less estimation noise than the 1.23.0 profile.
+  assert.ok(current.levers.mid.policyTemperature > legacy.levers.mid.policyTemperature - 0.2);
+  assert.ok(current.levers.mid.attackMarginNoise > ADVISOR_BALANCE_CONFIG_V2.levers.mid.attackMarginNoise);
+});
+

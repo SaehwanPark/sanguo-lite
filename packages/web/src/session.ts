@@ -181,7 +181,7 @@ export async function createBrowserSession(
     prisonerLoyaltyRulesVersion: 1,
     battleObjectiveRulesVersion: 1,
     simulationModelingRulesVersion: 2,
-    advisorBalanceRulesVersion: 2,
+    advisorBalanceRulesVersion: 3,
     commands: [],
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -890,7 +890,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.prisonerLoyaltyRulesVersion === undefined || replay.prisonerLoyaltyRulesVersion === 1)
     && (replay.battleObjectiveRulesVersion === undefined || replay.battleObjectiveRulesVersion === 1)
     && (replay.simulationModelingRulesVersion === undefined || replay.simulationModelingRulesVersion === 1 || replay.simulationModelingRulesVersion === 2)
-    && (replay.advisorBalanceRulesVersion === undefined || replay.advisorBalanceRulesVersion === 1 || replay.advisorBalanceRulesVersion === 2)
+    && (replay.advisorBalanceRulesVersion === undefined || replay.advisorBalanceRulesVersion === 1 || replay.advisorBalanceRulesVersion === 2 || replay.advisorBalanceRulesVersion === 3)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)

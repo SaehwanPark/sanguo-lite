@@ -30,6 +30,18 @@ const POWER_TIERS = [
   { id: "mid", label: "중견 (유표)", factionId: "fac_liu_biao" },
   { id: "weak", label: "약소 (유비)", factionId: "fac_liu_bei" },
 ];
+/** Mid-tier stand-ins used to pick the most representative medium power for the audit grid. */
+const MID_FACTION_OVERRIDES = {
+  liu_biao: { label: "중견 (유표)", factionId: "fac_liu_biao" },
+  sun_ce: { label: "중견 (손책)", factionId: "fac_sun_ce" },
+};
+/** Replaces only the mid-tier cell so the major/weak bands stay comparable across runs. */
+function powerTiersFor(midFaction) {
+  const override = MID_FACTION_OVERRIDES[midFaction] ?? MID_FACTION_OVERRIDES.liu_biao;
+  return POWER_TIERS.map((tier) => tier.id === "mid" ? { ...tier, ...override } : tier);
+}
+
+
 const INTELLECT_TIERS = [
   { id: "low", label: "<80 (75)", intellect: 75 },
   { id: "mid", label: "85~92 (88)", intellect: 88 },
@@ -78,6 +90,7 @@ async function runMain() {
       "seed-start": { type: "string" },
       "seed-count": { type: "string" },
       workers: { type: "string" },
+      "mid-faction": { type: "string", default: "liu_biao" },
       "verify-replay": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -85,26 +98,29 @@ async function runMain() {
 
   if (parsed.values.help) {
     process.stdout.write(
-      "Usage: node scripts/audit-advisor-balance.mjs [--mode=coarse|fine|holdout|intervene] [--config=PATH] [--output=DIR] [--turns=96] [--seed-start=N] [--seed-count=N] [--workers=N] [--verify-replay]\n",
+      "Usage: node scripts/audit-advisor-balance.mjs [--mode=coarse|fine|holdout|intervene] [--config=PATH] [--output=DIR] [--turns=96] [--seed-start=N] [--seed-count=N] [--workers=N] [--mid-faction=liu_biao|sun_ce] [--verify-replay]\n",
     );
     return;
   }
 
   const mode = parsed.values.mode;
   assert.ok(["coarse", "fine", "holdout", "intervene"].includes(mode), `Invalid --mode '${mode}'.`);
+  const midFaction = parsed.values["mid-faction"];
+  assert.ok(MID_FACTION_OVERRIDES[midFaction] !== undefined, `Invalid --mid-faction '${midFaction}'.`);
+
   const turns = Number(parsed.values.turns);
   assert.ok(Number.isInteger(turns) && turns >= 1 && turns <= 120, "--turns must be 1..120.");
 
   const config = await loadBalanceConfig(parsed.values.config);
   const defaultSeedStart = mode === "holdout" ? HOLDOUT_SEED_START : TUNING_SEED_START;
-  const defaultSeedCount = mode === "coarse" ? 6 : 10;
+  const defaultSeedCount = 10;
   const seedStart = parsed.values["seed-start"] !== undefined ? Number(parsed.values["seed-start"]) : defaultSeedStart;
   const seedCount = parsed.values["seed-count"] !== undefined ? Number(parsed.values["seed-count"]) : defaultSeedCount;
   assert.ok(Number.isInteger(seedStart) && seedStart >= 0, "--seed-start must be a non-negative integer.");
   assert.ok(Number.isInteger(seedCount) && seedCount >= 1 && seedCount <= 100, "--seed-count must be 1..100.");
   const seeds = Array.from({ length: seedCount }, (_, index) => seedStart + index);
 
-  const jobs = buildJobs(mode, seeds, turns, parsed.values["verify-replay"]);
+  const jobs = buildJobs(mode, seeds, turns, parsed.values["verify-replay"], midFaction);
   const requestedWorkers = parsed.values.workers !== undefined
     ? Number(parsed.values.workers)
     : Math.max(1, Math.min(os.cpus().length, jobs.length, 10));
@@ -116,7 +132,7 @@ async function runMain() {
 
   const report = mode === "intervene"
     ? buildInterventionReport({ mode, config, seeds, turns, results, elapsedMs })
-    : buildMatrixReport({ mode, config, seeds, turns, results, elapsedMs });
+    : buildMatrixReport({ mode, config, seeds, turns, results, elapsedMs, midFaction });
 
   const markdown = formatMarkdownReport(report);
   if (parsed.values.output !== undefined) {
@@ -132,9 +148,10 @@ async function runMain() {
   }
 }
 
-function buildJobs(mode, seeds, turns, verifyReplay) {
+function buildJobs(mode, seeds, turns, verifyReplay, midFaction = "liu_biao") {
+  const powerTiers = powerTiersFor(midFaction);
   if (mode === "intervene") {
-    const weak = POWER_TIERS.find((tier) => tier.id === "weak");
+    const weak = powerTiers.find((tier) => tier.id === "weak");
     const midInt = INTELLECT_TIERS.find((tier) => tier.id === "mid");
     const jobs = [];
     for (const policy of ["advisor_auto", "ruler_intervene"]) {
@@ -157,20 +174,20 @@ function buildJobs(mode, seeds, turns, verifyReplay) {
 
   const cells = [];
   if (mode === "coarse") {
-    for (const power of POWER_TIERS) {
+    for (const power of powerTiers) {
       for (const intellect of INTELLECT_TIERS) {
         cells.push({ power, intellect, difficulty: "normal" });
       }
     }
     const midInt = INTELLECT_TIERS.find((tier) => tier.id === "mid");
     for (const difficulty of ["easy", "hard"]) {
-      for (const power of POWER_TIERS) {
+      for (const power of powerTiers) {
         cells.push({ power, intellect: midInt, difficulty });
       }
     }
   } else {
     for (const difficulty of DIFFICULTIES) {
-      for (const power of POWER_TIERS) {
+      for (const power of powerTiers) {
         for (const intellect of INTELLECT_TIERS) {
           cells.push({ power, intellect, difficulty });
         }
@@ -690,7 +707,7 @@ function checkMonotonicity(cells) {
   return violations;
 }
 
-function buildMatrixReport({ mode, config, seeds, turns, results, elapsedMs }) {
+function buildMatrixReport({ mode, config, seeds, turns, results, elapsedMs, midFaction = "liu_biao" }) {
   const grouped = new Map();
   for (const result of results) {
     const key = `${result.difficulty}:${result.powerTier}:${result.intellectTier}`;
@@ -712,6 +729,7 @@ function buildMatrixReport({ mode, config, seeds, turns, results, elapsedMs }) {
     formatVersion: 1,
     mode,
     scenarioId: SCENARIO_ID,
+    midFaction,
     turns,
     seeds,
     sessionCount: results.length,
