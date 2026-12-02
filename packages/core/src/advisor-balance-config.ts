@@ -97,16 +97,16 @@ export const ADVISOR_BALANCE_CONFIG_V2: AdvisorBalanceConfig = {
 };
 
 /**
- * Shipped profile (1.25.0). Widens the mid/high decision precision gap and flattens the
- * normal→hard difficulty cliff so the 15-cell audit matrix converges without depth-specific
- * exceptions in the automation layer.
+ * Shipped profile (1.25.0). Widens the mid/high decision precision gap, flattens the normal→hard
+ * difficulty cliff, and lowers low-tier tactical skill so a sloppy advisor still fumbles the round
+ * clock. The automation layer applies one monotonic march-threshold formula; no depth exceptions.
  */
 export const ADVISOR_BALANCE_CONFIG: AdvisorBalanceConfig = {
   anchors: SHARED_ANCHORS,
   levers: {
-    low: { lookaheadDepth: 1, policyTemperature: 9.0, tacticalSkill: 0.28, attackMarginNoise: 0.16 },
-    mid: { lookaheadDepth: 2, policyTemperature: 2.2, tacticalSkill: 0.70, attackMarginNoise: 0.06 },
-    high: { lookaheadDepth: 3, policyTemperature: 0.2, tacticalSkill: 0.96, attackMarginNoise: 0.00 },
+    low: { lookaheadDepth: 1, policyTemperature: 9.0, tacticalSkill: 0.20, attackMarginNoise: 0.18 },
+    mid: { lookaheadDepth: 2, policyTemperature: 1.6, tacticalSkill: 0.80, attackMarginNoise: 0.05 },
+    high: { lookaheadDepth: 3, policyTemperature: 1.0, tacticalSkill: 0.90, attackMarginNoise: 0.02 },
   },
   aiEffectiveInt: { easy: 76, normal: 88.5, hard: 93.5 },
   aiResourceScale: { easy: 0.85, normal: 0.97, hard: 1.07 },

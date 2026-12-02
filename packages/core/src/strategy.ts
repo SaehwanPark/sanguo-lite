@@ -91,7 +91,7 @@ function assess(
       ? development * profile.economy + effectiveTroops * 0.035 * profile.training
         + (Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28) * profile.reserves
       : development + effectiveTroops * 0.035 + Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28;
-    if (depth >= 3 && enemy > 0) {
+    if (depth >= 2 && enemy > 0) {
       if (effectiveTroops < enemy * 0.85) exposedFronts += 1;
       for (const neighborId of city.adjacentCityIds) {
         const neighbor = state.cities[neighborId];
@@ -109,9 +109,11 @@ function assess(
       troopShortage = shortage;
     }
   }
-  if (depth >= 3) {
-    // Deep lookahead accounts for multi-front counterattack exposure and local breakthrough openings.
-    score += bestOpportunityBonus - Math.max(0, exposedFronts - 1) * 18;
+  if (depth >= 2) {
+    // Every depth-2+ plan weighs multi-front counterattack exposure and local breakthrough openings,
+    // so going from depth 2 to 3 sharpens the same judgement instead of adding a new hidden penalty.
+    const exposure = Math.max(0, exposedFronts - 1) * 18;
+    score += bestOpportunityBonus * (depth >= 3 ? 1 : 0.5) - exposure * (depth >= 3 ? 1 : 0.6);
   }
   if (netFoodFlow < 0) {
     score -= Math.abs(netFoodFlow) * 0.04;

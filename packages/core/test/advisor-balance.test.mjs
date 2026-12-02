@@ -199,8 +199,10 @@ test("advisorBalanceConfigForReplay keeps historical profiles stable and maps ve
   assert.equal(current.baseMarchThreshold, 0.62);
   assert.equal(current.aiEffectiveInt.hard, 93.5);
   assert.equal(current.aiResourceScale.normal, 0.97);
-  // The mid tier carries more temperature and less estimation noise than the 1.23.0 profile.
-  assert.ok(current.levers.mid.policyTemperature > legacy.levers.mid.policyTemperature - 0.2);
+  // The mid tier carries a tighter precision gap than the 1.24.0 profile while the low tier
+  // drops tactical skill so a sloppy advisor still fumbles the siege clock.
+  assert.ok(current.levers.low.tacticalSkill < ADVISOR_BALANCE_CONFIG_V2.levers.low.tacticalSkill);
   assert.ok(current.levers.mid.attackMarginNoise > ADVISOR_BALANCE_CONFIG_V2.levers.mid.attackMarginNoise);
+  assert.ok(current.levers.mid.tacticalSkill > ADVISOR_BALANCE_CONFIG_V2.levers.mid.tacticalSkill);
 });
 

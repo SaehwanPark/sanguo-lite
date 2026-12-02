@@ -873,7 +873,7 @@ function selectMarch(
     const styleOffset = (profile.marchChance - 0.56) * 0.4;
     const localSupport = safeRear && (troopsByFaction[factionId] ?? 0) >= 1.75 * (troopsByFaction[target.factionId] ?? Infinity);
     const weakTargetRelief = target.troops <= 5_000 ? 0.02 * decisionProfile.tacticalSkill : 0;
-    // Every intellect band shares one monotonic threshold formula; no depth-specific exception.
+    // A single monotonic threshold formula for every intellect band; no depth-specific exception.
     const threshold = Math.max(0.535, (localSupport ? balanceConfig.baseMarchThreshold - 0.025 : balanceConfig.baseMarchThreshold) - weakTargetRelief + styleOffset);
 
     // Symmetric estimation error causes lower-intellect advisors to both blunder into premature sieges and miss clean openings.
