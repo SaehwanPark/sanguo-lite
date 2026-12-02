@@ -269,7 +269,12 @@ test("hard campaigns use shared AI assessments and restore the same browser and 
   const index = replay.commands.findIndex(({ command }) => command.type === "aiAction" && command.command.type === "approveStrategyPolicy");
   assert.ok(index > 0);
   const { factionId, command } = replay.commands[index].command;
-  assert.equal(assessStrategyPolicies(replay.snapshots[index].state, factionId)[0].policy, command.policy);
+  const assessments = assessStrategyPolicies(replay.snapshots[index].state, factionId);
+  const topScore = assessments[0].score;
+  const chosen = assessments.find(({ policy }) => policy === command.policy);
+  assert.ok(chosen !== undefined);
+  const gapNormalized = ((topScore - chosen.score) / Math.max(1, Math.abs(topScore))) * 100;
+  assert.ok(gapNormalized <= 12, `expected bounded-rational choice within decisive gap, got ${gapNormalized}`);
   assert.equal(manager.applyCommand(created.sessionId, { type: "endTurn" }).ok, true);
   const exported = manager.exportReplay(created.sessionId).value;
   assert.deepEqual(exported.replay, replay);

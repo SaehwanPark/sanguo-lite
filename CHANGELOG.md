@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [1.21.0]
+
+이슈 #93에 따라 군사학·경제학·국제정치학 기반 코어 시뮬레이션 모델링 개편과 전장의 마찰(제어된 가변성)을 3개 슬라이스로 나누어 도입했습니다. 기존 리플레이 호환을 위해 `simulationModelingRulesVersion?: 1`을 지원합니다.
+
+- **전투·병참 및 종형 마찰 모델 (`modeling-config.ts`, `rng.ts`, `battle-map.ts`)**:
+  - 단일 `MODELING_CONFIG`를 도입하고, 삼각분포 평균 종형 난수(`nextBellCurveUnit`, `nextBellCurveMultiplier`)로 훈련도·사기·보급 불안정에 따른 피해 분산 폭(6%~22%)을 제어했습니다.
+  - 지형별 란체스터 법칙 지수(`alpha`: 좁은 근접 `0.55`, 제한 근접 `0.65`, 개활 근접 `0.80`, 원거리 `0.90`), 사기 임계 붕괴(40 정상 / 25 흔들림 / 25 미만 붕괴 및 피해·포획 보정), 비인접 아군 포위(`측면` +15% 피해·사기 -5 / `포위` +25% 피해·사기 -10·퇴로 페널티 +15)를 반영했습니다.
+  - 본거지 홉 거리 기반 원정 보급 페널티(초과 홉당 군량 +15%·전투 효율 -4%, 최대 4초과홉)와 전투 이월 피로(월당 사기 -4·군량 +10%) 및 전투 프리뷰 이유 태그를 추가했습니다.
+- **거시경제 수확 체감·유지비·LSG (`city-actions.ts`, `economy.ts`, `strategy.ts`)**:
+  - 내정 투자에 오목 수확 체감(지수 `0.65`)을 적용하고, 징병 시 모집 병력 규모에 비례한 사기 기회비용(`3~6`)을 부과했습니다.
+  - 상비군 유지비 계수(수비 `1.0x`, 원정 출진 `1.5x`, 총 상한 `2.2x`)와 Boulding의 힘의 손실 기울기(LSG: 2홉 무료, 초과 홉당 효율 -5%, 하한 75%; 태수 또는 중신 임명 시 초과 홉당 -2.5%, 하한 85%)를 도입했습니다.
+  - `audit-simulations.mjs` 다중 시드 감사에서 군량·병력·승패 균형을 검증하고 보급/체감 이유 태그를 UI에 연결했습니다.
+- **위협 균형 외교·평판·제한적 합리성 AI (`diplomacy.ts`, `automation.ts`, `game.ts`)**:
+  - 월트의 위협 균형(국력·거리·공격력·의도 4요소)과 패권 임계치(`65`) 기반 반패권 연대 외교 평가, 반복 게임 평판(중립 `60`, 동맹 배신 `-25`, 포로 석방 `+3`/처형 `-5`/군주 처형 `-10`, 분기 동맹 유지 `+2` 및 중립 회귀)을 구현했습니다.
+  - AI 및 책사 탐색 후보 선택에 Soft-max 제한적 합리성(`selectWithTemperature`, 쉬움 `8.0`/보통 `3.5`/어려움 `1.5`, 격차 `12` 초과 시 결정론적 선택, 상태 파생 RNG로 브라우저/MCP 동일성 유지)을 적용했습니다.
+  - 외교 화면(`DiplomacyInspector`)과 책사 브리핑(`StrategyBriefing.tsx`)에 평판·패권·전선 이유 태그를 표시했습니다.
+
 ## [1.20.0]
 
 - 기본 효과음(11종: `select`, `confirm`, `reject`, `move`, `attack-melee`, `attack-ranged`, `attack-fire`, `status-debuff`, `status-buff`, `event`, `diplomacy`)과 삼국지 5 무드 기반 배경 음악(8종: `title`, `strategy-peace`, `strategy-tension`, `diplomacy`, `battle-field`, `battle-siege`, `victory`, `defeat`)을 `CC-BY-4.0`/`CC0` 음원으로 전면 교체하고 무음 제거(선택음 0ms 어택)·라우드니스 정규화(`-16 LUFS`/`-18 LUFS`)·전처리 도구(`scripts/prepare-audio.py`)를 도입했다.

@@ -2,6 +2,7 @@ import type { JSX } from "preact";
 import { advisorActive } from "../../core/src/advisor-court.js";
 import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard } from "./AdvisorCourt.js";
 import { cityActionCost, cityActionError, cityActionPoints, diminishingImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
+import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
 import { cityAdministrativeEfficiency } from "../../core/src/economy.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { BattleId, BattleState, BattleSummary, CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
@@ -2338,6 +2339,7 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
   const allianceAvailable = alliance !== null && alliancePreview.available && commandIsAvailable(legal, alliance);
   const truceAvailability = truceAvailabilityLabel(relation);
   const relationLabel = status === "hostile" ? "적대" : status === "allied" ? "동맹" : truceAvailability === null ? "중립" : "휴전";
+  const diplomacyTags = target === undefined ? [] : diplomacyReasonTags(state, state.playerFactionId, target.id);
 
   const negotiationLabel = (preview: ReturnType<typeof previewNegotiation>, available: boolean) => {
     if (!preview.available) return negotiationUnavailableReason(preview.error, status, truceAvailability !== null);
@@ -2351,7 +2353,7 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
       <div className="inspector-title">
         <span className="eyebrow">선택한 상대</span>
         <h3>{target?.name ?? "대상 세력"}</h3>
-        <p>{player?.name ?? "우리 세력"}과 {target?.name ?? "상대 세력"}의 관계 · {relationLabel}</p>
+        <p>{[`${player?.name ?? "우리 세력"}과 ${target?.name ?? "상대 세력"}의 관계 · ${relationLabel}`, ...diplomacyTags].join(" · ")}</p>
       </div>
       <div className="envoy-brief diplomacy-role-card">
         <span className="envoy-avatar">{envoy?.name.slice(0, 1) ?? "使"}</span>
