@@ -89,7 +89,7 @@ export const ADVISOR_BALANCE_CONFIG: AdvisorBalanceConfig = {
   aiResourceScale: {
     easy: 0.85,
     normal: 1.00,
-    hard: 1.24,
+    hard: 1.2,
   },
   aiAdvisorBlendWeight: 0.15,
   aiNeutralIntellectAnchor: 89,
