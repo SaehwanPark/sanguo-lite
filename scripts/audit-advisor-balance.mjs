@@ -343,7 +343,9 @@ function runSingleSimulation(baseScenario, job, config) {
 
     while (progress !== null && state.phase !== "ended") {
       if (state.phase === "event" || state.pendingDecision != null) break;
-      if (job.policy === "ruler_intervene" && state.phase === "battle" && state.battle !== null) {
+      const playerInvolvedBattle = state.phase === "battle" && state.battle !== null
+        && (state.battle.attackerFactionId === job.factionId || state.battle.defenderFactionId === job.factionId);
+      if (job.policy === "ruler_intervene" && playerInvolvedBattle) {
         if (state.battle.formation?.control === "pending") {
           apply({ type: "setBattleControl", control: "manual" });
         }
@@ -430,13 +432,13 @@ function applyRulerIntervention(state, factionId, apply, getState) {
   const faction = current.factions[factionId];
   if (faction === undefined) return;
 
-  // 1. Upgrade strategist if a stronger general (intellect >= 88 and higher than current) is available.
+  // 1. Upgrade strategist whenever a stronger officer (intellect >= 90 or +4 above current) joins.
   const currentAdvisor = faction.activeAdvisorId != null ? current.generals[faction.activeAdvisorId] : undefined;
   if ((faction.advisorCooldownTurns ?? 0) === 0) {
     const betterAdvisor = Object.values(current.generals)
       .filter((g) => g.factionId === factionId && g.id !== faction.rulerGeneralId
         && g.status !== "captured" && g.status !== "dead"
-        && g.stats.intellect >= Math.max(88, (currentAdvisor?.stats.intellect ?? 0) + 4))
+        && g.stats.intellect >= Math.max(90, (currentAdvisor?.stats.intellect ?? 0) + 4))
       .sort((a, b) => b.stats.intellect - a.stats.intellect || a.id.localeCompare(b.id))[0];
     if (betterAdvisor !== undefined && betterAdvisor.id !== faction.activeAdvisorId) {
       apply({ type: "assignAdvisor", generalId: betterAdvisor.id });
@@ -444,27 +446,55 @@ function applyRulerIntervention(state, factionId, apply, getState) {
     }
   }
 
-  // 2. Opportunistic manual frontline steering: clear delegation on strong front cities to launch high-value strikes.
-  const ownCities = Object.values(current.cities).filter((city) => city.factionId === factionId && !city.actedThisTurn);
+  // 2. Diplomatic steering: seek truce with dominant threat or alliance with non-hostile neighbor when small.
+  const ownCities = Object.values(current.cities).filter((city) => city.factionId === factionId);
+  const ownTroops = ownCities.reduce((sum, c) => sum + c.troops, 0);
+  if (!current.factions[factionId].diplomacyUsedThisTurn && ownCities.length <= 5) {
+    const legalDip = listLegalCommands(current, factionId).filter((c) => c.type === "negotiate");
+    const hostileTruces = legalDip
+      .filter((c) => c.objective === "truce")
+      .map((c) => {
+        const rivalTroops = Object.values(current.cities).filter((x) => x.factionId === c.targetFactionId).reduce((s, x) => s + x.troops, 0);
+        return { cmd: c, rivalTroops };
+      })
+      .filter((x) => x.rivalTroops >= ownTroops * 2.0)
+      .sort((a, b) => b.rivalTroops - a.rivalTroops);
+    if (hostileTruces[0] !== undefined) {
+      apply(hostileTruces[0].cmd);
+      current = getState();
+    } else {
+      const alliance = legalDip
+        .filter((c) => c.objective === "alliance")
+        .sort((a, b) => a.targetFactionId.localeCompare(b.targetFactionId))[0];
+      if (alliance !== undefined && current.factions[factionId].gold >= 1_200) {
+        apply(alliance);
+        current = getState();
+      }
+    }
+  }
+
+  // 3. Opportunistic manual frontline strike only when keeping safe reserve and clear local superiority.
   const hostileSet = new Set(current.diplomacy.flatMap(({ factionA, factionB, status }) =>
     status !== "hostile" ? [] : factionA === factionId ? [factionB] : factionB === factionId ? [factionA] : []));
-  for (const city of ownCities.sort((a, b) => b.troops - a.troops)) {
+  for (const city of ownCities.filter((c) => !c.actedThisTurn).sort((a, b) => b.troops - a.troops)) {
     if (current.phase !== "strategy") break;
-    const weakEnemy = city.adjacentCityIds
-      .map((id) => current.cities[id])
-      .filter((neighbor) => neighbor !== undefined && hostileSet.has(neighbor.factionId))
-      .sort((a, b) => a.troops - b.troops)[0];
-    if (weakEnemy === undefined || !city.isSupplied) continue;
-    const needed = Math.max(4_000, Math.ceil(weakEnemy.troops * 1.15 / 1_000) * 1_000);
-    if (city.troops < needed + 2_000) continue;
+    if (!city.isSupplied) continue;
+    const neighbors = city.adjacentCityIds.map((id) => current.cities[id]).filter((n) => n !== undefined && hostileSet.has(n.factionId));
+    const weakEnemy = [...neighbors].sort((a, b) => a.troops - b.troops)[0];
+    if (weakEnemy === undefined) continue;
+    const otherThreat = neighbors.filter((n) => n.id !== weakEnemy.id).reduce((s, n) => s + n.troops, 0);
+    const reserve = Math.max(2_000, Math.ceil(otherThreat * 0.45 / 1_000) * 1_000);
+    const needed = Math.max(5_000, Math.ceil(weakEnemy.troops * 1.30 / 1_000) * 1_000);
+    if (city.troops - needed < reserve) continue;
     if (city.delegationPolicy !== null) {
       apply({ type: "setCityDelegation", cityId: city.id, policy: null });
       current = getState();
     }
     const legal = listLegalCommands(current, factionId);
+    const marchTroops = Math.min(30_000, Math.floor((city.troops - reserve) / 1_000) * 1_000);
     const marchCmd = legal.filter((cmd) => cmd.type === "march" && cmd.sourceCityId === city.id
-      && cmd.targetCityId === weakEnemy.id && cmd.troops >= needed && cmd.troops <= city.troops - 2_000)
-      .sort((a, b) => b.troops - a.troops || current.generals[b.generalId].stats.might - current.generals[a.generalId].stats.might)[0];
+      && cmd.targetCityId === weakEnemy.id && cmd.troops === marchTroops)
+      .sort((a, b) => current.generals[b.generalId].stats.might - current.generals[a.generalId].stats.might)[0];
     if (marchCmd !== undefined) {
       const officers = Object.values(current.generals).filter((g) => g.id !== marchCmd.generalId
         && g.cityId === city.id && g.factionId === factionId && g.status !== "captured" && g.status !== "dead" && !g.actedThisTurn)
@@ -511,35 +541,61 @@ function chooseRulerBattleCommand(state, factionId) {
     return legal.find((c) => c.type === "attackBattleUnit") ?? legal.find((c) => c.type === "moveBattleUnit") ?? { type: "endBattleTurn" };
   }
   const objective = findVictoryObjective(formation) ?? formation.objective;
+  const ownUnits = Object.values(battle.units).filter((u) => u.factionId === factionId && u.troops > 0 && u.morale > 0);
   const enemies = Object.values(battle.units).filter((u) => u.factionId !== factionId && u.troops > 0 && u.morale > 0);
+  const ownTroops = ownUnits.reduce((s, u) => s + u.troops, 0);
+  const enemyTroops = enemies.reduce((s, u) => s + u.troops, 0);
+  const objectiveTaken = ownUnits.some((u) => hexDistance(u.position, objective) === 0);
+  if (factionId === battle.attackerFactionId && battle.round >= 5 && !objectiveTaken && ownTroops < enemyTroops * 0.35
+    && legal.some((c) => c.type === "retreatBattle")) {
+    return { type: "retreatBattle" };
+  }
+
+  const tileByKey = new Map(battle.tiles.map((t) => [coordinateKey(t.position), t.terrain]));
   const attacks = legal.flatMap((cmd) => {
-    if (cmd.type !== "attackBattleUnit" && cmd.type !== "shootBattleUnit") return [];
-    const target = battle.units[cmd.targetGeneralId];
-    const dmg = estimateBattleAttackCasualties(state, cmd.attackerGeneralId, cmd.targetGeneralId, cmd.type === "shootBattleUnit");
-    const expected = dmg === null ? 0 : (dmg.minimum + dmg.maximum) / 2;
-    const env = analyzeEnvelopment(battle, target.position, factionId);
-    const finishBonus = (target.morale < 40 || expected >= target.troops * 0.85) ? 1_400 : 0;
-    const objBonus = hexDistance(target.position, objective) === 0 ? 3_500 : 0;
-    const envBonus = env.kind === "surround" ? 900 : env.kind === "flank" ? 450 : 0;
-    return [{ cmd, score: expected + finishBonus + objBonus + envBonus }];
+    if (cmd.type === "attackBattleUnit" || cmd.type === "shootBattleUnit") {
+      const target = battle.units[cmd.targetGeneralId];
+      const dmg = estimateBattleAttackCasualties(state, cmd.attackerGeneralId, cmd.targetGeneralId, cmd.type === "shootBattleUnit");
+      const expected = dmg === null ? 0 : (dmg.minimum + dmg.maximum) / 2;
+      const env = analyzeEnvelopment(battle, target.position, factionId);
+      const finishBonus = (target.morale < 40 || expected >= target.troops * 0.85) ? 1_500 : 0;
+      const objBonus = hexDistance(target.position, objective) === 0 ? 3_500 : 0;
+      const envBonus = env.kind === "surround" ? 950 : env.kind === "flank" ? 450 : 0;
+      return [{ cmd, score: expected + finishBonus + objBonus + envBonus }];
+    }
+    if (cmd.type === "useBattleTactic" && cmd.tactic === "fire" && cmd.targetGeneralId !== undefined) {
+      const target = battle.units[cmd.targetGeneralId];
+      const dmg = estimateBattleAttackCasualties(state, cmd.generalId, cmd.targetGeneralId, true);
+      const expected = dmg === null ? 0 : (dmg.minimum + dmg.maximum) / 2;
+      const terrain = tileByKey.get(coordinateKey(target.position));
+      return [{ cmd, score: expected * 0.9 + (terrain === "forest" ? 450 : 0) + (target.morale < 45 ? 450 : 0) }];
+    }
+    return [];
   }).sort((a, b) => b.score - a.score);
-  if (attacks[0] !== undefined) return attacks[0].cmd;
+  if (attacks[0] !== undefined && attacks[0].score > 0) return attacks[0].cmd;
 
   const rawMoves = legal.filter((c) => c.type === "moveBattleUnit");
   const objMove = factionId === battle.attackerFactionId ? findBattleObjectiveMove(battle, rawMoves) : undefined;
-  const primary = enemies[0];
+  const primary = [...enemies].sort((a, b) => hexDistance(a.position, objective) - hexDistance(b.position, objective) || a.troops - b.troops)[0];
   const moves = rawMoves.flatMap((cmd) => {
     const unit = battle.units[cmd.generalId];
     if (hexDistance(unit.position, objective) === 0) return [];
     if (factionId === battle.attackerFactionId && hexDistance(cmd.destination, objective) === 0) return [{ cmd, score: 5_000 }];
     const gain = hexDistance(unit.position, objective) - hexDistance(cmd.destination, objective);
+    const enemyBefore = enemies.length === 0 ? 0 : Math.min(...enemies.map((e) => hexDistance(unit.position, e.position)));
+    const enemyAfter = enemies.length === 0 ? 0 : Math.min(...enemies.map((e) => hexDistance(cmd.destination, e.position)));
+    const enemyGain = enemyBefore - enemyAfter;
     const pathBonus = objMove !== undefined && coordinateKey(objMove.destination) === coordinateKey(cmd.destination) ? 50 : 0;
     let flankBonus = 0;
     if (primary !== undefined && hexDistance(cmd.destination, primary.position) === 1) {
+      const before = analyzeEnvelopment(battle, primary.position, factionId);
       const after = analyzeEnvelopment({ ...battle, units: { ...battle.units, [unit.generalId]: { ...unit, position: cmd.destination } } }, primary.position, factionId);
-      flankBonus = after.kind === "surround" ? 900 : after.kind === "flank" ? 450 : 80;
+      if (after.directions > before.directions) {
+        flankBonus = after.kind === "surround" ? 950 : after.kind === "flank" ? 450 : 120;
+      }
     }
-    return [{ cmd, score: gain * 40 + pathBonus + flankBonus }];
+    if (gain < 1 && pathBonus === 0 && flankBonus === 0 && enemyGain < 1) return [];
+    return [{ cmd, score: gain * 40 + enemyGain * 25 + pathBonus + flankBonus }];
   }).sort((a, b) => b.score - a.score);
   return moves[0]?.cmd ?? { type: "endBattleTurn" };
 }
@@ -717,7 +773,7 @@ function formatMarkdownReport(report) {
       `| 책사 단독 위임 (지력 88) | ${(report.advisorAuto.survivalRate * 100).toFixed(1)}% | ${(report.advisorAuto.unificationRate * 100).toFixed(1)}% | ${report.advisorAuto.meanFinalCities} | ${report.advisorAuto.meanGrowthMultiple.toFixed(2)}x |`,
       `| 군주 스티어링 + 책사 교체 | ${(report.rulerIntervene.survivalRate * 100).toFixed(1)}% | ${(report.rulerIntervene.unificationRate * 100).toFixed(1)}% | ${report.rulerIntervene.meanFinalCities} | ${report.rulerIntervene.meanGrowthMultiple.toFixed(2)}x |`,
       ``,
-      `- 개선 폭: 생존률 \`${(report.delta.survivalGain * 100).toFixed(1)}%p\`, 통일률 \`${(report.delta.unificationGain * 100).toFixed(1)}%p\`, 성장 배수 \`+${report.delta.growthGain.toFixed(2)}x\``,
+      `- 개선 폭: 생존률 \`${report.delta.survivalGain >= 0 ? "+" : ""}${(report.delta.survivalGain * 100).toFixed(1)}%p\`, 통일률 \`${report.delta.unificationGain >= 0 ? "+" : ""}${(report.delta.unificationGain * 100).toFixed(1)}%p\`, 성장 배수 \`${report.delta.growthGain >= 0 ? "+" : ""}${report.delta.growthGain.toFixed(2)}x\``,
     ].join("\n");
   }
 
