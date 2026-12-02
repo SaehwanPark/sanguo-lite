@@ -1,3 +1,4 @@
+import { advisorBalanceConfigForReplay, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import type {
   CampaignDifficulty,
   DomainError,
@@ -41,6 +42,8 @@ export interface ReplayDocument {
   readonly prisonerLoyaltyRulesVersion?: 1;
   readonly battleObjectiveRulesVersion?: 1;
   readonly simulationModelingRulesVersion?: 1 | 2;
+  /** Absent or 1 keeps the 1.23.0 advisor resource profile. 2 uses the 1.24.0 profile. */
+  readonly advisorBalanceRulesVersion?: 1 | 2;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];
@@ -52,6 +55,10 @@ export function modelingRulesActive(version: ReplayDocument["simulationModelingR
 
 export function siegeRulesActive(version: ReplayDocument["simulationModelingRulesVersion"]): boolean {
   return version === 2;
+}
+
+export function replayBalanceConfig(replay: Pick<ReplayDocument, "advisorBalanceRulesVersion">): AdvisorBalanceConfig {
+  return advisorBalanceConfigForReplay(replay.advisorBalanceRulesVersion);
 }
 
 export function compactReplay(replay: ReplayDocument, interval = 200): ReplayDocument {

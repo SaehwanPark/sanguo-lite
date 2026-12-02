@@ -1053,15 +1053,19 @@ test("player advisor intellect is invariant across difficulty while AI starts an
   const hard = createInitialState(lookaheadScenario(), "fac_cao", "hard");
   assert.deepEqual(easy.factions.fac_cao, normal.factions.fac_cao);
   assert.deepEqual(hard.factions.fac_cao, normal.factions.fac_cao);
+  const raw = lookaheadScenario();
+  const rawYuan = raw.factions.find(({ id }) => id === "fac_yuan");
+  const rawTroops = Object.fromEntries(raw.cities.map((city) => [city.id, city.troops]));
   for (const [state, scale] of [
     [easy, ADVISOR_BALANCE_CONFIG.aiResourceScale.easy],
+    [normal, ADVISOR_BALANCE_CONFIG.aiResourceScale.normal],
     [hard, ADVISOR_BALANCE_CONFIG.aiResourceScale.hard],
   ]) {
-    assert.equal(state.factions.fac_yuan.gold, Math.round(normal.factions.fac_yuan.gold * scale));
-    assert.equal(state.factions.fac_yuan.food, Math.round(normal.factions.fac_yuan.food * scale));
+    assert.equal(state.factions.fac_yuan.gold, Math.round(rawYuan.gold * scale));
+    assert.equal(state.factions.fac_yuan.food, Math.round(rawYuan.food * scale));
     for (const city of Object.values(state.cities)) {
-      assert.equal(city.troops, city.factionId === "fac_cao" ? normal.cities[city.id].troops
-        : Math.min(30_000, Math.round(normal.cities[city.id].troops * scale)));
+      assert.equal(city.troops, city.factionId === "fac_cao" ? rawTroops[city.id]
+        : Math.min(30_000, Math.round(rawTroops[city.id] * scale)));
     }
   }
   assert.equal(strategySearchDepth(easy, "fac_yuan"), 1);

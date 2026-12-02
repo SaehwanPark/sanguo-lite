@@ -10,6 +10,8 @@ import { campaignDifficulties } from "../../core/src/model.js";
 import { stepGame } from "../../core/src/game.js";
 import { createRng } from "../../core/src/rng.js";
 import { createInitialState } from "../../core/src/state.js";
+import type { AdvisorBalanceConfig } from "../../core/src/advisor-balance-config.js";
+import { ADVISOR_BALANCE_CONFIG } from "../../core/src/advisor-balance-config.js";
 import type {
   CampaignDifficulty,
   DomainEvent,
@@ -19,7 +21,7 @@ import type {
   RngState,
   ScenarioData,
 } from "../../core/src/model.js";
-import { compactReplay, modelingRulesActive, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
+import { compactReplay, modelingRulesActive, replayBalanceConfig, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 import {
   deriveGameControlMode,
   type ControlOwner,
@@ -163,9 +165,10 @@ export async function createBrowserSession(
     allowReplacement: false,
   },
   difficulty?: CampaignDifficulty,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
 ): Promise<BrowserGameSession> {
   const scenarioDigest = await digestScenario(scenarioSource);
-  const state = createInitialState(scenario, playerFactionId, difficulty);
+  const state = createInitialState(scenario, playerFactionId, difficulty, balanceConfig);
   const rng = createRng(seed);
   const replay: ReplayDocument = {
     formatVersion: 1,
@@ -178,6 +181,7 @@ export async function createBrowserSession(
     prisonerLoyaltyRulesVersion: 1,
     battleObjectiveRulesVersion: 1,
     simulationModelingRulesVersion: 2,
+    advisorBalanceRulesVersion: 2,
     commands: [],
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -198,7 +202,8 @@ export async function restoreBrowserSession(
   try {
     const compact = persistence.formatVersion === 2 || replay.formatVersion === 2;
     if (!isReplayDocument(replay, compact) || replay.scenarioId !== scenario.id) return null;
-    const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence, replay.difficulty);
+    const balanceConfig = replayBalanceConfig(replay);
+    const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence, replay.difficulty, balanceConfig);
     const scenarioMatches = replay.scenarioDigest === base.replay.scenarioDigest;
     const initial = scenarioMatches ? base.replay.snapshots[0]! : replay.snapshots[0];
     if (!isSnapshot(initial) || initial.afterCommandCount !== 0 || initial.state.scenarioId !== replay.scenarioId
@@ -215,6 +220,7 @@ export async function restoreBrowserSession(
         battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,
         simulationModelingRules: modelingRulesActive(replay.simulationModelingRulesVersion),
         siegeRules: siegeRulesActive(replay.simulationModelingRulesVersion),
+        advisorBalanceConfig: balanceConfig,
       });
       const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (!sameJson(outcome, entry.outcome)) return null;
@@ -382,6 +388,7 @@ function appendCommand(
     battleObjectiveRules: session.replay.battleObjectiveRulesVersion === 1,
     simulationModelingRules: modelingRulesActive(session.replay.simulationModelingRulesVersion),
     siegeRules: siegeRulesActive(session.replay.simulationModelingRulesVersion),
+    advisorBalanceConfig: replayBalanceConfig(session.replay),
   });
   const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
   const nextState = result.ok ? result.nextState : session.state;
@@ -883,6 +890,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.prisonerLoyaltyRulesVersion === undefined || replay.prisonerLoyaltyRulesVersion === 1)
     && (replay.battleObjectiveRulesVersion === undefined || replay.battleObjectiveRulesVersion === 1)
     && (replay.simulationModelingRulesVersion === undefined || replay.simulationModelingRulesVersion === 1 || replay.simulationModelingRulesVersion === 2)
+    && (replay.advisorBalanceRulesVersion === undefined || replay.advisorBalanceRulesVersion === 1 || replay.advisorBalanceRulesVersion === 2)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)
