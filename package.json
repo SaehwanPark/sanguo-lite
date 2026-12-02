@@ -13,6 +13,7 @@
     "audit:release": "npm run build && node scripts/audit-release.mjs",
     "audit:simulations": "npm run build && node scripts/audit-simulations.mjs",
     "audit:diplomacy": "npm run build && node scripts/audit-diplomacy.mjs",
+    "audit:advisor-balance": "npm run build && node scripts/audit-advisor-balance.mjs",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
