@@ -145,3 +145,25 @@ test("withAuditAdvisor injects virtual advisor without mutating source scenario 
   assert.deepEqual(first.state, second.state);
   assert.deepEqual(first.rng, second.rng);
 });
+
+test("shipped ADVISOR_BALANCE_CONFIG stays inside every declared calibration bound", () => {
+  const { levers } = ADVISOR_BALANCE_CONFIG;
+  for (const tier of ["low", "mid", "high"]) {
+    const values = levers[tier];
+    assert.ok(Number.isInteger(values.lookaheadDepth)
+      && values.lookaheadDepth >= ADVISOR_BALANCE_BOUNDS.lookaheadDepth.min
+      && values.lookaheadDepth <= ADVISOR_BALANCE_BOUNDS.lookaheadDepth.max, `${tier}.lookaheadDepth out of bounds`);
+    assert.ok(values.policyTemperature >= ADVISOR_BALANCE_BOUNDS.policyTemperature.min
+      && values.policyTemperature <= ADVISOR_BALANCE_BOUNDS.policyTemperature.max, `${tier}.policyTemperature out of bounds`);
+    assert.ok(values.tacticalSkill >= ADVISOR_BALANCE_BOUNDS.tacticalSkill.min
+      && values.tacticalSkill <= ADVISOR_BALANCE_BOUNDS.tacticalSkill.max, `${tier}.tacticalSkill out of bounds`);
+    assert.ok(values.attackMarginNoise >= ADVISOR_BALANCE_BOUNDS.attackMarginNoise.min
+      && values.attackMarginNoise <= ADVISOR_BALANCE_BOUNDS.attackMarginNoise.max, `${tier}.attackMarginNoise out of bounds`);
+  }
+  for (const difficulty of ["easy", "normal", "hard"]) {
+    assert.ok(ADVISOR_BALANCE_CONFIG.aiEffectiveInt[difficulty] >= ADVISOR_BALANCE_BOUNDS.aiEffectiveInt.min
+      && ADVISOR_BALANCE_CONFIG.aiEffectiveInt[difficulty] <= ADVISOR_BALANCE_BOUNDS.aiEffectiveInt.max, `aiEffectiveInt.${difficulty} out of bounds`);
+    assert.ok(ADVISOR_BALANCE_CONFIG.aiResourceScale[difficulty] >= ADVISOR_BALANCE_BOUNDS.aiResourceScale.min
+      && ADVISOR_BALANCE_CONFIG.aiResourceScale[difficulty] <= ADVISOR_BALANCE_BOUNDS.aiResourceScale.max, `aiResourceScale.${difficulty} out of bounds`);
+  }
+});

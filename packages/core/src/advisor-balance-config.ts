@@ -64,36 +64,36 @@ export const ADVISOR_BALANCE_CONFIG: AdvisorBalanceConfig = {
   levers: {
     low: {
       lookaheadDepth: 1,
-      policyTemperature: 7.0,
-      tacticalSkill: 0.35,
-      attackMarginNoise: 0.15,
+      policyTemperature: 9.0,
+      tacticalSkill: 0.28,
+      attackMarginNoise: 0.18,
     },
     mid: {
       lookaheadDepth: 2,
-      policyTemperature: 3.0,
-      tacticalSkill: 0.70,
-      attackMarginNoise: 0.06,
+      policyTemperature: 2.0,
+      tacticalSkill: 0.72,
+      attackMarginNoise: 0.05,
     },
     high: {
       lookaheadDepth: 3,
-      policyTemperature: 0.5,
-      tacticalSkill: 0.95,
+      policyTemperature: 0.2,
+      tacticalSkill: 0.96,
       attackMarginNoise: 0.00,
     },
   },
   aiEffectiveInt: {
-    easy: 78,
-    normal: 89,
-    hard: 95,
+    easy: 76,
+    normal: 88.2,
+    hard: 96,
   },
   aiResourceScale: {
-    easy: 0.90,
+    easy: 0.85,
     normal: 1.00,
-    hard: 1.12,
+    hard: 1.2,
   },
   aiAdvisorBlendWeight: 0.15,
   aiNeutralIntellectAnchor: 89,
-  baseMarchThreshold: 0.48,
+  baseMarchThreshold: 0.56,
 };
 
 function clamp(value: number, min: number, max: number): number {

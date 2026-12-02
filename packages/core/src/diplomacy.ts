@@ -234,7 +234,17 @@ export function diplomacyModelingAdjustment(
 
   let coalitionModifier = 0;
   let antiHegemonCoalition = false;
-  if (objective === "alliance") {
+  if (objective === "truce") {
+    const proposerTroops = Object.values(state.cities)
+      .filter((city) => city.factionId === proposerFactionId)
+      .reduce((sum, city) => sum + city.troops, 0);
+    const targetTroops = Object.values(state.cities)
+      .filter((city) => city.factionId === targetFactionId)
+      .reduce((sum, city) => sum + city.troops, 0);
+    if (targetTroops >= proposerTroops * 2.2 && identifyHegemon(state, targetFactionId) === null) {
+      coalitionModifier = -25;
+    }
+  } else if (objective === "alliance") {
     if (isHegemonPair) {
       coalitionModifier = hegemonAlliancePenalty;
     } else {

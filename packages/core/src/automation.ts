@@ -5,12 +5,13 @@ import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-act
 import { cityAdministrativeEfficiency } from "./economy.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { analyzeEnvelopment, coordinateKey, findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
-import { createRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
+import { createRng, nextUnitFloat, selectWithTemperature, type ScoredCandidate } from "./rng.js";
 import {
   REWARD_GENERAL_GOLD,
   advisorProfile,
   defaultStrategyPolicy,
   estimateBattleAttackCasualties,
+  estimateDiplomacySuccessChance,
   estimatePrisonerRecruitChance,
   isGeneralActive,
   listDelegatedActions,
@@ -160,11 +161,20 @@ export function nextMonthCommand(
     ? 0
     : (progress.marches ?? (marched ? 1 : 0));
   const realm = state.campaignRules.strategy === "realm";
-  const marchLimit = realm ? 2 : 1;
   const sharedStrategy = state.campaignRules.strategyBriefing === "lookahead";
   for (; factionIndex < factionIds.length; factionIndex += 1) {
     const factionId = factionIds[factionIndex]!;
     const aiState = { ...state, activeFactionId: factionId };
+    const aiCityCount = Object.values(state.cities).filter((city) => city.factionId === factionId).length;
+    const aiMarchLimit = realm
+      ? (state.campaignRules.advisorCourt !== undefined
+        ? (state.difficulty === "hard"
+          ? (aiCityCount >= 8 ? 3 : aiCityCount >= 3 ? 2 : 1)
+          : state.difficulty === "normal"
+            ? (aiCityCount >= 5 ? 2 : 1)
+            : 1)
+        : 2)
+      : 1;
     const prisonerAction = chooseAiPrisonerAction(aiState, factionId);
     if (prisonerAction !== null) {
       return {
@@ -201,9 +211,9 @@ export function nextMonthCommand(
       .map((city) => city.id)
       .sort();
     for (const [index, cityId] of cityIds.entries()) {
-      const eligible = realm && marches >= marchLimit ? legal.filter((command) => command.type !== "march") : legal;
+      const eligible = realm && marches >= aiMarchLimit ? legal.filter((command) => command.type !== "march") : legal;
       const action = chooseAiCityAction(aiState, factionId, cityId, eligible, balanceConfig);
-      if (action === null || (action.type === "march" ? marches >= marchLimit : sharedStrategy)) continue;
+      if (action === null || (action.type === "march" ? marches >= aiMarchLimit : sharedStrategy)) continue;
       return {
         command: { type: "aiAction", factionId, command: flankOrders(aiState, action) },
         progress: {
@@ -261,7 +271,16 @@ function nextCourtOrder(
   const legal = listLegalCommands(state, player);
   const ask = canAskAdvisorDecision(state) && progress.defensePolicy === "player";
   const decisionProfile = factionDecisionProfile(state, player, balanceConfig);
-  const playerMarchLimit = state.campaignRules.strategy === "realm" && decisionProfile.lookaheadDepth >= 2 ? 2 : 1;
+  const ownCityCount = Object.values(state.cities).filter((city) => city.factionId === player).length;
+  const playerMarchLimit = state.campaignRules.strategy === "realm"
+    ? (ownCityCount >= 22 && decisionProfile.lookaheadDepth >= 3
+      ? 4
+      : ownCityCount >= 10 && decisionProfile.lookaheadDepth >= 3
+        ? 3
+        : ownCityCount >= 16 && decisionProfile.lookaheadDepth >= 2
+          ? 3
+          : ownCityCount >= 5 && decisionProfile.lookaheadDepth >= 2 ? 2 : 1)
+    : 1;
   const playerMarches = first === 1 ? (progress.marches ?? 0) : 0;
 
   for (let stage = first; stage < 4; stage += 1) {
@@ -416,27 +435,164 @@ function chooseFormationCommand(
   const enemyTroops = enemies.reduce((sum, unit) => sum + unit.troops, 0);
   const objectiveTaken = ownUnits.some((unit) => hexDistance(unit.position, objective) === 0);
 
-  if (factionId === battle.attackerFactionId && battle.round >= 5 && !objectiveTaken
-    && ownTroops < enemyTroops * (0.20 + 0.18 * skill)
+  if (factionId === battle.attackerFactionId && battle.round >= 8 && !objectiveTaken
+    && ownTroops < enemyTroops * 0.18
     && legal.some((candidate) => candidate.type === "retreatBattle")) {
     return { type: "retreatBattle" };
   }
 
   const tileByKey = new Map(battle.tiles.map((tile) => [coordinateKey(tile.position), tile.terrain]));
+  const rawMoves = legal.filter((candidate): candidate is Extract<GameCommand, { type: "moveBattleUnit" }> =>
+    candidate.type === "moveBattleUnit");
+  const objectiveMove = factionId === battle.attackerFactionId && !objectiveTaken
+    ? findBattleObjectiveMove(battle, rawMoves)
+    : undefined;
+  const occupiedKeys = new Set(
+    [...ownUnits, ...enemies].map((unit) => coordinateKey(unit.position)),
+  );
+  const openObjectiveRing = battle.tiles
+    .filter((tile) => hexDistance(tile.position, objective) === 1
+      && tile.terrain !== "river"
+      && !occupiedKeys.has(coordinateKey(tile.position)))
+    .map((tile) => tile.position);
+  const attackerAdjacentToObjective = ownUnits.some((unit) => hexDistance(unit.position, objective) <= 1);
+  const attackerAdvanceDist = ownUnits.length === 0 ? 0 : Math.min(...ownUnits.map((unit) => hexDistance(unit.position, objective)));
+  const effectiveTargetCost = (unit: (typeof enemies)[number]): number => {
+    const distToObj = hexDistance(unit.position, objective);
+    if (skill >= 0.50 && factionId === battle.attackerFactionId) {
+      if (distToObj === 0) {
+        // High-tier strategists pivot the entire army cleanly onto the objective once threatened.
+        const ringBonus = skill >= 0.82 && attackerAdjacentToObjective ? 2_200 : attackerAdjacentToObjective ? 600 : 0;
+        return unit.troops * (skill >= 0.82 ? 1.00 : 1.25) - ringBonus;
+      }
+      const blockerPenalty = distToObj <= 1 && !attackerAdjacentToObjective
+        && hexDistance(unit.position, ownUnits[0]!.position) <= attackerAdvanceDist ? 400 : 1_800;
+      const terrain = tileByKey.get(coordinateKey(unit.position));
+      const terrainFactor = terrain === "fort" ? 1.35 : 1.00;
+      return unit.troops * terrainFactor + blockerPenalty + distToObj * 400;
+    }
+    return unit.troops + distToObj * 900;
+  };
+  const primaryTarget = [...enemies].sort((a, b) =>
+    effectiveTargetCost(a) - effectiveTargetCost(b)
+    || a.generalId.localeCompare(b.generalId))[0];
+  const primaryOnObjective = primaryTarget !== undefined && hexDistance(primaryTarget.position, objective) === 0;
+
+  const moveCandidates = rawMoves.flatMap((candidate) => {
+    const unit = battle.units[candidate.generalId]!;
+    if (hexDistance(unit.position, objective) === 0) return [];
+    const stronghold = formation.stronghold;
+    if (factionId === battle.defenderFactionId && stronghold !== undefined
+      && hexDistance(unit.position, stronghold) === 0 && hexDistance(stronghold, objective) <= 2) return [];
+
+    if (factionId === battle.attackerFactionId && hexDistance(candidate.destination, objective) === 0) {
+      return [{ candidate, score: 4_500 + skill * 2_000 }];
+    }
+
+    const distance = (position: typeof objective) => objectiveTaken
+      ? Math.min(...enemies.map((enemy) => hexDistance(position, enemy.position)))
+      : hexDistance(position, objective);
+    const remaining = distance(candidate.destination);
+    const gain = distance(unit.position) - remaining;
+    // Defenders with tactical skill hold a tight perimeter around the castle instead of charging out onto plains.
+    if (factionId === battle.defenderFactionId && remaining > 2 && hexDistance(unit.position, objective) <= 2) {
+      return [];
+    }
+    const enemyDistBefore = enemies.length === 0 ? 0 : Math.min(...enemies.map((enemy) => hexDistance(unit.position, enemy.position)));
+    const enemyDistAfter = enemies.length === 0 ? 0 : Math.min(...enemies.map((enemy) => hexDistance(candidate.destination, enemy.position)));
+    const enemyGain = enemyDistBefore - enemyDistAfter;
+    const ringGain = factionId === battle.attackerFactionId && skill >= 0.60 && !objectiveTaken
+      && hexDistance(unit.position, objective) > 1 && openObjectiveRing.length > 0
+      ? Math.min(...openObjectiveRing.map((hex) => hexDistance(unit.position, hex)))
+        - Math.min(...openObjectiveRing.map((hex) => hexDistance(candidate.destination, hex)))
+      : 0;
+    const otherAllies = ownUnits.filter((ally) => ally.generalId !== unit.generalId);
+    const spreadBonus = factionId === battle.attackerFactionId && skill >= 0.60 && otherAllies.length > 0
+      ? Math.min(2, Math.min(...otherAllies.map((ally) => hexDistance(candidate.destination, ally.position)))) * (18 * skill)
+      : 0;
+    const pathBonus = objectiveMove !== undefined && JSON.stringify(objectiveMove) === JSON.stringify(candidate) ? 45 + skill * 40 : 0;
+    const outpostBonus = isTacticalOutpost(formation, candidate.destination) ? 20 + skill * 25 : 0;
+    const terrain = tileByKey.get(coordinateKey(candidate.destination));
+    const terrainBonus = (terrain === "fort" ? 30 : terrain === "forest" ? 15 : terrain === "river" ? -25 : 0) * skill;
+
+    let flankBonus = 0;
+    const flankTarget = (skill >= 0.65 && factionId === battle.attackerFactionId && enemies.some((e) => hexDistance(e.position, objective) === 0) && hexDistance(candidate.destination, objective) === 1)
+      ? enemies.find((e) => hexDistance(e.position, objective) === 0)
+      : primaryTarget;
+    if (skill >= 0.55 && factionId === battle.attackerFactionId && flankTarget !== undefined
+      && hexDistance(candidate.destination, flankTarget.position) === 1) {
+      const beforeEnv = analyzeEnvelopment(battle, flankTarget.position, factionId);
+      const movedBattle: BattleState = {
+        ...battle,
+        units: { ...battle.units, [unit.generalId]: { ...unit, position: candidate.destination } },
+      };
+      const afterEnv = analyzeEnvelopment(movedBattle, flankTarget.position, factionId);
+      if (afterEnv.directions > beforeEnv.directions) {
+        flankBonus = (afterEnv.kind === "surround" ? 950 : afterEnv.kind === "flank" ? 500 : 180) * skill;
+      }
+    }
+
+    if (gain < 1 && ringGain < 1 && pathBonus === 0 && flankBonus === 0
+      && !(skill >= 0.55 && factionId === battle.attackerFactionId && enemyGain >= 1)) {
+      return [];
+    }
+    const effectiveGain = Math.max(gain, ringGain * 0.9);
+    const advanceUrgency = factionId === battle.attackerFactionId ? (0.5 + 0.65 * skill) : 0.8;
+    const score = (effectiveGain * 110 + enemyGain * (65 * skill) + spreadBonus - remaining * 12 + pathBonus + outpostBonus + terrainBonus + flankBonus)
+      * advanceUrgency + unit.troops / 1_000;
+    return [{ candidate, score }];
+  });
+
+  const canAdvanceToEngage = new Set(
+    moveCandidates.filter((entry) => entry.score >= 115).map((entry) => entry.candidate.generalId),
+  );
+
   const offensiveOptions = legal.flatMap<{ readonly candidate: GameCommand; readonly score: number }>((candidate) => {
-    if (candidate.type === "attackBattleUnit" || candidate.type === "shootBattleUnit") {
+    if (candidate.type === "attackBattleUnit") {
+      const attacker = battle.units[candidate.attackerGeneralId]!;
       const target = battle.units[candidate.targetGeneralId]!;
-      const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, candidate.type === "shootBattleUnit");
+      const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, false);
       const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
+      const focusBonus = skill >= 0.60 && primaryTarget?.generalId === target.generalId ? 2_200 * skill : 0;
       const objectivePriority = hexDistance(target.position, objective) === 0
-        ? 3_200 + skill * 1_400
+        ? (skill >= 0.60 ? (primaryOnObjective || target.troops <= 1_800 ? 1_200 + skill * 600 : 350) : 3_200)
         : isTacticalOutpost(formation, target.position)
           ? 250 + skill * 250
           : 0;
       const collapseBonus = (target.morale < 40 || expectedDamage >= target.troops * 0.85) ? skill * 1_500 : 0;
       const envelopment = skill >= 0.55 ? analyzeEnvelopment(battle, target.position, factionId) : { kind: "none" as const };
       const envelopmentBonus = envelopment.kind === "surround" ? 900 * skill : envelopment.kind === "flank" ? 450 * skill : 0;
-      return [{ candidate, score: expectedDamage + objectivePriority + collapseBonus + envelopmentBonus }];
+      const unfavorableTrade = skill >= 0.65 && envelopment.kind === "none" && focusBonus === 0
+        && hexDistance(target.position, objective) > 0 && target.troops > attacker.troops * 1.25 && target.morale >= 45;
+      const tradeMultiplier = unfavorableTrade ? 0.65 : 1;
+      return [{ candidate, score: (expectedDamage + focusBonus + objectivePriority + collapseBonus + envelopmentBonus) * tradeMultiplier }];
+    }
+    if (candidate.type === "shootBattleUnit") {
+      const attacker = battle.units[candidate.attackerGeneralId]!;
+      const target = battle.units[candidate.targetGeneralId]!;
+      const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, true);
+      const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
+      const finishingBlow = expectedDamage >= target.troops * 0.75 || target.morale < 30;
+      const focusBonus = skill >= 0.60 && primaryTarget?.generalId === target.generalId ? 1_600 * skill : 0;
+      const canStepNextToPrimary = moveCandidates.some((entry) =>
+        entry.candidate.generalId === candidate.attackerGeneralId
+        && hexDistance(entry.candidate.destination, target.position) === 1
+        && entry.score >= 115);
+      const shouldAdvance = factionId === battle.attackerFactionId && skill >= 0.55 && !finishingBlow
+        && hexDistance(attacker.position, objective) > 1
+        && canAdvanceToEngage.has(candidate.attackerGeneralId) && battle.round <= 11
+        && (openObjectiveRing.length > 0 || !primaryOnObjective || primaryTarget?.generalId !== target.generalId || canStepNextToPrimary)
+        && expectedDamage < target.troops * 0.40;
+      if (shouldAdvance) {
+        return [{ candidate, score: expectedDamage * (0.30 - 0.15 * skill) }];
+      }
+      const objectivePriority = hexDistance(target.position, objective) === 0
+        ? (skill >= 0.60 ? (primaryOnObjective || target.troops <= 1_800 ? 1_000 + skill * 500 : 250) : 2_800)
+        : isTacticalOutpost(formation, target.position)
+          ? 250 + skill * 200
+          : 0;
+      const collapseBonus = finishingBlow ? skill * 1_400 : 0;
+      return [{ candidate, score: expectedDamage + focusBonus + objectivePriority + collapseBonus }];
     }
     if (candidate.type === "useBattleTactic" && candidate.tactic === "fire" && candidate.targetGeneralId !== undefined && skill >= 0.45) {
       const target = battle.units[candidate.targetGeneralId]!;
@@ -449,7 +605,9 @@ function chooseFormationCommand(
       const terrain = tileByKey.get(coordinateKey(target.position));
       const forestBonus = terrain === "forest" ? 450 * skill : 0;
       const moraleBonus = target.morale < 45 ? 450 * skill : 0;
-      return [{ candidate, score: expectedDamage * successProb * (0.55 + 0.45 * skill) + forestBonus + moraleBonus }];
+      const skirmishScale = factionId === battle.attackerFactionId && canAdvanceToEngage.has(candidate.generalId)
+        && terrain !== "forest" && target.morale >= 45 ? 0.35 : 0.65 + 0.45 * skill;
+      return [{ candidate, score: expectedDamage * successProb * skirmishScale + forestBonus + moraleBonus }];
     }
     if (candidate.type === "useBattleTactic" && candidate.tactic === "confuse" && candidate.targetGeneralId !== undefined && skill >= 0.55) {
       const target = battle.units[candidate.targetGeneralId]!;
@@ -460,71 +618,25 @@ function chooseFormationCommand(
         (35 + Math.floor((actor?.stats.intellect ?? 50) / 2) - Math.floor((targetGeneral?.stats.intellect ?? 50) / 3)) / 100));
       const otherReadyFriendly = ownUnits.some((other) => other.generalId !== candidate.generalId && !other.actedThisRound);
       if (!otherReadyFriendly && target.troops <= (battle.units[candidate.generalId]?.troops ?? 0) * 1.3) return [];
-      const blockerBonus = hexDistance(target.position, objective) === 0 ? 350 * skill : 0;
-      return [{ candidate, score: (Math.min(500, target.troops * 0.03) * skill + blockerBonus) * successProb }];
+      const blockerBonus = hexDistance(target.position, objective) === 0 ? 220 * skill : 0;
+      return [{ candidate, score: (Math.min(350, target.troops * 0.025) * skill + blockerBonus) * successProb }];
     }
     return [];
-  }).sort((a, b) => b.score - a.score);
-  if (offensiveOptions[0] !== undefined && offensiveOptions[0].score > 0) {
-    return offensiveOptions[0].candidate;
-  }
+  });
 
-  const rallyThreshold = 30 + Math.round(skill * 16);
-  const rally = legal.find((candidate) => candidate.type === "useBattleTactic" && candidate.tactic === "rally"
-    && battle.units[candidate.generalId]!.morale < rallyThreshold);
-
-  const rawMoves = legal.filter((candidate): candidate is Extract<GameCommand, { type: "moveBattleUnit" }> =>
-    candidate.type === "moveBattleUnit");
-  const objectiveMove = factionId === battle.attackerFactionId && !objectiveTaken
-    ? findBattleObjectiveMove(battle, rawMoves)
-    : undefined;
-  const primaryTarget = [...enemies].sort((a, b) =>
-    hexDistance(a.position, objective) - hexDistance(b.position, objective) || a.troops - b.troops)[0];
-
-  const moves = rawMoves.flatMap((candidate) => {
+  const rallyThreshold = 25 + Math.round(skill * 10);
+  const rallyCandidates = legal.flatMap<{ readonly candidate: GameCommand; readonly score: number }>((candidate) => {
+    if (candidate.type !== "useBattleTactic" || candidate.tactic !== "rally") return [];
     const unit = battle.units[candidate.generalId]!;
-    if (hexDistance(unit.position, objective) === 0) return [];
-    const stronghold = formation.stronghold;
-    if (factionId === battle.defenderFactionId && stronghold !== undefined
-      && hexDistance(unit.position, stronghold) === 0 && hexDistance(stronghold, objective) <= 2) return [];
+    if (unit.morale >= rallyThreshold) return [];
+    // Rally outscores normal attacks only when unit cohesion is actually collapsing (< 25).
+    const urgent = unit.morale < 25 ? 260 : 60;
+    return [{ candidate, score: urgent + (rallyThreshold - unit.morale) * 12 }];
+  });
 
-    if (factionId === battle.attackerFactionId && hexDistance(candidate.destination, objective) === 0) {
-      return [{ candidate, score: 4_000 + skill * 2_000 }];
-    }
-
-    const distance = (position: typeof objective) => (objectiveTaken || enemies.length > 0 && skill >= 0.65 && factionId === battle.defenderFactionId)
-      ? Math.min(...enemies.map((enemy) => hexDistance(position, enemy.position)))
-      : hexDistance(position, objective);
-    const remaining = distance(candidate.destination);
-    const gain = distance(unit.position) - remaining;
-    const enemyDistBefore = enemies.length === 0 ? 0 : Math.min(...enemies.map((enemy) => hexDistance(unit.position, enemy.position)));
-    const enemyDistAfter = enemies.length === 0 ? 0 : Math.min(...enemies.map((enemy) => hexDistance(candidate.destination, enemy.position)));
-    const enemyGain = enemyDistBefore - enemyDistAfter;
-    const pathBonus = objectiveMove !== undefined && JSON.stringify(objectiveMove) === JSON.stringify(candidate) ? 30 + skill * 25 : 0;
-    const outpostBonus = isTacticalOutpost(formation, candidate.destination) ? 15 + skill * 20 : 0;
-    const terrain = tileByKey.get(coordinateKey(candidate.destination));
-    const terrainBonus = (terrain === "fort" ? 25 : terrain === "forest" ? 12 : terrain === "river" ? -25 : 0) * skill;
-
-    let flankBonus = 0;
-    if (skill >= 0.55 && primaryTarget !== undefined && hexDistance(candidate.destination, primaryTarget.position) === 1) {
-      const beforeEnv = analyzeEnvelopment(battle, primaryTarget.position, factionId);
-      const movedBattle: BattleState = {
-        ...battle,
-        units: { ...battle.units, [unit.generalId]: { ...unit, position: candidate.destination } },
-      };
-      const afterEnv = analyzeEnvelopment(movedBattle, primaryTarget.position, factionId);
-      if (afterEnv.directions > beforeEnv.directions) {
-        flankBonus = (afterEnv.kind === "surround" ? 900 : afterEnv.kind === "flank" ? 450 : 120) * skill;
-      }
-    }
-
-    if (gain < 1 && pathBonus === 0 && flankBonus === 0 && !(skill >= 0.50 && enemyGain >= 1)) {
-      return [];
-    }
-    const score = gain * 40 + enemyGain * (25 * skill) - remaining * 10 + pathBonus + outpostBonus + terrainBonus + flankBonus + unit.troops / 1_000;
-    return [{ candidate, score }];
-  }).sort((a, b) => b.score - a.score);
-  return rally ?? moves[0]?.candidate ?? { type: "endBattleTurn" };
+  const combined = [...offensiveOptions, ...moveCandidates, ...rallyCandidates]
+    .sort((a, b) => b.score - a.score);
+  return combined[0]?.candidate ?? { type: "endBattleTurn" };
 }
 
 function isUnitBattleAction(command: GameCommand): boolean {
@@ -598,6 +710,14 @@ function chooseAiCityAction(
   }
   const realm = state.campaignRules.strategy === "realm";
   const expansion = state.campaignRules.aiPressure === true;
+  const aiCourt = state.campaignRules.advisorCourt !== undefined && factionId !== state.playerFactionId;
+  const aiFrontierCap = aiCourt
+    ? (state.difficulty === "easy" ? 6_500 : state.difficulty === "normal" ? 13_000 : 18_000)
+    : (expansion ? 16_000 : 10_000);
+  const aiReinforceCap = aiCourt ? aiFrontierCap - 1_000 : 15_000;
+  const aiInteriorCap = aiCourt
+    ? (state.difficulty === "easy" ? 4_000 : state.difficulty === "normal" ? 8_000 : 11_000)
+    : (expansion ? 10_000 : 5_000);
   const enemyCities = realm ? city.adjacentCityIds.flatMap((id) => {
     const enemy = state.cities[id];
     return enemy !== undefined && hostile(state, factionId, enemy.factionId) ? [enemy] : [];
@@ -612,16 +732,16 @@ function chooseAiCityAction(
       && threatens(command.targetCityId) && !Object.values(state.generals).some((general) =>
         general.cityId === command.targetCityId && general.factionId === factionId && isGeneralActive(general)));
     if (transfer) return transfer as Extract<FactionActionCommand, { type: "moveGeneral" }>;
-    const reinforce = city.troops >= 12_000 && legal.find((command) => command.type === "transportTroops"
+    const reinforce = city.troops >= 10_000 && legal.find((command) => command.type === "transportTroops"
       && command.sourceCityId === cityId && command.count === 4_000 && threatens(command.targetCityId)
-      && state.cities[command.targetCityId]!.troops < 15_000);
+      && state.cities[command.targetCityId]!.troops < aiReinforceCap);
     if (reinforce) return reinforce as Extract<FactionActionCommand, { type: "transportTroops" }>;
   }
   const totalMaintenance = Object.values(state.cities)
     .filter((owned) => owned.factionId === factionId)
     .reduce((sum, owned) => sum + Math.ceil(owned.troops / 10), 0);
   const canSustainRecruit = city.morale >= 35 && state.factions[factionId]!.food >= totalMaintenance + 2_000;
-  if (realm && canSustainRecruit && pressure > city.troops * 1.3 && city.troops < 16_000) {
+  if (realm && canSustainRecruit && pressure > city.troops * 1.3 && city.troops < aiFrontierCap) {
     const reserve = legal.find((action): action is Extract<FactionActionCommand, { type: "recruitTroops" }> =>
       action.type === "recruitTroops" && action.cityId === cityId && action.count === 2_000);
     if (reserve !== undefined) return reserve;
@@ -629,7 +749,7 @@ function chooseAiCityAction(
   const march = selectMarch(state, factionId, cityId, legal, balanceConfig);
   if (march !== undefined) return march;
 
-  if (canSustainRecruit && city.troops < (realm && pressure === 0 ? (expansion ? 10_000 : 5_000) : expansion ? 16_000 : 10_000)) {
+  if (canSustainRecruit && city.troops < (realm && pressure === 0 ? aiInteriorCap : aiFrontierCap)) {
     const recruitment = legal.find((command): command is Extract<FactionActionCommand, { readonly type: "recruitTroops" }> =>
       command.type === "recruitTroops" && command.cityId === cityId && command.count === 1_000);
     if (recruitment !== undefined) {
@@ -690,21 +810,34 @@ function selectMarch(
     : Math.min(2, Object.values(state.generals).filter((general) =>
       general.cityId === cityId && general.factionId === factionId && isGeneralActive(general) && !general.actedThisTurn).length - 1);
   const reserve = realm && pressure > 0 ? Math.min(6_000, Math.max(1_000, Math.floor(pressure / 4))) : 0;
-  const reserveRatio = 0.65 - 0.30 * decisionProfile.tacticalSkill;
 
   const candidates = legal.filter((command): command is Extract<AdvisorDecisionOrder, { type: "march" }> =>
     command.type === "march" && command.sourceCityId === cityId).flatMap((command) => {
     const target = state.cities[command.targetCityId];
     if (target === undefined || (realm && !city.isSupplied)) return [];
-    const safeRear = city.adjacentCityIds.every((id) => id === target.id || !hostile(state, factionId, state.cities[id]!.factionId));
+    if (styled && command.troops < 4_000 && target.troops >= 2_000) return [];
+    const safeRear = city.adjacentCityIds.every((id) => {
+      if (id === target.id) return true;
+      const neighbor = state.cities[id]!;
+      const rel = neighbor.factionId === factionId ? null
+        : state.diplomacy.find((d) => (d.factionA === factionId && d.factionB === neighbor.factionId) || (d.factionB === factionId && d.factionA === neighbor.factionId));
+      return !hostile(state, factionId, neighbor.factionId) && !(rel?.status === "neutral" && rel.expiresAtMonth !== null);
+    });
     const exposedTroops = city.adjacentCityIds.reduce((total, id) => {
       const neighbor = state.cities[id];
-      return id !== target.id && neighbor !== undefined && hostile(state, factionId, neighbor.factionId)
-        ? total + neighbor.troops : total;
+      if (id === target.id || neighbor === undefined || neighbor.factionId === factionId) return total;
+      if (hostile(state, factionId, neighbor.factionId)) return total + neighbor.troops;
+      const rel = state.diplomacy.find((d) => (d.factionA === factionId && d.factionB === neighbor.factionId) || (d.factionB === factionId && d.factionA === neighbor.factionId));
+      // Keep partial garrison vigilance along expiring temporary-truce borders so we are not sucker-punched when truce expires.
+      return rel?.status === "neutral" && rel.expiresAtMonth !== null ? total + neighbor.troops * 0.65 : total;
     }, 0);
+    const minExposedReserve = exposedTroops >= 5_000 ? 4_000 : 0;
     const defensiveReserve = (delegated || styled) && exposedTroops > 0
-      ? Math.ceil(exposedTroops * reserveRatio / 1_000) * 1_000 : reserve;
-    if (city.troops - command.troops < (safeRear ? Math.min(defensiveReserve, 2_000) : defensiveReserve)) return [];
+      ? Math.min(8_000, Math.max(minExposedReserve, Math.ceil(exposedTroops * 0.45 / 1_000) * 1_000)) : reserve;
+    const minKeep = styled && Object.keys(state.cities).filter((id) => state.cities[id]!.factionId === factionId).length <= 4
+      ? (safeRear ? Math.max(2_000, Math.min(defensiveReserve, 3_000)) : Math.max(5_000, defensiveReserve))
+      : (safeRear ? Math.min(defensiveReserve, 2_000) : defensiveReserve);
+    if (city.troops - command.troops < minKeep) return [];
     if (!styled) {
       return command.troops >= target.troops * (expansion ? .73 : realm ? 1.05 : 1)
         ? [{ item: command, score: command.troops }]
@@ -712,23 +845,26 @@ function selectMarch(
     }
     const general = state.generals[command.generalId]!;
     const wingFactor = command.troops >= 4_000 && availableWingCount > 0
-      ? 1 + 0.08 * availableWingCount * decisionProfile.tacticalSkill
+      ? 1 + 0.04 * availableWingCount * decisionProfile.tacticalSkill
       : 1;
     const unsuppliedBonus = target.isSupplied ? 1 : 1 + 0.12 * decisionProfile.tacticalSkill;
     const attack = command.troops * trainingDamageMultiplier(city.training) * (city.morale + 100) * (general.stats.might + 100);
-    const defense = Math.max(1, target.troops) * trainingDamageMultiplier(target.training) * (target.morale + 100) * 175;
+    const defense = Math.max(1, target.troops) * trainingDamageMultiplier(target.training) * (target.morale + 100) * 195;
     const rawRatio = attack / (attack + defense);
-    // Common safety filter blocks suicidal attacks even at maximum intellect.
-    if (rawRatio < 0.36) return [];
+    // Common safety filter blocks suicidal attacks even at low intellect.
+    if (rawRatio < 0.415) return [];
     const effectiveAttack = attack * wingFactor * unsuppliedBonus;
     const winRatio = effectiveAttack / (effectiveAttack + defense);
-    const styleOffset = profile.marchChance - 0.56;
+    const styleOffset = (profile.marchChance - 0.56) * 0.4;
     const localSupport = safeRear && (troopsByFaction[factionId] ?? 0) >= 1.75 * (troopsByFaction[target.factionId] ?? Infinity);
-    const baseThreshold = (localSupport ? balanceConfig.baseMarchThreshold - 0.08 : balanceConfig.baseMarchThreshold) + styleOffset;
-    const threshold = Math.max(0.42, baseThreshold + decisionProfile.attackMarginNoise);
-    if (winRatio < threshold) return [];
+    const weakTargetRelief = target.troops <= 5_000 ? 0.02 * decisionProfile.tacticalSkill : 0;
+    const threshold = Math.max(0.535, (localSupport ? balanceConfig.baseMarchThreshold - 0.025 : balanceConfig.baseMarchThreshold) - weakTargetRelief + styleOffset);
+    // Symmetric estimation error causes lower-intellect advisors to both blunder into premature sieges and miss clean openings.
+    const noiseDraw = nextUnitFloat(decisionRng(state, factionId, `march-eval-${cityId}-${command.targetCityId}`)).value;
+    const perceivedRatio = winRatio + (noiseDraw * 2 - 1) * decisionProfile.attackMarginNoise;
+    if (perceivedRatio < threshold) return [];
     const isCapital = state.factions[target.factionId]?.capitalCityId === target.id;
-    const score = (winRatio - threshold) * 120
+    const score = (perceivedRatio - threshold) * 120
       + (isCapital ? 18 * decisionProfile.tacticalSkill : 0)
       + (!target.isSupplied ? 10 * decisionProfile.tacticalSkill : 0)
       + command.troops / 2_000;
@@ -772,15 +908,29 @@ function chooseAiDiplomacyAction(
     const enemies = [...borders].filter((neighbor) => hostile(state, factionId, neighbor))
       .sort((a, b) => troopCount(b) - troopCount(a) || a.localeCompare(b));
     const diplomacyWeight = advisorProfile(state, factionId).diplomacy;
+    const decisionProfile = factionDecisionProfile(state, factionId, balanceConfig);
     const hegemon = identifyHegemon(state, factionId);
     const expansion = state.campaignRules.aiPressure === true;
+    const isCourtPlayer = state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId;
+    const activeAllyCount = state.diplomacy.filter((relation) =>
+      relation.status === "allied" && (relation.factionA === factionId || relation.factionB === factionId)).length;
+    const activeTruceCount = state.diplomacy.filter((relation) =>
+      relation.status === "neutral" && relation.expiresAtMonth !== null
+      && (relation.factionA === factionId || relation.factionB === factionId)).length;
+    const factionGold = state.factions[factionId]!.gold;
+    const capitalId = state.factions[factionId]!.capitalCityId;
+    const capitalTroops = capitalId ? (state.cities[capitalId]?.troops ?? 0) : 0;
     const candidates: ScoredCandidate<FactionActionCommand>[] = [];
 
-    if (state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId && advisorActive(state)
-      && own.length >= cities.length / 2) {
+    if (isCourtPlayer && advisorActive(state)
+      && (enemies.length === 0
+        || own.length >= 22
+        || (own.length >= Math.floor(cities.length * 0.35) && enemies.length <= 1))) {
+      const ratioRequired = decisionProfile.lookaheadDepth >= 3 ? 0.85 : decisionProfile.lookaheadDepth >= 2 ? 1.00 : 1.35;
       const open = legal.find((command): command is Extract<FactionActionCommand, { type: "declareHostility" | "breakAlliance" }> =>
         (command.type === "declareHostility" || command.type === "breakAlliance") && borders.has(command.targetFactionId)
-        && strength >= troopCount(command.targetFactionId) * 2);
+        && strength >= troopCount(command.targetFactionId) * ratioRequired
+        && (enemies.length === 0 || own.length >= 20 || command.type === "declareHostility"));
       if (open !== undefined) return open;
     }
 
@@ -788,9 +938,22 @@ function chooseAiDiplomacyAction(
       if (command.type === "negotiate" && command.objective === "alliance") {
         if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "alliance")) continue;
         if (hostile(state, factionId, command.targetFactionId)) continue;
+        const currentRel = state.diplomacy.find((relation) =>
+          (relation.factionA === factionId && relation.factionB === command.targetFactionId)
+          || (relation.factionB === factionId && relation.factionA === command.targetFactionId));
+        if (currentRel?.status === "neutral" && currentRel.expiresAtMonth !== null) continue;
         if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId) continue;
+        if (isCourtPlayer && (decisionProfile.lookaheadDepth < 2 || factionGold < 1_000 || capitalTroops < 7_000
+          || activeAllyCount >= 1 || own.length > 4 || enemies.length >= 1)) continue;
+        if (!isCourtPlayer && activeAllyCount >= 2) continue;
         const targetStrength = troopCount(command.targetFactionId);
-        if (hegemon !== null) {
+        const worthAllying = isCourtPlayer ? (!borders.has(command.targetFactionId) && targetStrength >= strength * 0.8) : targetStrength >= strength * 0.45;
+        if (!worthAllying) continue;
+        if (isCourtPlayer) {
+          const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "alliance") ?? 0;
+          if (chance < 45) continue;
+        }
+        if (hegemon !== null && (isCourtPlayer || hegemon.score >= 74)) {
           const targetThreatToHegemon = evaluateFactionThreat(state, command.targetFactionId, hegemon.targetFactionId);
           if (targetThreatToHegemon.isHegemon || borders.has(command.targetFactionId)) {
             candidates.push({
@@ -807,22 +970,44 @@ function chooseAiDiplomacyAction(
       } else if (command.type === "negotiate" && command.objective === "truce") {
         if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "truce")) continue;
         if (expansion && (state.factions[factionId]!.truceReviewAfter ?? 0) > state.year * 12 + state.month) continue;
+        // Low-intellect court advisors fail to execute proactive diplomatic survival/relief treaties,
+        // while expanding major powers stop renewing self-handicapping truces once consolidated.
+        if (isCourtPlayer && (decisionProfile.lookaheadDepth < 2 || factionGold < 1_000 || capitalTroops < 7_000
+          || activeTruceCount >= 1 || own.length >= 12)) continue;
         const targetStrength = troopCount(command.targetFactionId);
-        const secondaryFrontUnderHegemon = hegemon !== null && command.targetFactionId !== hegemon.targetFactionId
+        const targetCities = cities.filter((city) => city.factionId === command.targetFactionId).length;
+        const secondaryFrontUnderHegemon = hegemon !== null && (isCourtPlayer || hegemon.score >= 74)
+          && command.targetFactionId !== hegemon.targetFactionId
           && enemies.includes(command.targetFactionId);
-        const overwhelmed = targetStrength >= strength * (expansion ? 2.75 : 2) / diplomacyWeight;
-        if (secondaryFrontUnderHegemon || overwhelmed) {
+        const multiFrontRelief = isCourtPlayer && decisionProfile.lookaheadDepth >= 2
+          && (enemies.length >= 4 || (own.length <= 5 && enemies.length >= 2))
+          && enemies.includes(command.targetFactionId)
+          && command.targetFactionId !== enemies[0] && targetCities >= 3 && targetStrength <= strength * 1.8;
+        const blockHoldoutSpam = !isCourtPlayer && state.campaignRules.advisorCourt !== undefined
+          && targetCities >= Math.floor(cities.length * 0.55);
+        const overwhelmedRatio = isCourtPlayer && own.length >= 3 ? 3.2 : (expansion ? 2.75 : 2);
+        const overwhelmed = !blockHoldoutSpam && targetStrength >= strength * overwhelmedRatio / diplomacyWeight;
+        if (isCourtPlayer) {
+          const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "truce") ?? 0;
+          if (chance < 55) continue;
+        }
+        if (secondaryFrontUnderHegemon || overwhelmed || multiFrontRelief) {
+          const baseScore = overwhelmed ? (isCourtPlayer ? 86 : 66)
+            : secondaryFrontUnderHegemon ? 72
+            : decisionProfile.lookaheadDepth >= 3 ? 74 : 62;
           candidates.push({
             item: command,
-            score: (secondaryFrontUnderHegemon ? 72 : 66) + Math.min(20, targetStrength / Math.max(1, strength) * 6),
+            score: baseScore + Math.min(20, targetStrength / Math.max(1, strength) * 6),
           });
         }
       } else if (command.type === "breakAlliance") {
+        const targetCities = cities.filter((city) => city.factionId === command.targetFactionId).length;
         if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId
           && hegemon.score >= 78 && strength >= troopCount(command.targetFactionId) * 0.5) {
           candidates.push({ item: command, score: 65 });
-        } else if (enemies.length === 0 && own.length >= cities.length / 2
-          && borders.has(command.targetFactionId) && strength >= troopCount(command.targetFactionId)) {
+        } else if ((enemies.length === 0 || (own.length >= 8 && targetCities <= 3))
+          && (hegemon === null || hegemon.score < 74)
+          && borders.has(command.targetFactionId) && strength >= troopCount(command.targetFactionId) * 0.85) {
           candidates.push({ item: command, score: 58 });
         }
       } else if (command.type === "declareHostility") {
@@ -831,8 +1016,8 @@ function chooseAiDiplomacyAction(
         if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId
           && strength >= targetStrength * 0.85) {
           candidates.push({ item: command, score: 64 + (hegemon.score - 65) * 0.6 });
-        } else if (enemies.length === 0 && (hegemon === null || command.targetFactionId === hegemon.targetFactionId)
-          && strength >= targetStrength) {
+        } else if ((hegemon === null || command.targetFactionId === hegemon.targetFactionId || (enemies.length === 0 && hegemon.score < 74))
+          && enemies.length === 0 && strength >= targetStrength * (decisionProfile.lookaheadDepth >= 2 ? 0.85 : 1.15)) {
           candidates.push({ item: command, score: 60 + Math.min(18, strength / Math.max(1, targetStrength) * 8) });
         }
       }
