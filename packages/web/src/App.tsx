@@ -27,7 +27,8 @@ import {
   maximumMarchTroops,
   summarizeBattleEnd,
 } from "../../core/src/game.js";
-import { compactReplay, type ReplayDocument } from "../../core/src/replay.js";
+import { availableMarchTroops, planMarchCommitment } from "../../core/src/siege-concentration.js";
+import { compactReplay, siegeRulesActive, type ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
 import { appearedThisMonth, availableFreeGenerals, campaignAdvisor, cityAdvice, tacticalAdvice, type Advice } from "./advice.js";
 import { findVulnerableFronts } from "./frontline.js";
@@ -690,9 +691,10 @@ export function App() {
     hasBattleSummary: activeBattleSummary !== null,
     uiBlocked,
   });
+  const siegeRules = session?.replay === undefined ? true : siegeRulesActive(session.replay.simulationModelingRulesVersion);
   const legalCommands = state === null || pageMode === "audit"
     ? []
-    : listLegalCommands(state, state.phase === "battle" ? state.battle?.activeFactionId ?? state.playerFactionId : state.playerFactionId);
+    : listLegalCommands(state, state.phase === "battle" ? state.battle?.activeFactionId ?? state.playerFactionId : state.playerFactionId, siegeRules);
   const battleAdvisor = state === null || !visibleBattle ? undefined : campaignAdvisor(state);
   const currentBattleSelection = state === null || !visibleBattle ? null : battleSelection(state, selectedGeneralId, selectedBattleTargetGeneralId, legalCommands);
   const targetAction = targetMode !== null && targetMode.battle === state?.battle?.id
@@ -702,7 +704,7 @@ export function App() {
     ? tacticalAdvice(state, currentBattleSelection.actor.generalId, currentBattleSelection.target?.generalId, legalCommands, battleAdvisor?.stats.intellect ?? 0)
     : null;
   const liveStrategyCommands = liveState?.phase === "strategy"
-    ? (state === liveState && pageMode !== "audit" ? legalCommands : listLegalCommands(liveState, liveState.playerFactionId))
+    ? (state === liveState && pageMode !== "audit" ? legalCommands : listLegalCommands(liveState, liveState.playerFactionId, siegeRules))
     : [];
   const liveManualActionCities = liveState === null
     ? []
@@ -1649,6 +1651,7 @@ export function App() {
                         savedReplay={savedReplay}
                         openAudit={openAudit}
                         delegation={delegationView}
+                        siegeRules={siegeRules}
                       />}
         </aside>
       </main>
@@ -2395,7 +2398,7 @@ function AdvisorAdvice({ advisor, advice, onAction, testId }: {
   </div>;
 }
 
-function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, firstCommand, remainingDirectCityCount, nextActionCity, nextOtherActionCity, generalId, legal, recruitCount, onRecruitCount, apply, saveReplay, downloadReplay, savedReplay, openAudit, delegation }: {
+function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, firstCommand, remainingDirectCityCount, nextActionCity, nextOtherActionCity, generalId, legal, recruitCount, onRecruitCount, apply, saveReplay, downloadReplay, savedReplay, openAudit, delegation, siegeRules = true }: {
   state: GameState;
   cityId: CityId | undefined;
   onSelectCity: (cityId: CityId) => void;
@@ -2415,6 +2418,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   savedReplay: ReplayDocument | null;
   openAudit: (replay: ReplayDocument) => void;
   delegation: AdvisorDelegationView | null;
+  siegeRules?: boolean;
 }) {
   const city = cityId === undefined ? undefined : state.cities[cityId];
   const owner = city === undefined ? undefined : state.factions[city.factionId];
@@ -2456,14 +2460,25 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
     ?? marchCommanders.find((general) => general.id === generalId)
     ?? marchCommanders[0];
   const playerFood = state.factions[state.playerFactionId]?.food ?? 0;
-  const maxMarchCapacity = Math.floor(Math.min(maximumMarchTroops(state), city?.troops ?? 0) / 1_000);
+  const maxMarchCapacity = Math.floor((city === undefined ? 0 : siegeRules
+    ? availableMarchTroops(state, city.id, true)
+    : Math.min(maximumMarchTroops(state), city.troops)) / 1_000);
   const marchTroopOptions = Array.from({ length: maxMarchCapacity }, (_, index) => (index + 1) * 1_000)
     .filter((count) => city !== undefined && marchTarget !== undefined
       ? estimateMarchFoodCost(state, city.id, marchTarget.id, count) <= playerFood
       : state.campaignRules.strategy !== "realm" || count <= playerFood * troopPerFood);
   const marchCount = marchTroopOptions.includes(marchTroops) ? marchTroops : marchTroopOptions[0] ?? 0;
-  const soloMarch: GameCommand | null = city !== undefined && marchTarget !== undefined && marchCommander !== undefined && marchCount > 0
-    ? { type: "march", sourceCityId: city.id, targetCityId: marchTarget.id, generalId: marchCommander.id, troops: marchCount }
+  const marchPlan = city !== undefined && marchCount > 0 ? planMarchCommitment(state, city.id, marchCount, siegeRules) : null;
+  const soloMarch: GameCommand | null = city !== undefined && marchTarget !== undefined && marchCommander !== undefined
+    && marchPlan?.ok === true
+    ? {
+      type: "march",
+      sourceCityId: city.id,
+      targetCityId: marchTarget.id,
+      generalId: marchCommander.id,
+      troops: marchCount,
+      ...(marchPlan.reinforcements.length === 0 ? {} : { reinforcements: marchPlan.reinforcements }),
+    }
     : null;
   const wingCapacity = Math.max(0, Math.min(2, Math.floor(marchCount / 1_000) - 1));
   const wingOfficers = marchCommanders.filter(({ id }) => id !== marchCommander?.id);
@@ -2548,7 +2563,10 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
           {city.training !== undefined && marchTarget.training !== undefined && <p data-testid="march-training-preview">
             훈련 피해 보정 · 출진 +{city.training / 4}% · 수비 +{marchTarget.training / 4}%
           </p>}
-          <div className="march-force-reserve"><small>{city.name} 잔류</small><strong>{formatNumber(city.troops - marchCount)}명</strong></div>
+          <div className="march-force-reserve"><small>{city.name} 잔류</small><strong>{formatNumber(city.troops - (marchPlan?.ok ? marchPlan.sourceTroops : marchCount))}명</strong></div>
+          {marchPlan?.ok && marchPlan.reinforcements.length > 0 && <p data-testid="march-muster-preview">
+            인접 집결 {marchPlan.reinforcements.map((entry) => `${state.cities[entry.cityId]?.name ?? entry.cityId} ${formatNumber(entry.troops)}명`).join(" · ")}
+          </p>}
           <p data-state={marchTarget.troops > marchCount * 2 ? "danger" : marchTarget.troops === marchCount ? "balanced" : "advantage"}>
             {marchTarget.troops > marchCount * 2
               ? `수비 우세 · 출진 병력의 ${formatNumber(Math.ceil(marchTarget.troops / marchCount))}배`

@@ -40,10 +40,18 @@ export interface ReplayDocument {
   readonly diplomacyRetryRulesVersion?: 1;
   readonly prisonerLoyaltyRulesVersion?: 1;
   readonly battleObjectiveRulesVersion?: 1;
-  readonly simulationModelingRulesVersion?: 1;
+  readonly simulationModelingRulesVersion?: 1 | 2;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];
+}
+
+export function modelingRulesActive(version: ReplayDocument["simulationModelingRulesVersion"]): boolean {
+  return version === 1 || version === 2;
+}
+
+export function siegeRulesActive(version: ReplayDocument["simulationModelingRulesVersion"]): boolean {
+  return version === 2;
 }
 
 export function compactReplay(replay: ReplayDocument, interval = 200): ReplayDocument {

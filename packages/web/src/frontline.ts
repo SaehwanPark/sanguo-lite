@@ -1,6 +1,6 @@
 import { listLegalCommands } from "../../core/src/game.js";
 import type { CityId, GameState } from "../../core/src/model.js";
-import type { ReplayDocument } from "../../core/src/replay.js";
+import { siegeRulesActive, type ReplayDocument } from "../../core/src/replay.js";
 
 export interface VulnerableFront {
   readonly cityId: CityId;
@@ -30,7 +30,11 @@ export function findVulnerableFronts(state: GameState, replay: ReplayDocument): 
 
   const enemyMarches = Object.keys(state.factions)
     .filter((factionId) => factionId !== state.playerFactionId)
-    .flatMap((factionId) => listLegalCommands({ ...state, activeFactionId: factionId as GameState["activeFactionId"] }, factionId as GameState["playerFactionId"]))
+    .flatMap((factionId) => listLegalCommands(
+      { ...state, activeFactionId: factionId as GameState["activeFactionId"] },
+      factionId as GameState["playerFactionId"],
+      siegeRulesActive(replay.simulationModelingRulesVersion),
+    ))
     .filter((command): command is Extract<typeof command, { readonly type: "march" }> => command.type === "march");
 
   return Object.values(state.cities)

@@ -15,7 +15,7 @@ import type {
   ScenarioData,
 } from "../../core/src/model.js";
 import { campaignDifficulties, recruitmentTerms, strategyPolicies } from "../../core/src/model.js";
-import { compactReplay, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
+import { compactReplay, modelingRulesActive, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 
 export interface ScenarioAsset {
   readonly scenario: ScenarioData;
@@ -107,7 +107,7 @@ export class GameSessionManager {
       diplomacyRetryRulesVersion: 1,
       prisonerLoyaltyRulesVersion: 1,
       battleObjectiveRulesVersion: 1,
-      simulationModelingRulesVersion: 1,
+      simulationModelingRulesVersion: 2,
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -238,7 +238,8 @@ export class GameSessionManager {
       diplomacyRetryCooldown: session.replay.diplomacyRetryRulesVersion === 1,
       prisonerLoyaltyRules: session.replay.prisonerLoyaltyRulesVersion === 1,
       battleObjectiveRules: session.replay.battleObjectiveRulesVersion === 1,
-      simulationModelingRules: session.replay.simulationModelingRulesVersion === 1,
+      simulationModelingRules: modelingRulesActive(session.replay.simulationModelingRulesVersion),
+      siegeRules: siegeRulesActive(session.replay.simulationModelingRulesVersion),
     });
     const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
     session.replay.commands.push({ index: commandIndex, command, outcome });
@@ -261,7 +262,7 @@ export class GameSessionManager {
     };
     let applied: AppliedCommand | null = null;
     while (progress !== null) {
-      const next = nextMonthCommand(session.state, progress);
+      const next = nextMonthCommand(session.state, progress, undefined, siegeRulesActive(session.replay.simulationModelingRulesVersion));
       if (next === null) break;
       applied = this.recordCommand(session, next.command);
       if (!applied.outcome.ok) {
@@ -378,7 +379,8 @@ export class GameSessionManager {
         diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
         prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
         battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,
-        simulationModelingRules: replay.simulationModelingRulesVersion === 1,
+        simulationModelingRules: modelingRulesActive(replay.simulationModelingRulesVersion),
+        siegeRules: siegeRulesActive(replay.simulationModelingRulesVersion),
       });
       const actualOutcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (stableJson(recorded.outcome) !== stableJson(actualOutcome)) {
@@ -465,7 +467,7 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   designateKeyRetainerSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
-  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),
+  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
 ]);
 
 export const assignAdvisorSchema = z.object({ type: z.literal("assignAdvisor"), generalId: z.string().min(1) });
@@ -499,7 +501,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   designateKeyRetainerSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
-  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional() }),
+  z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
   z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
   z.object({ type: z.literal("waitBattleUnit"), generalId: z.string().min(1) }),
   z.object({ type: z.literal("attackBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),
@@ -521,7 +523,7 @@ const replaySchema = z.object({
   diplomacyRetryRulesVersion: z.literal(1).optional(),
   prisonerLoyaltyRulesVersion: z.literal(1).optional(),
   battleObjectiveRulesVersion: z.literal(1).optional(),
-  simulationModelingRulesVersion: z.literal(1).optional(),
+  simulationModelingRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),
     command: replayCommandSchema,

@@ -195,6 +195,11 @@ export interface BattleAssignment {
   readonly troops: number;
 }
 
+export interface TroopContribution {
+  readonly cityId: CityId;
+  readonly troops: number;
+}
+
 export interface FormationBattle {
   readonly kind: BattlefieldKind;
   readonly objective: HexCoordinate;
@@ -233,6 +238,8 @@ export interface BattleState {
   readonly formation?: FormationBattle;
   readonly initialAttackerTroops: number;
   readonly initialDefenderTroops: number;
+  /** Cities that fielded the attacker, in return order. Absent when the march left a single city. */
+  readonly musterContributions?: readonly TroopContribution[];
   readonly expeditionExcessHops?: number;
   readonly carryoverMonths?: number;
   readonly round: number;
@@ -256,7 +263,7 @@ export interface BattleSummary {
   readonly defenderFactionId: FactionId;
   readonly winnerFactionId: FactionId;
   readonly loserFactionId: FactionId;
-  readonly cause: "routed" | "retreat" | "objective" | "timeLimit" | "empty";
+  readonly cause: "routed" | "retreat" | "objective" | "timeLimit" | "attrition" | "empty";
   readonly outcomeForAttacker: BattleOutcomeKind;
   readonly carriedOver: boolean;
   readonly initialAttackerTroops: number;
@@ -433,7 +440,7 @@ export type GameCommand =
   | RecruitGeneralCommand
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
-  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[] }
+  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[]; readonly reinforcements?: readonly TroopContribution[] }
   | { readonly type: "moveBattleUnit"; readonly generalId: GeneralId; readonly destination: HexCoordinate }
   | { readonly type: "waitBattleUnit"; readonly generalId: GeneralId }
   | { readonly type: "attackBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
@@ -466,7 +473,7 @@ export type FactionActionCommand =
   | { readonly type: "designateKeyRetainer"; readonly generalId: GeneralId; readonly role: "retainer" | "governor"; readonly assign?: boolean }
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
-  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[] };
+  | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[]; readonly reinforcements?: readonly TroopContribution[] };
 
 export type DomainError =
   | { readonly code: "advisor-unavailable" }
@@ -722,7 +729,7 @@ export type DomainEvent =
       readonly winnerFactionId: FactionId;
       readonly loserFactionId: FactionId;
       readonly targetCityId: CityId;
-      readonly cause: "routed" | "retreat" | "objective" | "timeLimit" | "empty";
+      readonly cause: "routed" | "retreat" | "objective" | "timeLimit" | "attrition" | "empty";
       readonly attackerSurvivors?: number;
       readonly defenderSurvivors?: number;
       readonly defenderRetreatCityId?: CityId;

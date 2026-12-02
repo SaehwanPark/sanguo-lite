@@ -7,6 +7,17 @@ import { drawCityEvent } from "./city-events.js";
 import { cityAdministrativeEfficiency, monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
 import { adjustFactionReputation, applyQuarterlyReputationUpdates, diplomacyModelingAdjustment, diplomacyReasonTags, factionReputation, identifyHegemon } from "./diplomacy.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
+import {
+  CITY_GARRISON_CAP,
+  attritionFavorsAttacker,
+  marchTroopCeiling,
+  siegeConcentrationEnabled,
+  placeReturningTroops,
+  planMarchCommitment,
+  sameTroopSplit,
+  singleCityMarchCap,
+  splitByContribution,
+} from "./siege-concentration.js";
 import type {
   AdvisorDecisionOrder,
   BattleAssignment,
@@ -49,7 +60,7 @@ import { isAppearanceDue } from "./state.js";
 
 const DEVELOPMENT_COST = 100;
 const MAX_DEVELOPMENT = 100;
-const MAX_CITY_TROOPS = 30_000;
+const MAX_CITY_TROOPS = CITY_GARRISON_CAP;
 const MAX_TRANSPORT_TROOPS = 20_000;
 const TROOP_RECRUITMENT_COUNTS = [1_000, 2_000, 3_000, 4_000, 5_000] as const;
 const GOLD_PER_TROOP = 1;
@@ -104,11 +115,11 @@ export function estimatePrisonerRecruitChance(
   return clamp(raw, 15, 95);
 }
 export function maximumMarchTroops(state: GameState): number {
-  return state.campaignRules.advisorCourt === undefined ? 20_000 : 30_000;
+  return singleCityMarchCap(state);
 }
 const BATTLE_MAP_SIZE = 5;
 
-export function listLegalCommands(state: GameState, factionId: FactionId): readonly GameCommand[] {
+export function listLegalCommands(state: GameState, factionId: FactionId, siegeRules = true): readonly GameCommand[] {
   if (state.phase === "ended") {
     return [];
   }
@@ -130,7 +141,7 @@ export function listLegalCommands(state: GameState, factionId: FactionId): reado
   if (state.phase === "battle") {
     return listBattleCommands(state, factionId);
   }
-  const legal = listCommandsForFaction(state, factionId, false);
+  const legal = listCommandsForFaction(state, factionId, false, siegeRules);
   if (factionId === state.playerFactionId && factionId === state.activeFactionId && canApproveStrategyPolicy(state, factionId)) {
     for (const policy of strategyPolicies) {
       if (planStrategyPolicy(state, factionId, policy).commands.length > 0) legal.push({ type: "approveStrategyPolicy", policy });
@@ -554,7 +565,7 @@ function isBattleUnitReady(unit: BattleUnit, battle: BattleState): boolean {
   return unit.troops > 0 && unit.morale > 0 && !unit.actedThisRound && unit.confusedUntilRound !== battle.round;
 }
 
-function listCommandsForFaction(state: GameState, factionId: FactionId, includeDelegatedCities: boolean): GameCommand[] {
+function listCommandsForFaction(state: GameState, factionId: FactionId, includeDelegatedCities: boolean, siegeRules = true): GameCommand[] {
   if (state.phase !== "strategy" || state.activeFactionId !== factionId) {
     return [];
   }
@@ -641,9 +652,18 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       );
       for (const target of defendingTargets) {
         for (const commander of commanders) {
-          for (let count = 1_000; count <= Math.min(maximumMarchTroops(state), city.troops); count += 1_000) {
+          for (let count = 1_000; count <= marchTroopCeiling(state, siegeRules); count += 1_000) {
+            const commitment = planMarchCommitment(state, city.id, count, siegeRules);
+            if (!commitment.ok) break;
             if (!canSpend("march", count) || (realm && faction.food < estimateMarchFoodCost(state, city.id, target.id, count))) break;
-            commands.push({ type: "march", sourceCityId: city.id, targetCityId: target.id, generalId: commander.id, troops: count });
+            commands.push({
+              type: "march",
+              sourceCityId: city.id,
+              targetCityId: target.id,
+              generalId: commander.id,
+              troops: count,
+              ...(commitment.reinforcements.length === 0 ? {} : { reinforcements: commitment.reinforcements }),
+            });
           }
         }
       }
@@ -723,6 +743,8 @@ export interface StepGameOptions {
   readonly prisonerLoyaltyRules?: boolean;
   readonly battleObjectiveRules?: boolean;
   readonly simulationModelingRules?: boolean;
+  /** Version-2 siege concentration. Omitted means on; legacy replays pass false. */
+  readonly siegeRules?: boolean;
   readonly advisorBalanceConfig?: AdvisorBalanceConfig;
 }
 
@@ -748,6 +770,7 @@ function applyCommand(
   const prisonerLoyaltyRules = options.prisonerLoyaltyRules !== false;
   const battleObjectiveRules = options.battleObjectiveRules !== false;
   const simulationModelingRules = options.simulationModelingRules !== false;
+  const siegeRules = options.siegeRules !== false;
   const advisorBalanceConfig = options.advisorBalanceConfig ?? ADVISOR_BALANCE_CONFIG;
   switch (command.type) {
     case "assignAdvisor":
@@ -815,6 +838,8 @@ function applyCommand(
         prisonerLoyaltyRules,
         battleObjectiveRules,
         simulationModelingRules,
+        command.reinforcements,
+        siegeRules,
       );
     case "moveBattleUnit":
       return moveBattleUnit(state, command.generalId, command.destination, rng);
@@ -825,7 +850,7 @@ function applyCommand(
     case "useBattleTactic":
       return useBattleTactic(state, command.generalId, command.tactic, command.targetGeneralId, rng, prisonerLoyaltyRules, simulationModelingRules);
     case "endBattleTurn":
-      return endBattleTurn(state, rng, prisonerLoyaltyRules, simulationModelingRules);
+      return endBattleTurn(state, rng, prisonerLoyaltyRules, simulationModelingRules, siegeRules);
     case "retreatBattle":
       return retreatBattle(state, rng, simulationModelingRules);
     case "chooseEvent":
@@ -1931,6 +1956,8 @@ function march(
   prisonerLoyaltyRules = true,
   battleObjectiveRules = true,
   simulationModelingRules = true,
+  reinforcements: readonly { readonly cityId: CityId; readonly troops: number }[] | undefined = undefined,
+  siegeRules = false,
 ): StepGameResult {
   const context = getAvailableOwnedCity(state, sourceCityId, "march", state.campaignRules.strategyBriefing !== undefined, troops);
   if (!context.ok) {
@@ -1947,9 +1974,17 @@ function march(
   if (targetCity.factionId === faction.id || relationBetween(state.diplomacy, faction.id, targetCity.factionId) !== "hostile") {
     return reject({ code: "target-not-hostile", targetCityId });
   }
-  if (!Number.isInteger(troops) || troops < 1_000 || troops > maximumMarchTroops(state) || troops % 1_000 !== 0 || troops > sourceCity.troops) {
+  const commitment = siegeRules ? planMarchCommitment(state, sourceCityId, troops, true) : null;
+  if (siegeRules) {
+    if (commitment === null || !commitment.ok || !sameTroopSplit(commitment.reinforcements, reinforcements ?? [])) {
+      return reject({ code: "invalid-army-size", troops });
+    }
+  } else if ((reinforcements?.length ?? 0) > 0
+    || !Number.isInteger(troops) || troops < 1_000 || troops > maximumMarchTroops(state) || troops % 1_000 !== 0 || troops > sourceCity.troops) {
     return reject({ code: "invalid-army-size", troops });
   }
+  const sourceTroops = commitment?.ok ? commitment.sourceTroops : troops;
+  const muster = commitment?.ok ? commitment.reinforcements : [];
   const general = state.generals[generalId];
   if (general === undefined || general.factionId !== faction.id || general.cityId !== sourceCityId) {
     return reject({ code: "general-not-at-city", generalId, cityId: sourceCityId });
@@ -2027,6 +2062,7 @@ function march(
     ...(defendingGeneral === undefined ? { garrisonDefender: true as const } : {}),
     initialAttackerTroops: troops,
     initialDefenderTroops: targetCity.troops,
+    ...(muster.length === 0 ? {} : { musterContributions: [{ cityId: sourceCityId, troops: sourceTroops }, ...muster] }),
     ...(excessHops > 0 ? { expeditionExcessHops: excessHops } : {}),
     ...(carryoverMonths > 0 ? { carryoverMonths } : {}),
     round: 1,
@@ -2063,7 +2099,7 @@ function march(
   const marchGeneralIds = new Set(attackerLine.map(({ generalId: id }) => id));
   const updatedSourceCity = {
     ...spendCityAction(sourceCity, "march", troops),
-    troops: sourceCity.troops - troops,
+    troops: sourceCity.troops - sourceTroops,
     ...(sourceCity.governorGeneralId != null && marchGeneralIds.has(sourceCity.governorGeneralId) ? { governorGeneralId: null } : {}),
   };
   const started = {
@@ -2075,6 +2111,10 @@ function march(
       ...(realm ? { factions: { ...state.factions, [faction.id]: { ...faction, food: faction.food - foodCost } } } : {}),
       cities: {
         ...state.cities,
+        ...Object.fromEntries(muster.map((entry) => {
+          const contributor = state.cities[entry.cityId]!;
+          return [entry.cityId, { ...contributor, troops: contributor.troops - entry.troops }];
+        })),
         [sourceCity.id]: updatedSourceCity,
       },
       generals: {
@@ -2621,7 +2661,7 @@ function traitBonus(
     : state.traits.find((trait) => trait.id === general.traitId && trait.effect === effect)?.bonus ?? 0;
 }
 
-function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true, simulationModelingRules = true): StepGameResult {
+function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true, simulationModelingRules = true, siegeRules = false): StepGameResult {
   const battle = state.battle;
   if (state.phase !== "battle" || battle === null) {
     return reject({ code: "battle-not-active" });
@@ -2649,6 +2689,9 @@ function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = t
     const routed = resolveRoutedBattle(state, rng, [], prisonerLoyaltyRules, simulationModelingRules);
     if (routed !== null) return routed;
     if (formation.attackerHeld && attackerHolds) return finishFormationBattle(state, rng, [], battle, true, "objective", prisonerLoyaltyRules, simulationModelingRules);
+    if (battle.round >= 12 && siegeConcentrationEnabled(state, siegeRules) && attritionFavorsAttacker(battle)) {
+      return finishFormationBattle(state, rng, [], battle, true, "attrition", prisonerLoyaltyRules, simulationModelingRules);
+    }
     if (battle.round >= 12) return finishFormationBattle(state, rng, [], battle, false, "timeLimit", prisonerLoyaltyRules, simulationModelingRules);
   }
   const round = battle.round + 1;
@@ -2891,8 +2934,27 @@ export function estimateFormationRetreat(state: GameState, factionId: FactionId)
   if (destination === undefined) return null;
   const troops = Object.values(battle.units).filter((unit) => unit.factionId === factionId)
     .reduce((sum, unit) => sum + unit.troops, 0);
-  const survivors = Math.min(troops - Math.ceil(troops / 10), Math.max(0, MAX_CITY_TROOPS - destination.troops));
+  const rawSurvivors = troops - Math.ceil(troops / 10);
+  const capacity = attacker && battle.musterContributions !== undefined
+    ? battle.musterContributions.reduce((sum, entry) => {
+      const city = state.cities[entry.cityId];
+      return sum + (city === undefined ? 0 : Math.max(0, MAX_CITY_TROOPS - city.troops));
+    }, 0)
+    : Math.max(0, MAX_CITY_TROOPS - destination.troops);
+  const survivors = Math.min(rawSurvivors, capacity);
   return { destinationCityId: destination.id, survivors, casualties: troops - survivors };
+}
+
+function returnAttackerSurvivors(
+  cities: GameState["cities"],
+  battle: BattleState,
+  source: City,
+  survivors: number,
+): GameState["cities"] {
+  if (battle.musterContributions === undefined || battle.musterContributions.length === 0) {
+    return { ...cities, [source.id]: { ...source, troops: source.troops + survivors } };
+  }
+  return placeReturningTroops(cities, splitByContribution(survivors, battle.musterContributions), MAX_CITY_TROOPS);
 }
 
 function finishFormationBattle(
@@ -2924,13 +2986,18 @@ function finishFormationBattle(
   }
 
   if (attackerWins) {
-    cities[targetId] = { ...target, factionId: attackerFactionId, troops: attackers,
+    const stationed = Math.min(attackers, MAX_CITY_TROOPS);
+    cities[targetId] = { ...target, factionId: attackerFactionId, troops: stationed,
       ...(source.training === undefined ? {} : { training: source.training, actionPoints: 0, actionHistoryThisTurn: [] }),
       morale: Math.max(30, target.morale - 15), delegationPolicy: state.campaignRules.strategyBriefing !== undefined
         && attackerFactionId === state.playerFactionId && (state.campaignRules.advisorCourt === undefined || advisorActive(state))
         ? "balanced" : null,
       ...(target.governorGeneralId === undefined ? {} : { governorGeneralId: null }),
       actedThisTurn: true };
+    const captureOverflow = attackers - stationed;
+    if (captureOverflow > 0 && battle.musterContributions !== undefined) {
+      cities = placeReturningTroops(cities, splitByContribution(captureOverflow, battle.musterContributions), MAX_CITY_TROOPS);
+    }
     if (retreat !== undefined) {
       defenders = Math.min(defenders, Math.max(0, MAX_CITY_TROOPS - retreat.troops));
       cities[retreat.id] = { ...retreat, ...mergeTraining(retreat, defenders, target.training), troops: retreat.troops + defenders };
@@ -2941,7 +3008,7 @@ function finishFormationBattle(
     const capital = state.factions[defenderFactionId]!.capitalCityId;
     const rulerRetreat = capital !== null && capital !== undefined && capital !== targetId ? capital
       : highestDevelopmentCity(cities, defenderFactionId)?.id;
-    if (!prisonerLoyaltyRules || cause === "retreat" || cause === "timeLimit" || cause === "empty") {
+    if (!prisonerLoyaltyRules || cause === "retreat" || cause === "timeLimit" || cause === "attrition" || cause === "empty") {
       for (const general of Object.values(generals)) {
         if (general.cityId !== targetId || general.factionId !== defenderFactionId) continue;
         const destination = general.id === ruler ? rulerRetreat : retreat?.id;
@@ -2979,7 +3046,7 @@ function finishFormationBattle(
     events.push({ type: "cityCaptured", cityId: targetId, previousFactionId: defenderFactionId, newFactionId: attackerFactionId, survivingTroops: attackers });
   } else {
     if (cause === "routed") attackers = Math.floor(attackers / 2);
-    cities[sourceCityId] = { ...source, troops: source.troops + attackers };
+    cities = returnAttackerSurvivors(cities, battle, source, attackers);
     cities[targetId] = { ...target, troops: defenders };
     if (prisonerLoyaltyRules && cause === "routed") {
       const fate = resolveBattleFates(
