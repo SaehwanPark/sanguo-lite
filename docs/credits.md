@@ -45,7 +45,16 @@
 python3 scripts/prepare-audio.py single --input raw.wav --output packages/web/public/audio/sfx/select.mp3 --mode sfx --start-threshold -40
 ```
 
-개인 소장 음원이나 Pixabay 음원을 슬롯별로 지정하려면 저장소 루트에서 `npm run music:setup`을 실행한다.
+개인 소장 음원(`.mp3`, `.ogg`, `.wav`)을 8개 BGM 슬롯별로 지정·교체·복원하려면 커서키 기반 TUI 매니저를 실행한다.
+
+```bash
+npm run music:tui
+```
+
+- TUI에서 `↑`/`↓`로 슬롯을 고르고 `Enter`로 로컬 음원 디렉토리를 탐색해 선택하면 `packages/web/public/audio/custom/`에 복사되고 `custom-audio-manifest.json`이 자동 갱신된다. 이 디렉토리는 `.gitignore`에 등록되어 저장소에 커밋되지 않는다.
+- `.ogg` 파일 선택 시 macOS Safari/Tauri(WKWebView) 호환성 안내를 표시하며, 시스템에 `ffmpeg`가 설치되어 있으면 `.mp3`로 자동 변환해 복사하는 옵션을 제공한다.
+- `r`로 개별 슬롯을, `a`로 전체 슬롯을 기본 CC-BY 트랙으로 복원할 수 있으며, 커스텀 파일이 누락·손상·미지원 포맷일 경우 런타임이 자동으로 기본 CC-BY 트랙으로 폴백한다.
+- 기존 Pixabay 보조 흐름도 TUI 메뉴(`p`) 또는 CLI 플래그(`npm run music:setup -- --battle <파일> --non-battle <파일>`)로 계속 사용할 수 있다.
 
 | 장면 | 외부 보조 트랙 |
 | --- | --- |
