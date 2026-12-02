@@ -124,10 +124,11 @@ export function evaluateFactionThreat(
   const { weights, proximityScores, hegemonThreshold } = MODELING_CONFIG.diplomacy.balanceOfThreat;
   const { lowReputationIntentThreshold } = MODELING_CONFIG.diplomacy.reputation;
 
+  const activeFactions = Object.values(state.factions).filter((faction) => faction.capitalCityId !== null);
+  const activeFactionCount = Math.max(2, activeFactions.length);
   const activeCities = Object.values(state.cities).filter(
     (city) => state.factions[city.factionId]?.capitalCityId !== null,
   );
-  const totalTroops = activeCities.reduce((sum, city) => sum + city.troops, 0);
   const totalCities = activeCities.length;
 
   const observerCities = activeCities.filter((city) => city.factionId === observerFactionId);
@@ -139,10 +140,11 @@ export function evaluateFactionThreat(
     return { targetFactionId, score: 0, power: 0, proximity: 0, offense: 0, intent: 0, isHegemon: false };
   }
 
-  const realmTroopShare = targetTroops / Math.max(1, totalTroops * 0.40);
-  const realmCityShare = targetCities.length / Math.max(1, totalCities * 0.40);
-  const bilateralRatio = targetTroops / Math.max(1, observerTroops * 2.5);
-  const power = clamp(0.35 * realmTroopShare + 0.35 * realmCityShare + 0.30 * bilateralRatio, 0, 1);
+  const parityShare = 1 / activeFactionCount;
+  const targetCityShare = targetCities.length / Math.max(1, totalCities);
+  const realmDominance = clamp((targetCityShare - parityShare) / 0.35, 0, 1);
+  const bilateralRatio = clamp(targetTroops / Math.max(1, observerTroops * 2.5), 0, 1);
+  const power = clamp(0.45 * bilateralRatio + 0.55 * realmDominance, 0, 1);
 
   const hops = factionBorderDistance(state, observerFactionId, targetFactionId);
   const proximity = hops <= 1

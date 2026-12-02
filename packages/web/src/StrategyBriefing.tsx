@@ -1,5 +1,6 @@
 import { useMemo, useState } from "preact/hooks";
 import { defaultStrategyPolicy, planStrategyPolicy } from "../../core/src/automation.js";
+import { strategyBriefingReasonTags } from "../../core/src/game.js";
 import { assessStrategyPolicies } from "../../core/src/strategy.js";
 import { strategyPolicies, type GameCommand, type GameState, type General, type StrategyPolicy } from "../../core/src/model.js";
 import { advisorStyleLabels, appearedThisMonth, campaignAdvisor, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
@@ -61,7 +62,7 @@ export function StrategyBriefing({ state, disabled, apply, recruits, onRecruit }
           <strong>{strategyPolicyLabels[id]}</strong><small>{id === recommended ? "추천 · " : ""}{commands.length}건</small>
         </button>)}
       </div>
-      {assessment !== undefined && <p className="muted-note strategy-forecast" data-testid="strategy-forecast">{describeStrategyForecast(state, assessment)}</p>}
+      {assessment !== undefined && <p className="muted-note strategy-forecast" data-testid="strategy-forecast">{[describeStrategyForecast(state, assessment), ...strategyBriefingReasonTags(state, faction.id)].join(" · ")}</p>}
       <p className="strategy-policy-summary" data-testid="strategy-policy-preview">{labels.length === 0 ? "실행할 명령이 없습니다."
         : labels.slice(0, 3).join(" · ")}{labels.length > 3 && ` 외 ${labels.length - 3}건`}</p>
       {labels.length > 3 && <details><summary>전체 명령 보기</summary><ul>{labels.map((label, index) => <li key={index}>{label}</li>)}</ul></details>}

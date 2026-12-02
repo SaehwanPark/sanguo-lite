@@ -19,10 +19,17 @@ import {
   listRecruitableTroopCounts,
   planStrategyPolicy,
   strategyAdvisor,
+  strategyBriefingReasonTags,
   summarizeBattleEnd,
   previewNegotiation,
   stepGame,
 } from "../../../dist/packages/core/src/game.js";
+import {
+  diplomacyReasonTags,
+  evaluateFactionThreat,
+  factionReputation,
+  identifyHegemon,
+} from "../../../dist/packages/core/src/diplomacy.js";
 import { cityAdministrativeEfficiency, cityCapitalDistance, monthlyIncomeForCity } from "../../../dist/packages/core/src/economy.js";
 import { diminishingImprovementGain, recruitMoraleCost } from "../../../dist/packages/core/src/city-actions.js";
 import {
@@ -1722,4 +1729,96 @@ test("diminishing returns, recruitment morale burden, expedition food cap, and l
   // Expedition march food is capped at 2.2x of base food even at max excess hops.
   const marchCost = estimateMarchFoodCost(chainState, "c5", "c6", 5_000);
   assert.equal(marchCost, Math.ceil(1_000 * 2.2));
+});
+
+test("balance of threat identifies hegemons, boosts anti-hegemon alliances, and tracks quarterly-regressing reputation", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const allCities = Object.values(initial.cities);
+  // Create a 3-faction realm scenario: fac_hegemon (5 cities, large troops), fac_cao (2 cities), fac_ally (1 city)
+  const cityList = allCities.map((c, idx) => ({
+    ...c,
+    factionId: idx < 5 ? "fac_yuan" : idx < 7 ? "fac_cao" : "fac_liu",
+    troops: idx < 5 ? 18_000 : 8_000,
+    adjacentCityIds: idx === 5 ? [allCities[4].id, allCities[6].id, allCities[7].id]
+      : idx === 7 ? [allCities[4].id, allCities[5].id]
+      : idx === 4 ? [allCities[5].id, allCities[7].id, allCities[3].id]
+      : c.adjacentCityIds,
+  }));
+  const liuRuler = { ...initial.generals.gen_xuhuang, id: "gen_liu", name: "유비", factionId: "fac_liu", cityId: allCities[7].id };
+  const realmState = {
+    ...initial,
+    campaignRules: { ...initial.campaignRules, strategy: "realm" },
+    factions: {
+      fac_cao: { ...initial.factions.fac_cao, capitalCityId: allCities[5].id, gold: 5_000 },
+      fac_yuan: { ...initial.factions.fac_yuan, capitalCityId: allCities[0].id, recentAggression: 3 },
+      fac_liu: {
+        ...initial.factions.fac_cao,
+        id: "fac_liu",
+        name: "유비군",
+        rulerGeneralId: "gen_liu",
+        capitalCityId: allCities[7].id,
+        gold: 3_000,
+      },
+    },
+    cities: Object.fromEntries(cityList.map((c) => [c.id, c])),
+    generals: { ...initial.generals, gen_liu: liuRuler },
+    diplomacy: [
+      { factionA: "fac_cao", factionB: "fac_yuan", status: "hostile", expiresAtMonth: null },
+      { factionA: "fac_liu", factionB: "fac_yuan", status: "hostile", expiresAtMonth: null },
+    ],
+  };
+
+  const threatFromCao = evaluateFactionThreat(realmState, "fac_cao", "fac_yuan");
+  assert.ok(threatFromCao.score >= 65 && threatFromCao.isHegemon, `expected hegemon >= 65, got ${threatFromCao.score}`);
+  assert.equal(identifyHegemon(realmState, "fac_cao")?.targetFactionId, "fac_yuan");
+
+  // Alliance with third party facing the same hegemon gets +20%p; alliance with hegemon gets -20%p.
+  const coalitionChance = estimateDiplomacySuccessChance(realmState, "fac_liu", "alliance");
+  const hegemonChance = estimateDiplomacySuccessChance(realmState, "fac_yuan", "alliance");
+  assert.ok(coalitionChance > hegemonChance + 30);
+  assert.ok(diplomacyReasonTags(realmState, "fac_cao", "fac_liu").includes("패권 경계(동맹 성향 ↑)"));
+  assert.ok(diplomacyReasonTags(realmState, "fac_cao", "fac_yuan").includes("패권 경계"));
+  assert.ok(strategyBriefingReasonTags(realmState, "fac_cao").includes("패권 경계(동맹 성향 ↑)"));
+
+  // Breaking an alliance drops reputation by 25 (60 -> 35), exposes low-reputation tag, and lowers future acceptance.
+  const alliedState = {
+    ...realmState,
+    diplomacy: [
+      ...realmState.diplomacy,
+      { factionA: "fac_cao", factionB: "fac_liu", status: "allied", expiresAtMonth: null },
+    ],
+  };
+  assert.equal(factionReputation(alliedState.factions.fac_cao), 60);
+  const betrayed = stepGame(alliedState, { type: "breakAlliance", targetFactionId: "fac_liu" }, createRng(7));
+  assert.equal(betrayed.ok, true);
+  assert.equal(factionReputation(betrayed.nextState.factions.fac_cao), 35);
+  assert.ok(diplomacyReasonTags(betrayed.nextState, "fac_cao", "fac_liu").includes("신뢰도 저하"));
+  const postBetrayalChance = estimateDiplomacySuccessChance(
+    { ...betrayed.nextState, factions: { ...betrayed.nextState.factions, fac_cao: { ...betrayed.nextState.factions.fac_cao, diplomacyUsedThisTurn: false } } },
+    "fac_liu",
+    "truce",
+  );
+  const neutralChance = estimateDiplomacySuccessChance(realmState, "fac_liu", "truce");
+  assert.ok(postBetrayalChance < neutralChance);
+
+  // Releasing a prisoner increases reputation (+3), and quarterly turn regresses low reputation (+1 toward 60).
+  const withPrisoner = {
+    ...betrayed.nextState,
+    month: 3,
+    generals: {
+      ...betrayed.nextState.generals,
+      gen_yuantan: {
+        ...betrayed.nextState.generals.gen_yuantan,
+        status: "captured",
+        factionId: null,
+        capturedByFactionId: "fac_cao",
+        originFactionId: "fac_yuan",
+      },
+    },
+  };
+  const released = stepGame(withPrisoner, { type: "resolvePrisoner", generalId: "gen_yuantan", disposition: "release" }, createRng(7));
+  assert.equal(factionReputation(released.nextState.factions.fac_cao), 38);
+  const quarterly = stepGame(released.nextState, { type: "endTurn" }, createRng(7));
+  assert.equal(quarterly.nextState.month, 4);
+  assert.equal(factionReputation(quarterly.nextState.factions.fac_cao), 39);
 });

@@ -2,7 +2,10 @@ import { advisorActive, canAskAdvisorDecision, decisiveBattle } from "./advisor-
 import { assessStrategyPolicies } from "./strategy.js";
 import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
+import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
+import { MODELING_CONFIG } from "./modeling-config.js";
+import { createRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
 import {
   REWARD_GENERAL_GOLD,
   advisorProfile,
@@ -34,6 +37,43 @@ export type AiPolicy = "auto" | "passive";
 export type DefensePolicy = "automatic" | "player";
 
 const MAX_AUTOMATED_BATTLE_COMMANDS = 40;
+
+function decisionRng(state: GameState, factionId: FactionId, salt: string): RngState {
+  let hash = ((state.year * 37 + state.month) * 2654435761) >>> 0;
+  const input = `${factionId}:${salt}:${Object.values(state.cities).filter((city) => city.factionId === factionId).length}`;
+  for (let index = 0; index < input.length; index += 1) {
+    hash = Math.imul(hash ^ input.charCodeAt(index), 0x45d9f3b) >>> 0;
+  }
+  return createRng(hash);
+}
+
+function boundedRationalityTemperature(state: GameState, factionId: FactionId): number {
+  const { temperatures, advisorTemperatureMin, advisorTemperatureMax } = MODELING_CONFIG.friction.boundedRationality;
+  if (factionId === state.playerFactionId) {
+    const intellect = strategyAdvisor(state, factionId)?.stats.intellect ?? 70;
+    const ratio = Math.max(0, Math.min(1, (intellect - 50) / 50));
+    return advisorTemperatureMax - (advisorTemperatureMax - advisorTemperatureMin) * ratio;
+  }
+  return temperatures[state.difficulty ?? "normal"];
+}
+
+function selectBoundedCandidate<T>(
+  state: GameState,
+  factionId: FactionId,
+  salt: string,
+  candidates: readonly ScoredCandidate<T>[],
+): T {
+  if (candidates.length === 1) return candidates[0]!.item;
+  const maxScore = Math.max(...candidates.map((candidate) => candidate.score));
+  const minScore = Math.min(...candidates.map((candidate) => candidate.score));
+  const denom = Math.max(1, Math.abs(maxScore), maxScore - minScore);
+  const normalized = candidates.map((candidate) => ({
+    item: candidate.item,
+    score: 100 + (100 * (candidate.score - maxScore)) / denom,
+  }));
+  const temperature = boundedRationalityTemperature(state, factionId);
+  return selectWithTemperature(decisionRng(state, factionId, salt), normalized, temperature).value;
+}
 
 export type AutomaticActionsPlan =
   | {
@@ -175,7 +215,10 @@ export function nextMonthCommand(state: GameState, progress: MonthProgress): Mon
       };
     }
     if (sharedStrategy) {
-      const policy = defaultStrategyPolicy(aiState, factionId);
+      const assessments = assessStrategyPolicies(aiState, factionId);
+      const policy = assessments.length > 0
+        ? selectBoundedCandidate(aiState, factionId, "ai-policy", assessments.map((entry) => ({ item: entry.policy, score: entry.score })))
+        : defaultStrategyPolicy(aiState, factionId);
       if (policy !== null) return {
         command: { type: "aiAction", factionId, command: { type: "approveStrategyPolicy", policy } },
         progress: { ...progress, factionIndex, remainingCities: [], marched, marches, battleCommands: 0 },
@@ -246,10 +289,18 @@ function nextCourtOrder(state: GameState, progress: MonthProgress): MonthCommand
     } else {
       const assessments = assessStrategyPolicies(state, player);
       const [best, second] = assessments;
-      if (best !== undefined) order = { type: "approveStrategyPolicy", policy: best.policy };
       if (best !== undefined && second !== undefined && Math.abs(best.score - second.score) <= Math.max(1, Math.abs(best.score) * 0.004)) {
+        order = { type: "approveStrategyPolicy", policy: best.policy };
         alternative = { type: "approveStrategyPolicy", policy: second.policy };
         major = true;
+      } else if (assessments.length > 0) {
+        const selectedPolicy = selectBoundedCandidate(
+          state,
+          player,
+          "advisor-policy",
+          assessments.map((entry) => ({ item: entry.policy, score: entry.score })),
+        );
+        order = { type: "approveStrategyPolicy", policy: selectedPolicy };
       }
     }
     if (order === undefined) continue;
@@ -469,19 +520,20 @@ function chooseAiCityAction(
     return search;
   }
   const efficiency = cityAdministrativeEfficiency(state, city);
-  const improvement = legal.filter((command): command is Extract<FactionActionCommand, {
+  const improvementCandidates = legal.filter((command): command is Extract<FactionActionCommand, {
     readonly type: "developCity" | "improveCityCommerce" | "improveCityIrrigation"
   }> =>
     (command.type === "developCity" || command.type === "improveCityCommerce" || command.type === "improveCityIrrigation")
       && command.cityId === cityId)
-    .sort((left, right) => {
-      const rightGain = diminishingImprovementGain(city, cityStat(state, cityId, right.type), efficiency);
-      const leftGain = diminishingImprovementGain(city, cityStat(state, cityId, left.type), efficiency);
-      return rightGain - leftGain
-        || cityStat(state, cityId, left.type) - cityStat(state, cityId, right.type)
-        || left.type.localeCompare(right.type);
-    })[0];
-  return improvement ?? null;
+    .sort((left, right) => left.type.localeCompare(right.type))
+    .map((command) => {
+      const statValue = cityStat(state, cityId, command.type);
+      const gain = diminishingImprovementGain(city, statValue, efficiency);
+      return { item: command, score: gain * 25 + (100 - statValue) * 0.35 };
+    });
+  return improvementCandidates.length === 0
+    ? null
+    : selectBoundedCandidate(state, factionId, `city-${cityId}`, improvementCandidates);
 }
 
 function selectMarch(state: GameState, factionId: FactionId, cityId: CityId, legal: readonly GameCommand[]) {
@@ -550,6 +602,11 @@ function chooseAiDiplomacyAction(
     const strength = troopCount(factionId);
     const enemies = [...borders].filter((neighbor) => hostile(state, factionId, neighbor))
       .sort((a, b) => troopCount(b) - troopCount(a) || a.localeCompare(b));
+    const diplomacyWeight = advisorProfile(state, factionId).diplomacy;
+    const hegemon = identifyHegemon(state, factionId);
+    const expansion = state.campaignRules.aiPressure === true;
+    const candidates: ScoredCandidate<FactionActionCommand>[] = [];
+
     if (state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId && advisorActive(state)
       && own.length >= cities.length / 2) {
       const open = legal.find((command): command is Extract<FactionActionCommand, { type: "declareHostility" | "breakAlliance" }> =>
@@ -557,29 +614,64 @@ function chooseAiDiplomacyAction(
         && strength >= troopCount(command.targetFactionId) * 2);
       if (open !== undefined) return open;
     }
-    if (enemies.length > 0) {
-      if (state.campaignRules.advisorCourt !== undefined && enemies.length > 1 && strength < troopCount(enemies[0]!) * 2) {
-        const alliance = legal.find((command): command is Extract<FactionActionCommand, { type: "negotiate" }> =>
-          command.type === "negotiate" && command.objective === "alliance" && borders.has(command.targetFactionId)
-          && !diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "alliance")
-          && !enemies.includes(command.targetFactionId) && troopCount(command.targetFactionId) >= strength / advisorProfile(state, factionId).diplomacy);
-        if (alliance !== undefined) return alliance;
+
+    for (const command of legal) {
+      if (command.type === "negotiate" && command.objective === "alliance") {
+        if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "alliance")) continue;
+        if (hostile(state, factionId, command.targetFactionId)) continue;
+        if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId) continue;
+        const targetStrength = troopCount(command.targetFactionId);
+        if (hegemon !== null) {
+          const targetThreatToHegemon = evaluateFactionThreat(state, command.targetFactionId, hegemon.targetFactionId);
+          if (targetThreatToHegemon.isHegemon || borders.has(command.targetFactionId)) {
+            candidates.push({
+              item: command,
+              score: (70 + (hegemon.score - 65) * 0.9 + (targetThreatToHegemon.isHegemon ? 18 : 0) + (borders.has(command.targetFactionId) ? 10 : 0))
+                * diplomacyWeight,
+            });
+          }
+        } else if (state.campaignRules.advisorCourt !== undefined && enemies.length > 1 && strength < troopCount(enemies[0]!) * 2
+          && borders.has(command.targetFactionId) && !enemies.includes(command.targetFactionId)
+          && targetStrength >= strength / diplomacyWeight) {
+          candidates.push({ item: command, score: 74 * diplomacyWeight });
+        }
+      } else if (command.type === "negotiate" && command.objective === "truce") {
+        if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "truce")) continue;
+        if (expansion && (state.factions[factionId]!.truceReviewAfter ?? 0) > state.year * 12 + state.month) continue;
+        const targetStrength = troopCount(command.targetFactionId);
+        const secondaryFrontUnderHegemon = hegemon !== null && command.targetFactionId !== hegemon.targetFactionId
+          && enemies.includes(command.targetFactionId);
+        const overwhelmed = targetStrength >= strength * (expansion ? 2.75 : 2) / diplomacyWeight;
+        if (secondaryFrontUnderHegemon || overwhelmed) {
+          candidates.push({
+            item: command,
+            score: (secondaryFrontUnderHegemon ? 72 : 66) + Math.min(20, targetStrength / Math.max(1, strength) * 6),
+          });
+        }
+      } else if (command.type === "breakAlliance") {
+        if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId
+          && hegemon.score >= 78 && strength >= troopCount(command.targetFactionId) * 0.5) {
+          candidates.push({ item: command, score: 65 });
+        } else if (enemies.length === 0 && own.length >= cities.length / 2
+          && borders.has(command.targetFactionId) && strength >= troopCount(command.targetFactionId)) {
+          candidates.push({ item: command, score: 58 });
+        }
+      } else if (command.type === "declareHostility") {
+        if (!borders.has(command.targetFactionId)) continue;
+        const targetStrength = troopCount(command.targetFactionId);
+        if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId
+          && strength >= targetStrength * 0.85) {
+          candidates.push({ item: command, score: 64 + (hegemon.score - 65) * 0.6 });
+        } else if (enemies.length === 0 && (hegemon === null || command.targetFactionId === hegemon.targetFactionId)
+          && strength >= targetStrength) {
+          candidates.push({ item: command, score: 60 + Math.min(18, strength / Math.max(1, targetStrength) * 8) });
+        }
       }
-      const expansion = state.campaignRules.aiPressure === true;
-      if (expansion && (state.factions[factionId]!.truceReviewAfter ?? 0) > state.year * 12 + state.month) return null;
-      const diplomacy = advisorProfile(state, factionId).diplomacy;
-      for (const enemy of enemies) {
-        if (troopCount(enemy) < strength * (expansion ? 2.75 : 2) / diplomacy) continue;
-        if (diplomacyRetryOnCooldown(state, factionId, enemy, "truce")) continue;
-        const truce = legal.find((command): command is Extract<FactionActionCommand, { type: "negotiate" }> =>
-          command.type === "negotiate" && command.objective === "truce" && command.targetFactionId === enemy);
-        if (truce !== undefined) return truce;
-      }
-      return null;
     }
-    return legal.find((command): command is Extract<FactionActionCommand, { type: "declareHostility" | "breakAlliance" }> =>
-      (command.type === "declareHostility" || (command.type === "breakAlliance" && own.length >= cities.length / 2))
-        && borders.has(command.targetFactionId) && strength >= troopCount(command.targetFactionId)) ?? null;
+
+    if (candidates.length === 0) return null;
+    candidates.sort((left, right) => right.score - left.score);
+    return selectBoundedCandidate(state, factionId, "diplomacy", candidates);
   }
   const ownTroops = Object.values(state.cities).filter((city) => city.factionId === factionId).reduce((sum, city) => sum + city.troops, 0);
   const playerTroops = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).reduce((sum, city) => sum + city.troops, 0);

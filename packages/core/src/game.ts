@@ -4,6 +4,7 @@ import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImpr
 import { analyzeEnvelopment, coordinateKey, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
 import { drawCityEvent } from "./city-events.js";
 import { cityAdministrativeEfficiency, monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
+import { adjustFactionReputation, applyQuarterlyReputationUpdates, diplomacyModelingAdjustment, diplomacyReasonTags, factionReputation, identifyHegemon } from "./diplomacy.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import type {
   AdvisorDecisionOrder,
@@ -181,6 +182,31 @@ export function cityEconomicReasonTags(state: GameState, cityId: CityId): readon
   return tags.slice(0, 2);
 }
 
+/** Returns top 1-2 concise strategic reason tags for the strategy briefing panel. */
+export function strategyBriefingReasonTags(state: GameState, factionId: FactionId): readonly string[] {
+  const tags: string[] = [];
+  if (identifyHegemon(state, factionId) !== null) {
+    tags.push("패권 경계(동맹 성향 ↑)");
+  }
+  const faction = state.factions[factionId];
+  if (factionReputation(faction) < MODELING_CONFIG.diplomacy.reputation.lowReputationIntentThreshold) {
+    tags.push("신뢰도 저하");
+  }
+  const ownedCities = Object.values(state.cities).filter((city) => city.factionId === factionId);
+  if (ownedCities.some((city) => cityAdministrativeEfficiency(state, city) < 1)) {
+    tags.push("변경 행정 부담");
+  }
+  if (ownedCities.some((city) => {
+    const base = cityImprovementGain(city);
+    return diminishingImprovementGain(city, city.commerce, 1) < base
+      || diminishingImprovementGain(city, city.irrigation, 1) < base
+      || diminishingImprovementGain(city, city.development, 1) < base;
+  })) {
+    tags.push("수확 체감");
+  }
+  return tags.slice(0, 2);
+}
+
 export function estimateGeneralSearchSuccessChance(state: GameState, cityId: CityId): number | null {
   const city = state.cities[cityId];
   if (city === undefined) return null;
@@ -203,6 +229,7 @@ export function estimateDiplomacySuccessChance(
   state: GameState,
   targetFactionId: FactionId,
   objective: "alliance" | "truce",
+  simulationModelingRules = true,
 ): number | null {
   const faction = state.factions[state.activeFactionId];
   const targetFaction = state.factions[targetFactionId];
@@ -212,7 +239,8 @@ export function estimateDiplomacySuccessChance(
   if (speaker === undefined || targetRuler === undefined) return null;
   const relation = relationBetween(state.diplomacy, faction.id, targetFactionId);
   const diplomaticModifier = objective === "truce" ? 15 : relation === "hostile" ? -15 : 0;
-  return clamp(50 + Math.floor((speaker.stats.charisma - targetRuler.stats.charisma) / 2) + diplomaticModifier, 10, 90);
+  const modeling = diplomacyModelingAdjustment(state, faction.id, targetFactionId, objective, simulationModelingRules);
+  return clamp(50 + Math.floor((speaker.stats.charisma - targetRuler.stats.charisma) / 2) + diplomaticModifier + modeling.adjustment, 10, 90);
 }
 
 function monthKey(year: number, month: number): number {
@@ -739,7 +767,7 @@ function applyCommand(
     case "setCitiesDelegation":
       return setCitiesDelegation(state, command.cityIds, command.policy, rng);
     case "declareHostility":
-      return applyDiplomaticAction(state, command.type, () => declareHostility(state, command.targetFactionId, rng));
+      return applyDiplomaticAction(state, command.type, () => declareHostility(state, command.targetFactionId, rng, simulationModelingRules));
     case "developCity":
       return developCity(state, command.cityId, rng, simulationModelingRules);
     case "improveCityCommerce":
@@ -759,16 +787,16 @@ function applyCommand(
     case "recruitGeneral":
       return recruitGeneral(state, command, rng);
     case "resolvePrisoner":
-      return resolvePrisoner(state, command.generalId, command.disposition, rng);
+      return resolvePrisoner(state, command.generalId, command.disposition, rng, simulationModelingRules);
     case "rewardGeneral":
       return rewardGeneral(state, command.generalId, rng);
     case "designateKeyRetainer":
       return designateKeyRetainer(state, command.generalId, command.role, command.assign !== false, rng);
     case "negotiate":
       return applyDiplomaticAction(state, command.type, () => negotiate(state, command.targetFactionId, command.objective, rng,
-        options.diplomacyRetryCooldown !== false));
+        options.diplomacyRetryCooldown !== false, simulationModelingRules));
     case "breakAlliance":
-      return applyDiplomaticAction(state, command.type, () => breakAlliance(state, command.targetFactionId, rng));
+      return applyDiplomaticAction(state, command.type, () => breakAlliance(state, command.targetFactionId, rng, simulationModelingRules));
     case "march":
       return march(
         state,
@@ -1007,9 +1035,12 @@ function endTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = true, s
     ),
   };
   const settlement = settleMonthlyEconomy(nextState, undefined, simulationModelingRules);
+  const reputationUpdatedState = simulationModelingRules && month % 3 === 1
+    ? applyQuarterlyReputationUpdates(settlement.state)
+    : settlement.state;
   const loyaltyQuarterly = prisonerLoyaltyRules && month % 3 === 1
-    ? applyQuarterlyLoyaltyBonuses(settlement.state)
-    : { state: settlement.state, events: [] as const };
+    ? applyQuarterlyLoyaltyBonuses(reputationUpdatedState)
+    : { state: reputationUpdatedState, events: [] as const };
   const appearances = revealFreeGenerals(loyaltyQuarterly.state);
   const eventCheck = triggerNextEvent(appearances.state);
   const cityEvent = drawCityEvent(eventCheck.state, delegatedActions.rng);
@@ -1659,14 +1690,21 @@ function negotiationError(
   return null;
 }
 
-export function previewNegotiation(state: GameState, targetFactionId: FactionId, objective: "alliance" | "truce") {
+export function previewNegotiation(
+  state: GameState,
+  targetFactionId: FactionId,
+  objective: "alliance" | "truce",
+  simulationModelingRules = true,
+) {
   const error = negotiationError(state, targetFactionId, objective);
   if (error !== null) return { available: false as const, error };
+  const reasonTags = diplomacyReasonTags(state, state.activeFactionId, targetFactionId);
   return {
     available: true as const,
-    successChance: estimateDiplomacySuccessChance(state, targetFactionId, objective)!,
+    successChance: estimateDiplomacySuccessChance(state, targetFactionId, objective, simulationModelingRules)!,
     goldCost: DIPLOMACY_COST,
     durationMonths: objective === "truce" ? TRUCE_DURATION_MONTHS : null,
+    ...(reasonTags.length > 0 ? { reasonTags } : {}),
   };
 }
 
@@ -1693,8 +1731,9 @@ function negotiate(
   objective: DiplomacyObjective,
   rng: RngState,
   diplomacyRetryCooldown: boolean,
+  simulationModelingRules = true,
 ): StepGameResult {
-  const preview = previewNegotiation(state, targetFactionId, objective);
+  const preview = previewNegotiation(state, targetFactionId, objective, simulationModelingRules);
   if (!preview.available) return reject(preview.error);
   const faction = state.factions[state.activeFactionId]!;
   const targetFaction = state.factions[targetFactionId]!;
@@ -1787,7 +1826,12 @@ function canDeclareHostility(state: GameState, factionId: FactionId, targetFacti
     && (current === undefined || (current.status === "neutral" && current.expiresAtMonth === null));
 }
 
-function declareHostility(state: GameState, targetFactionId: FactionId, rng: RngState): StepGameResult {
+function declareHostility(
+  state: GameState,
+  targetFactionId: FactionId,
+  rng: RngState,
+  simulationModelingRules = true,
+): StepGameResult {
   if (state.campaignRules.strategy !== "realm") return reject({ code: "realm-command-unavailable" });
   if (state.phase !== "strategy") return reject({ code: "invalid-phase", phase: state.phase });
   const faction = state.factions[state.activeFactionId];
@@ -1797,18 +1841,25 @@ function declareHostility(state: GameState, targetFactionId: FactionId, rng: Rng
   if (faction.gold < DIPLOMACY_COST) return reject({ code: "insufficient-gold", required: DIPLOMACY_COST, available: faction.gold });
   const pair = pairKey(faction.id, targetFactionId);
   const diplomacy = state.diplomacy.filter((relation) => pairKey(relation.factionA, relation.factionB) !== pair);
+  const spentFaction = { ...faction, gold: faction.gold - DIPLOMACY_COST, diplomacyUsedThisTurn: true };
+  const nextFaction = simulationModelingRules ? adjustFactionReputation(spentFaction, 0, 1) : spentFaction;
   return {
     ok: true, nextRng: rng,
     nextState: {
       ...state,
-      factions: { ...state.factions, [faction.id]: { ...faction, gold: faction.gold - DIPLOMACY_COST, diplomacyUsedThisTurn: true } },
+      factions: { ...state.factions, [faction.id]: nextFaction },
       diplomacy: [...diplomacy, { factionA: faction.id, factionB: targetFactionId, status: "hostile", expiresAtMonth: null }],
     },
     events: [{ type: "hostilityDeclared", factionId: faction.id, targetFactionId }],
   };
 }
 
-function breakAlliance(state: GameState, targetFactionId: FactionId, rng: RngState): StepGameResult {
+function breakAlliance(
+  state: GameState,
+  targetFactionId: FactionId,
+  rng: RngState,
+  simulationModelingRules = true,
+): StepGameResult {
   if (state.phase !== "strategy") {
     return reject({ code: "invalid-phase", phase: state.phase });
   }
@@ -1838,13 +1889,17 @@ function breakAlliance(state: GameState, targetFactionId: FactionId, rng: RngSta
       ? { ...relation, status: "hostile" as const, expiresAtMonth: null }
       : relation,
   );
+  const spentFaction = { ...faction, gold: faction.gold - DIPLOMACY_COST, diplomacyUsedThisTurn: true };
+  const nextFaction = simulationModelingRules
+    ? adjustFactionReputation(spentFaction, MODELING_CONFIG.diplomacy.reputation.deltas.betrayal, 3)
+    : spentFaction;
   return {
     ok: true,
     nextState: {
       ...state,
       factions: {
         ...state.factions,
-        [faction.id]: { ...faction, gold: faction.gold - DIPLOMACY_COST, diplomacyUsedThisTurn: true },
+        [faction.id]: nextFaction,
       },
       diplomacy,
     },
@@ -2744,6 +2799,12 @@ function finishRoutedBattle(
       factions = fate.factions;
       nextRng = fate.rng;
     }
+    if (simulationModelingRules && factions[battle.attackerFactionId] !== undefined) {
+      factions = {
+        ...factions,
+        [battle.attackerFactionId]: adjustFactionReputation(factions[battle.attackerFactionId]!, 0, 1),
+      };
+    }
     events.push({
       type: "cityCaptured", cityId: targetCity.id, previousFactionId: battle.defenderFactionId,
       newFactionId: battle.attackerFactionId, survivingTroops: attacker.troops,
@@ -2896,6 +2957,12 @@ function finishFormationBattle(
     for (const unit of side(attackerFactionId)) {
       const general = generals[unit.generalId]!;
       generals[unit.generalId] = { ...general, cityId: targetId };
+    }
+    if (simulationModelingRules && factions[attackerFactionId] !== undefined) {
+      factions = {
+        ...factions,
+        [attackerFactionId]: adjustFactionReputation(factions[attackerFactionId]!, 0, 1),
+      };
     }
     events.push({ type: "cityCaptured", cityId: targetId, previousFactionId: defenderFactionId, newFactionId: attackerFactionId, survivingTroops: attackers });
   } else {
@@ -3731,6 +3798,7 @@ function resolvePrisoner(
   generalId: GeneralId,
   disposition: PrisonerDisposition,
   rng: RngState,
+  simulationModelingRules = true,
 ): StepGameResult {
   if (state.phase !== "strategy") return reject({ code: "invalid-phase", phase: state.phase });
   const faction = state.factions[state.activeFactionId];
@@ -3814,12 +3882,17 @@ function resolvePrisoner(
           : relation)
         : [...diplomacy, { factionA: faction.id, factionB: originId, status: "hostile" as const, expiresAtMonth: null }];
     }
+    const updatedFaction = { ...faction, executionCount: (faction.executionCount ?? 0) + 1 };
+    const wasRuler = originFaction?.rulerGeneralId === generalId;
+    const repDelta = wasRuler
+      ? MODELING_CONFIG.diplomacy.reputation.deltas.rulerExecuted
+      : MODELING_CONFIG.diplomacy.reputation.deltas.prisonerExecuted;
     let nextState: GameState = {
       ...state,
       diplomacy,
       factions: {
         ...state.factions,
-        [faction.id]: { ...faction, executionCount: (faction.executionCount ?? 0) + 1 },
+        [faction.id]: simulationModelingRules ? adjustFactionReputation(updatedFaction, repDelta, 1) : updatedFaction,
       },
       generals: {
         ...state.generals,
@@ -3856,17 +3929,20 @@ function resolvePrisoner(
   const destinationCityId = originActive
     ? originFaction.capitalCityId ?? highestDevelopmentCity(state.cities, originId)?.id ?? prisoner.cityId
     : prisoner.cityId;
+  const releasedFaction = {
+    ...faction,
+    releaseCount: (faction.releaseCount ?? 0) + 1,
+    ...(faction.executionCount !== undefined && faction.executionCount > 0 ? { executionCount: faction.executionCount - 1 } : {}),
+  };
   return {
     ok: true,
     nextState: {
       ...state,
       factions: {
         ...state.factions,
-        [faction.id]: {
-          ...faction,
-          releaseCount: (faction.releaseCount ?? 0) + 1,
-          ...(faction.executionCount !== undefined && faction.executionCount > 0 ? { executionCount: faction.executionCount - 1 } : {}),
-        },
+        [faction.id]: simulationModelingRules
+          ? adjustFactionReputation(releasedFaction, MODELING_CONFIG.diplomacy.reputation.deltas.prisonerReleased)
+          : releasedFaction,
       },
       generals: {
         ...state.generals,
