@@ -430,7 +430,10 @@ function chooseFormationCommand(
   // Deterministic clock pressure. Formation sieges end at round 12, so an attacker that keeps
   // skirmishing instead of pressing the castle runs out of time. Pressure ramps from round 3
   // and linearly shifts evaluation toward the victory hex and the stronghold garrison.
-  const roundPressure = isAttacker ? Math.max(0, Math.min(1, (battle.round - 3) / 9)) : 0;
+  const clockPressure = isAttacker ? Math.max(0, Math.min(1, (battle.round - 3) / 9)) : 0;
+  // Better advisors convert the clock into deliberate assault; weaker ones still dawdle and time out,
+  // which keeps intellect differentiation instead of making every band equally lethal.
+  const roundPressure = clockPressure * skill;
 
   const ownUnits = Object.values(battle.units).filter((unit) => unit.factionId === factionId && unit.troops > 0 && unit.morale > 0);
   const enemies = Object.values(battle.units).filter((unit) => unit.factionId !== factionId && unit.troops > 0 && unit.morale > 0);
@@ -573,7 +576,7 @@ function chooseFormationCommand(
       const collapseBonus = (target.morale < 40 || expectedDamage >= target.troops * 0.85) ? skill * 1_500 : 0;
       const envelopment = skill >= 0.55 ? analyzeEnvelopment(battle, target.position, factionId) : { kind: "none" as const };
       const envelopmentBonus = envelopment.kind === "surround" ? 900 * skill : envelopment.kind === "flank" ? 450 * skill : 0;
-      const unfavorableTrade = skill >= 0.65 && envelopment.kind === "none" && focusBonus === 0
+      const unfavorableTrade = skill >= 0.65 && roundPressure < 0.4 && envelopment.kind === "none" && focusBonus === 0
         && hexDistance(target.position, objective) > 0 && target.troops > attacker.troops * 1.25 && target.morale >= 45;
       const tradeMultiplier = unfavorableTrade ? 0.65 : 1;
       return [{ candidate, score: (expectedDamage + focusBonus + objectivePriority + collapseBonus + envelopmentBonus) * tradeMultiplier }];
@@ -591,7 +594,7 @@ function chooseFormationCommand(
         && entry.score >= 115);
       const shouldAdvance = factionId === battle.attackerFactionId && skill >= 0.55 && !finishingBlow
         && hexDistance(attacker.position, objective) > 1
-        && canAdvanceToEngage.has(candidate.attackerGeneralId) && battle.round <= 8
+        && canAdvanceToEngage.has(candidate.attackerGeneralId) && roundPressure < 0.35
         && (openObjectiveRing.length > 0 || !primaryOnObjective || primaryTarget?.generalId !== target.generalId || canStepNextToPrimary)
         && expectedDamage < target.troops * 0.40;
       if (shouldAdvance) {
