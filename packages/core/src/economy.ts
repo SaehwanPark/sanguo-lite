@@ -1,3 +1,4 @@
+import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import type { City, CityId, DomainEvent, FactionId, GameState } from "./model.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 
@@ -108,6 +109,7 @@ export function settleMonthlyEconomy(
   state: GameState,
   factionIds = Object.keys(state.factions).sort(),
   simulationModelingRules = true,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
 ): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
   const cities = { ...state.cities };
   const factions = { ...state.factions };
@@ -115,6 +117,7 @@ export function settleMonthlyEconomy(
   const garrisonMultiplier = simulationModelingRules
     ? MODELING_CONFIG.economy.standingArmyMaintenance.garrisonMultiplier
     : 1;
+  const supportsDifficulty = simulationModelingRules && state.campaignRules.strategyBriefing === "lookahead" && state.difficulty !== undefined;
   for (const factionId of factionIds) {
     const faction = factions[factionId]!;
     if (faction.capitalCityId === null) continue;
@@ -122,6 +125,9 @@ export function settleMonthlyEconomy(
       .filter((city) => city.factionId === faction.id)
       .sort((left, right) => left.id.localeCompare(right.id));
     const supplied = suppliedCitiesForFaction({ ...state, cities }, faction.id, ownedCities);
+    const aiIncomeScale = supportsDifficulty && faction.id !== state.playerFactionId
+      ? balanceConfig.aiResourceScale[state.difficulty!]
+      : 1;
     let goldIncome = 0;
     let foodIncome = 0;
     let maintenance = 0;
@@ -139,6 +145,10 @@ export function settleMonthlyEconomy(
       foodIncome += income.food;
       maintenance += Math.ceil(city.troops / 10 * garrisonMultiplier);
       totalTroops += city.troops;
+    }
+    if (aiIncomeScale !== 1) {
+      goldIncome = Math.floor(goldIncome * aiIncomeScale);
+      foodIncome = Math.floor(foodIncome * aiIncomeScale);
     }
     const availableFood = faction.food + foodIncome;
     const foodShortage = Math.max(0, maintenance - availableFood);

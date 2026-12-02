@@ -1,14 +1,35 @@
+import {
+  ADVISOR_BALANCE_CONFIG,
+  resolveDecisionProfile,
+  type AdvisorBalanceConfig,
+  type DecisionProfile,
+} from "./advisor-balance-config.js";
 import { advisorProfile, cityFrontPressure, planStrategyPolicy, projectStrategyMonth, strategyAdvisor } from "./game.js";
 import { trainingDamageMultiplier } from "./city-actions.js";
 import { cityAdministrativeEfficiency, monthlyIncomeForCity } from "./economy.js";
 import { strategyPolicies, type CityId, type FactionId, type GameState, type StrategyPolicy } from "./model.js";
 
-export function strategySearchDepth(state: GameState, factionId: FactionId): number {
-  const intellect = strategyAdvisor(state, factionId)?.stats.intellect ?? 0;
-  const depth = intellect >= 90 ? 3 : intellect >= 70 ? 2 : 1;
-  if (factionId === state.playerFactionId) return depth;
-  if (state.difficulty === "easy") return 1;
-  return state.difficulty === "hard" ? depth + 1 : depth;
+/** Resolves the role-separated decision profile for a faction from state and balance config. */
+export function factionDecisionProfile(
+  state: GameState,
+  factionId: FactionId,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): DecisionProfile {
+  const role = factionId === state.playerFactionId ? "player_advisor" : "ai_faction";
+  const intelligence = strategyAdvisor(state, factionId)?.stats.intellect ?? 0;
+  return resolveDecisionProfile({
+    role,
+    intelligence,
+    difficulty: state.difficulty ?? "normal",
+  }, balanceConfig);
+}
+
+export function strategySearchDepth(
+  state: GameState,
+  factionId: FactionId,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): number {
+  return factionDecisionProfile(state, factionId, balanceConfig).lookaheadDepth;
 }
 
 interface StrategyForecast {
@@ -42,7 +63,11 @@ function mostThreateningRival(state: GameState, factionId: FactionId): FactionId
   return [...borderForces].sort(([aId, a], [bId, b]) => b - a || aId.localeCompare(bId))[0]?.[0] ?? null;
 }
 
-function assess(state: GameState, factionId: FactionId): { score: number; cityId: CityId | null; troopShortage: number } {
+function assess(
+  state: GameState,
+  factionId: FactionId,
+  depth = 2,
+): { score: number; cityId: CityId | null; troopShortage: number } {
   const faction = state.factions[factionId]!;
   const styled = state.campaignRules.advisorStyles !== undefined;
   const realm = state.campaignRules.strategy === "realm";
@@ -51,6 +76,8 @@ function assess(state: GameState, factionId: FactionId): { score: number; cityId
   let cityId: CityId | null = null;
   let troopShortage = 0;
   let netFoodFlow = 0;
+  let exposedFronts = 0;
+  let bestOpportunityBonus = 0;
   for (const city of Object.values(state.cities)) {
     if (city.factionId !== factionId) continue;
     const enemy = cityFrontPressure(state, city);
@@ -64,10 +91,27 @@ function assess(state: GameState, factionId: FactionId): { score: number; cityId
       ? development * profile.economy + effectiveTroops * 0.035 * profile.training
         + (Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28) * profile.reserves
       : development + effectiveTroops * 0.035 + Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28;
+    if (depth >= 3 && enemy > 0) {
+      if (effectiveTroops < enemy * 0.85) exposedFronts += 1;
+      for (const neighborId of city.adjacentCityIds) {
+        const neighbor = state.cities[neighborId];
+        if (neighbor === undefined || neighbor.factionId === factionId) continue;
+        const isHostileNeighbor = state.diplomacy.some(({ factionA, factionB, status }) => status === "hostile"
+          && ((factionA === factionId && factionB === neighbor.factionId) || (factionB === factionId && factionA === neighbor.factionId)));
+        if (isHostileNeighbor && effectiveTroops >= Math.max(1_000, neighbor.troops) * 1.25) {
+          const opportunity = Math.min(45, (effectiveTroops - neighbor.troops) * 0.004);
+          if (opportunity > bestOpportunityBonus) bestOpportunityBonus = opportunity;
+        }
+      }
+    }
     if (shortage > troopShortage || (shortage > 0 && shortage === troopShortage && cityId !== null && city.id < cityId)) {
       cityId = city.id;
       troopShortage = shortage;
     }
+  }
+  if (depth >= 3) {
+    // Deep lookahead accounts for multi-front counterattack exposure and local breakthrough openings.
+    score += bestOpportunityBonus - Math.max(0, exposedFronts - 1) * 18;
   }
   if (netFoodFlow < 0) {
     score -= Math.abs(netFoodFlow) * 0.04;
@@ -75,17 +119,23 @@ function assess(state: GameState, factionId: FactionId): { score: number; cityId
   return { score, cityId, troopShortage };
 }
 
-function utility(state: GameState, factionId: FactionId, opponent: FactionId | null): number {
-  return assess(state, factionId).score - (opponent === null ? 0 : 0.2 * assess(state, opponent).score);
+function utility(state: GameState, factionId: FactionId, opponent: FactionId | null, depth = 2): number {
+  return assess(state, factionId, depth).score - (opponent === null ? 0 : 0.2 * assess(state, opponent, depth).score);
 }
 
-function reply(state: GameState, factionId: FactionId, opponent: FactionId | null): GameState {
+function reply(
+  state: GameState,
+  factionId: FactionId,
+  opponent: FactionId | null,
+  depth = 2,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): GameState {
   if (opponent === null) return projectStrategyMonth(state, [factionId]);
   let worstState = state;
   let worstScore = Number.POSITIVE_INFINITY;
   for (const policy of strategyPolicies) {
-    const next = planStrategyPolicy(state, opponent, policy).nextState;
-    const score = utility(next, factionId, opponent);
+    const next = planStrategyPolicy(state, opponent, policy, false, true, balanceConfig).nextState;
+    const score = utility(next, factionId, opponent, depth);
     if (score < worstScore) {
       worstState = next;
       worstScore = score;
@@ -94,29 +144,46 @@ function reply(state: GameState, factionId: FactionId, opponent: FactionId | nul
   return projectStrategyMonth(worstState, [factionId, opponent]);
 }
 
-function advanceBeam(state: GameState, factionId: FactionId, opponent: FactionId | null, months: number): GameState {
+function advanceBeam(
+  state: GameState,
+  factionId: FactionId,
+  opponent: FactionId | null,
+  months: number,
+  depth: number,
+  balanceConfig: AdvisorBalanceConfig,
+): GameState {
   const choices = strategyPolicies.map((policy) => {
-    const next = reply(planStrategyPolicy(state, factionId, policy).nextState, factionId, opponent);
-    return { next, score: utility(next, factionId, opponent) };
+    const next = reply(
+      planStrategyPolicy(state, factionId, policy, false, true, balanceConfig).nextState,
+      factionId,
+      opponent,
+      depth,
+      balanceConfig,
+    );
+    return { next, score: utility(next, factionId, opponent, depth) };
   }).sort((a, b) => b.score - a.score);
   if (months === 1) return choices[0]!.next;
-  const branches = choices.slice(0, 2).map(({ next }) => advanceBeam(next, factionId, opponent, months - 1));
-  return branches.reduce((best, next) => utility(next, factionId, opponent) > utility(best, factionId, opponent) ? next : best);
+  const branches = choices.slice(0, 2).map(({ next }) => advanceBeam(next, factionId, opponent, months - 1, depth, balanceConfig));
+  return branches.reduce((best, next) => utility(next, factionId, opponent, depth) > utility(best, factionId, opponent, depth) ? next : best);
 }
 
 /** Evaluates three root orders with a worst-response rival and at most two continuations per decision. */
-export function assessStrategyPolicies(state: GameState, factionId: FactionId): StrategyAssessment[] {
+export function assessStrategyPolicies(
+  state: GameState,
+  factionId: FactionId,
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): StrategyAssessment[] {
   if (state.phase !== "strategy" || state.campaignRules.strategyBriefing !== "lookahead" || state.factions[factionId] === undefined) return [];
-  const depth = strategySearchDepth(state, factionId);
+  const depth = strategySearchDepth(state, factionId, balanceConfig);
   const opponent = mostThreateningRival(state, factionId);
   return strategyPolicies.flatMap((policy) => {
-    const plan = planStrategyPolicy(state, factionId, policy);
+    const plan = planStrategyPolicy(state, factionId, policy, false, true, balanceConfig);
     if (plan.commands.length === 0) return [];
-    const firstMonth = reply(plan.nextState, factionId, opponent);
-    const immediate = utility(firstMonth, factionId, opponent);
-    const projected = depth === 1 ? firstMonth : advanceBeam(firstMonth, factionId, opponent, depth - 1);
-    const score = utility(projected, factionId, opponent);
-    const { cityId, troopShortage } = assess(projected, factionId);
+    const firstMonth = reply(plan.nextState, factionId, opponent, depth, balanceConfig);
+    const immediate = utility(firstMonth, factionId, opponent, depth);
+    const projected = depth === 1 ? firstMonth : advanceBeam(firstMonth, factionId, opponent, depth - 1, depth, balanceConfig);
+    const score = utility(projected, factionId, opponent, depth);
+    const { cityId, troopShortage } = assess(projected, factionId, depth);
     return [{
       policy, score: (immediate + score * 2) / 3,
       forecast: { depth, cityId, troopShortage, gold: projected.factions[factionId]!.gold, opponent },

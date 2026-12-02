@@ -39,6 +39,7 @@ import {
   moraleCohesionMultiplier,
 } from "../../../dist/packages/core/src/battle-map.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
+import { ADVISOR_BALANCE_CONFIG } from "../../../dist/packages/core/src/advisor-balance-config.js";
 import { assessStrategyPolicies, strategySearchDepth } from "../../../dist/packages/core/src/strategy.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
 
@@ -1031,7 +1032,7 @@ function atDiplomaticMonth(state, absoluteMonth) {
 test("strategy search uses intelligence to choose a reproducible projection horizon", () => {
   const state = createInitialState(lookaheadScenario(), "fac_cao");
   const advisor = strategyAdvisor(state, "fac_cao");
-  const outcomes = [55, 80, 95].map((intellect, index) => {
+  const outcomes = [75, 88, 96].map((intellect, index) => {
     const generals = Object.fromEntries(Object.entries(state.generals).map(([id, general]) => [id,
       general.factionId !== "fac_cao" ? general : { ...general, stats: { ...general.stats, intellect: id === advisor.id ? intellect : 30 } }]));
     const given = { ...state, generals };
@@ -1046,13 +1047,16 @@ test("strategy search uses intelligence to choose a reproducible projection hori
   assert.equal(new Set(outcomes).size, 3);
 });
 
-test("normal uses the same search-depth rule for both roles and difficulty changes only AI starts and search", () => {
+test("player advisor intellect is invariant across difficulty while AI starts and depth scale by difficulty", () => {
   const normal = createInitialState(lookaheadScenario(), "fac_cao", "normal");
   const easy = createInitialState(lookaheadScenario(), "fac_cao", "easy");
   const hard = createInitialState(lookaheadScenario(), "fac_cao", "hard");
   assert.deepEqual(easy.factions.fac_cao, normal.factions.fac_cao);
   assert.deepEqual(hard.factions.fac_cao, normal.factions.fac_cao);
-  for (const [state, scale] of [[easy, 0.9], [hard, 1.1]]) {
+  for (const [state, scale] of [
+    [easy, ADVISOR_BALANCE_CONFIG.aiResourceScale.easy],
+    [hard, ADVISOR_BALANCE_CONFIG.aiResourceScale.hard],
+  ]) {
     assert.equal(state.factions.fac_yuan.gold, Math.round(normal.factions.fac_yuan.gold * scale));
     assert.equal(state.factions.fac_yuan.food, Math.round(normal.factions.fac_yuan.food * scale));
     for (const city of Object.values(state.cities)) {
@@ -1060,9 +1064,9 @@ test("normal uses the same search-depth rule for both roles and difficulty chang
         : Math.min(30_000, Math.round(normal.cities[city.id].troops * scale)));
     }
   }
-  assert.equal(strategySearchDepth(normal, "fac_yuan"), strategySearchDepth({ ...normal, playerFactionId: "fac_yuan" }, "fac_yuan"));
   assert.equal(strategySearchDepth(easy, "fac_yuan"), 1);
-  assert.equal(strategySearchDepth(hard, "fac_yuan"), strategySearchDepth(normal, "fac_yuan") + 1);
+  assert.equal(strategySearchDepth(normal, "fac_yuan"), 2);
+  assert.equal(strategySearchDepth(hard, "fac_yuan"), 3);
   assert.equal(strategySearchDepth(hard, "fac_cao"), strategySearchDepth(easy, "fac_cao"));
 });
 

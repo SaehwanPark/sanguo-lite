@@ -1,3 +1,4 @@
+import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { cityActionPoints, defaultCityTraining } from "./city-actions.js";
 import type { CampaignDifficulty, FactionId, GameState, General, ScenarioData } from "./model.js";
 
@@ -5,7 +6,12 @@ export function isAppearanceDue(appearance: General["appearance"], date: { reado
   return appearance !== undefined && (appearance.year < date.year || appearance.year === date.year && appearance.month <= date.month);
 }
 
-export function createInitialState(scenario: ScenarioData, playerFactionId?: FactionId, difficulty: CampaignDifficulty = "normal"): GameState {
+export function createInitialState(
+  scenario: ScenarioData,
+  playerFactionId?: FactionId,
+  difficulty: CampaignDifficulty = "normal",
+  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;
 
@@ -21,7 +27,7 @@ export function createInitialState(scenario: ScenarioData, playerFactionId?: Fac
     .filter((city) => city.factionId === activeFactionId).map(({ id }) => id).sort();
   const delegated = new Set(delegatedCityIds);
   const supportsDifficulty = scenario.campaignRules.strategyBriefing === "lookahead";
-  const aiFactor = !supportsDifficulty || difficulty === "normal" ? 1 : difficulty === "easy" ? 0.9 : 1.1;
+  const aiFactor = !supportsDifficulty ? 1 : balanceConfig.aiResourceScale[difficulty];
   const adjusted = (value: number, factionId: FactionId) => factionId === activeFactionId ? value : Math.round(value * aiFactor);
 
   return {
