@@ -65,6 +65,8 @@ export interface Faction {
   readonly keyRetainerIds?: readonly GeneralId[];
   readonly executionCount?: number;
   readonly releaseCount?: number;
+  readonly reputation?: number;
+  readonly recentAggression?: number;
   readonly diplomacyUsedThisTurn: boolean;
   readonly truceReviewAfter?: number;
   readonly diplomacyRetryAfter?: DiplomacyRetryAfter;
@@ -80,6 +82,8 @@ export type FactionDefinition = Omit<
   | "keyRetainerIds"
   | "executionCount"
   | "releaseCount"
+  | "reputation"
+  | "recentAggression"
   | "diplomacyRetryAfter"
 >;
 
