@@ -78,6 +78,7 @@ function assess(
   let netFoodFlow = 0;
   let exposedFronts = 0;
   let bestOpportunityBonus = 0;
+  let clearOpening = false;
   for (const city of Object.values(state.cities)) {
     if (city.factionId !== factionId) continue;
     const enemy = cityFrontPressure(state, city);
@@ -91,7 +92,7 @@ function assess(
       ? development * profile.economy + effectiveTroops * 0.035 * profile.training
         + (Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28) * profile.reserves
       : development + effectiveTroops * 0.035 + Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28;
-    if (depth >= 3 && enemy > 0) {
+    if (depth >= 2 && enemy > 0) {
       if (effectiveTroops < enemy * 0.85) exposedFronts += 1;
       for (const neighborId of city.adjacentCityIds) {
         const neighbor = state.cities[neighborId];
@@ -102,6 +103,11 @@ function assess(
           const opportunity = Math.min(45, (effectiveTroops - neighbor.troops) * 0.004);
           if (opportunity > bestOpportunityBonus) bestOpportunityBonus = opportunity;
         }
+        // A decisive local edge or a wide-open neighbor is a clear opening a deep advisor should take
+        // instead of freezing on multi-front risk.
+        if (isHostileNeighbor && (neighbor.troops <= 4_000 || effectiveTroops >= Math.max(1_000, neighbor.troops) * 1.6)) {
+          clearOpening = true;
+        }
       }
     }
     if (shortage > troopShortage || (shortage > 0 && shortage === troopShortage && cityId !== null && city.id < cityId)) {
@@ -109,9 +115,19 @@ function assess(
       troopShortage = shortage;
     }
   }
-  if (depth >= 3) {
-    // Deep lookahead accounts for multi-front counterattack exposure and local breakthrough openings.
-    score += bestOpportunityBonus - Math.max(0, exposedFronts - 1) * 18;
+  if (depth >= 2) {
+    // Depth 2 and 3 weigh the same judgement axes so stepping from 2 to 3 refines the plan instead of
+    // adding a hidden penalty. Depth 3 does not get unreasonably cautious: its exposure penalty is
+    // capped well below the original full weight, and a clear local opening cancels most of it.
+    // A cornered faction (few cities, many hostile fronts) has nothing to lose by pushing out, so its
+    // exposure penalty fades; otherwise a deep advisor turtles exactly when it must expand to live.
+    const ownCityCount = Object.values(state.cities).filter((city) => city.factionId === factionId).length;
+    const cornered = ownCityCount <= Math.max(3, exposedFronts + 1);
+    const exposureWeight = (depth >= 3 ? 0.55 : 0.45) * (cornered ? 0.3 : 1);
+    const opportunityWeight = depth >= 3 ? 1.0 : 0.5;
+    const exposurePenalty = Math.max(0, exposedFronts - 1) * 18 * exposureWeight;
+    const openingRelief = clearOpening ? exposurePenalty * 0.8 : 0;
+    score += bestOpportunityBonus * opportunityWeight - (exposurePenalty - openingRelief);
   }
   if (netFoodFlow < 0) {
     score -= Math.abs(netFoodFlow) * 0.04;

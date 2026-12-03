@@ -425,9 +425,15 @@ function chooseFormationCommand(
   const formation = battle.formation!;
   const objective = findVictoryObjective(formation) ?? formation.objective;
   const legal = listLegalCommands(state, factionId);
-  // Flank-first assault logic lowered siege win rates as tactical skill rose.
-  // Every advisor presses the victory hex; intellect still changes which siege is opened.
-  const skill = Math.min(factionDecisionProfile(state, factionId, balanceConfig).tacticalSkill, 0.45);
+  const skill = factionDecisionProfile(state, factionId, balanceConfig).tacticalSkill;
+  const isAttacker = factionId === battle.attackerFactionId;
+  // Deterministic clock pressure. Formation sieges end at round 12, so an attacker that keeps
+  // skirmishing instead of pressing the castle runs out of time. Pressure ramps from round 3
+  // and linearly shifts evaluation toward the victory hex and the stronghold garrison.
+  const clockPressure = isAttacker ? Math.max(0, Math.min(1, (battle.round - 3) / 9)) : 0;
+  // Better advisors convert the clock into deliberate assault; weaker ones still dawdle and time out,
+  // which keeps intellect differentiation instead of making every band equally lethal.
+  const roundPressure = clockPressure * skill;
 
   const ownUnits = Object.values(battle.units).filter((unit) => unit.factionId === factionId && unit.troops > 0 && unit.morale > 0);
   const enemies = Object.values(battle.units).filter((unit) => unit.factionId !== factionId && unit.troops > 0 && unit.morale > 0);
@@ -463,7 +469,8 @@ function chooseFormationCommand(
       if (distToObj === 0) {
         // High-tier strategists pivot the entire army cleanly onto the objective once threatened.
         const ringBonus = skill >= 0.82 && attackerAdjacentToObjective ? 2_200 : attackerAdjacentToObjective ? 600 : 0;
-        return unit.troops * (skill >= 0.82 ? 1.00 : 1.25) - ringBonus;
+        // Late-round pressure makes the stronghold garrison the primary target, not a distraction.
+        return unit.troops * (skill >= 0.82 ? 1.00 : 1.25) - ringBonus - roundPressure * 2_500;
       }
       const blockerPenalty = distToObj <= 1 && !attackerAdjacentToObjective
         && hexDistance(unit.position, ownUnits[0]!.position) <= attackerAdvanceDist ? 400 : 1_800;
@@ -486,7 +493,7 @@ function chooseFormationCommand(
       && hexDistance(unit.position, stronghold) === 0 && hexDistance(stronghold, objective) <= 2) return [];
 
     if (factionId === battle.attackerFactionId && hexDistance(candidate.destination, objective) === 0) {
-      return [{ candidate, score: 4_500 + skill * 2_000 }];
+      return [{ candidate, score: 4_500 + skill * 2_000 + roundPressure * 3_000 }];
     }
 
     const distance = (position: typeof objective) => objectiveTaken
@@ -537,7 +544,10 @@ function chooseFormationCommand(
       return [];
     }
     const effectiveGain = Math.max(gain, ringGain * 0.9);
-    const advanceUrgency = factionId === battle.attackerFactionId ? (0.5 + 0.65 * skill) : 0.8;
+    // Late rounds make advancing on the castle urgent; standing and skirmishing loses the clock.
+    const advanceUrgency = factionId === battle.attackerFactionId
+      ? (0.5 + 0.65 * skill) * (1 + roundPressure)
+      : 0.8;
     const score = (effectiveGain * 110 + enemyGain * (65 * skill) + spreadBonus - remaining * 12 + pathBonus + outpostBonus + terrainBonus + flankBonus)
       * advanceUrgency + unit.troops / 1_000;
     return [{ candidate, score }];
@@ -556,15 +566,17 @@ function chooseFormationCommand(
       const focusBonus = skill >= 0.60 && primaryTarget?.generalId === target.generalId ? 2_200 * skill : 0;
       // Holding the victory hex wins the siege. Higher skill presses that hex harder
       // and still receives the flank and focus bonuses below.
+      // As the round clock runs down the objective and stronghold garrison weigh more,
+      // so even a cautious advisor commits instead of timing out.
       const objectivePriority = hexDistance(target.position, objective) === 0
-        ? 3_200 + skill * 800
+        ? 3_200 + skill * 800 + roundPressure * 2_400
         : isTacticalOutpost(formation, target.position)
           ? 250 + skill * 250
-          : 0;
+          : (primaryOnObjective && hexDistance(target.position, objective) <= 1 ? roundPressure * 900 : 0);
       const collapseBonus = (target.morale < 40 || expectedDamage >= target.troops * 0.85) ? skill * 1_500 : 0;
       const envelopment = skill >= 0.55 ? analyzeEnvelopment(battle, target.position, factionId) : { kind: "none" as const };
       const envelopmentBonus = envelopment.kind === "surround" ? 900 * skill : envelopment.kind === "flank" ? 450 * skill : 0;
-      const unfavorableTrade = skill >= 0.65 && envelopment.kind === "none" && focusBonus === 0
+      const unfavorableTrade = skill >= 0.65 && roundPressure < 0.4 && envelopment.kind === "none" && focusBonus === 0
         && hexDistance(target.position, objective) > 0 && target.troops > attacker.troops * 1.25 && target.morale >= 45;
       const tradeMultiplier = unfavorableTrade ? 0.65 : 1;
       return [{ candidate, score: (expectedDamage + focusBonus + objectivePriority + collapseBonus + envelopmentBonus) * tradeMultiplier }];
@@ -582,14 +594,14 @@ function chooseFormationCommand(
         && entry.score >= 115);
       const shouldAdvance = factionId === battle.attackerFactionId && skill >= 0.55 && !finishingBlow
         && hexDistance(attacker.position, objective) > 1
-        && canAdvanceToEngage.has(candidate.attackerGeneralId) && battle.round <= 11
+        && canAdvanceToEngage.has(candidate.attackerGeneralId) && roundPressure < 0.35
         && (openObjectiveRing.length > 0 || !primaryOnObjective || primaryTarget?.generalId !== target.generalId || canStepNextToPrimary)
         && expectedDamage < target.troops * 0.40;
       if (shouldAdvance) {
         return [{ candidate, score: expectedDamage * (0.30 - 0.15 * skill) }];
       }
       const objectivePriority = hexDistance(target.position, objective) === 0
-        ? 2_800 + skill * 700
+        ? 2_800 + skill * 700 + roundPressure * 2_000
         : isTacticalOutpost(formation, target.position)
           ? 250 + skill * 200
           : 0;
@@ -817,6 +829,10 @@ function selectMarch(
     command.type === "march" && command.sourceCityId === cityId).flatMap((command) => {
     const target = state.cities[command.targetCityId];
     if (target === undefined || (realm && !city.isSupplied)) return [];
+    // A shallow advisor (depth 1) cannot coordinate a multi-city muster: it only marches what one
+    // city can field, so a random high-temperature rush cannot pool the whole realm into one spearhead.
+    const pooled = (command.reinforcements?.length ?? 0) > 0;
+    if (decisionProfile.lookaheadDepth <= 1 && pooled) return [];
     if (styled && command.troops < 4_000 && target.troops >= 2_000) return [];
     const safeRear = city.adjacentCityIds.every((id) => {
       if (id === target.id) return true;
@@ -861,17 +877,23 @@ function selectMarch(
     const styleOffset = (profile.marchChance - 0.56) * 0.4;
     const localSupport = safeRear && (troopsByFaction[factionId] ?? 0) >= 1.75 * (troopsByFaction[target.factionId] ?? Infinity);
     const weakTargetRelief = target.troops <= 5_000 ? 0.02 * decisionProfile.tacticalSkill : 0;
-    // Depth 2 sees enough to hesitate, but not enough to take the thin siege a depth-3 plan accepts.
-    const depthMargin = factionId === state.playerFactionId && decisionProfile.lookaheadDepth === 2 ? 0.09 : 0;
-    const threshold = Math.max(0.535, (localSupport ? balanceConfig.baseMarchThreshold - 0.025 : balanceConfig.baseMarchThreshold) - weakTargetRelief + styleOffset + depthMargin);
+    // A single monotonic threshold formula for every intellect band; no depth-specific exception.
+    const threshold = Math.max(0.535, (localSupport ? balanceConfig.baseMarchThreshold - 0.025 : balanceConfig.baseMarchThreshold) - weakTargetRelief + styleOffset);
+
     // Symmetric estimation error causes lower-intellect advisors to both blunder into premature sieges and miss clean openings.
     const noiseDraw = nextUnitFloat(decisionRng(state, factionId, `march-eval-${cityId}-${command.targetCityId}`)).value;
     const perceivedRatio = winRatio + (noiseDraw * 2 - 1) * decisionProfile.attackMarginNoise;
     if (perceivedRatio < threshold) return [];
     const isCapital = state.factions[target.factionId]?.capitalCityId === target.id;
+    // Depth 3 picks siege targets it can reinforce: a target bordering more than one own city is a
+    // shorter supply line, so it is preferred over an equally winnable but isolated target.
+    const supportCount = decisionProfile.lookaheadDepth >= 3
+      ? target.adjacentCityIds.filter((id) => state.cities[id]?.factionId === factionId).length
+      : 0;
     const score = (perceivedRatio - threshold) * 120
       + (isCapital ? 18 * decisionProfile.tacticalSkill : 0)
       + (!target.isSupplied ? 10 * decisionProfile.tacticalSkill : 0)
+      + supportCount * 6
       + command.troops / 2_000;
     return [{ item: command, score }];
   }).sort((left, right) => right.score - left.score

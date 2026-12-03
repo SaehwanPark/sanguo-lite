@@ -39,7 +39,7 @@ import {
   moraleCohesionMultiplier,
 } from "../../../dist/packages/core/src/battle-map.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
-import { ADVISOR_BALANCE_CONFIG } from "../../../dist/packages/core/src/advisor-balance-config.js";
+import { ADVISOR_BALANCE_CONFIG, resolveDecisionProfile } from "../../../dist/packages/core/src/advisor-balance-config.js";
 import { assessStrategyPolicies, strategySearchDepth } from "../../../dist/packages/core/src/strategy.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
 
@@ -1070,7 +1070,13 @@ test("player advisor intellect is invariant across difficulty while AI starts an
   }
   assert.equal(strategySearchDepth(easy, "fac_yuan"), 1);
   assert.equal(strategySearchDepth(normal, "fac_yuan"), 2);
-  assert.equal(strategySearchDepth(hard, "fac_yuan"), 3);
+  // Hard no longer forces every AI to full-depth search. Doing so stacked with the resource spike into
+  // a 0% cliff for a surrounded power, so hard is capped at depth 2 while its intellect/resource edge
+  // still out-scales normal. A player advisor with top intellect still reaches depth 3.
+  assert.ok(strategySearchDepth(hard, "fac_yuan") >= strategySearchDepth(normal, "fac_yuan"));
+  assert.equal(strategySearchDepth(hard, "fac_yuan"), 2);
+  assert.ok(ADVISOR_BALANCE_CONFIG.aiEffectiveInt.hard > ADVISOR_BALANCE_CONFIG.aiEffectiveInt.normal);
+  assert.equal(resolveDecisionProfile({ role: "player_advisor", intelligence: 97, difficulty: "hard" }).lookaheadDepth, 3);
   assert.equal(strategySearchDepth(hard, "fac_cao"), strategySearchDepth(easy, "fac_cao"));
 });
 

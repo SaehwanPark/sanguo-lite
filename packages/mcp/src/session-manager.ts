@@ -108,7 +108,7 @@ export class GameSessionManager {
       prisonerLoyaltyRulesVersion: 1,
       battleObjectiveRulesVersion: 1,
       simulationModelingRulesVersion: 2,
-      advisorBalanceRulesVersion: 2,
+      advisorBalanceRulesVersion: 4,
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -527,7 +527,7 @@ const replaySchema = z.object({
   prisonerLoyaltyRulesVersion: z.literal(1).optional(),
   battleObjectiveRulesVersion: z.literal(1).optional(),
   simulationModelingRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
-  advisorBalanceRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
+  advisorBalanceRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),
     command: replayCommandSchema,
