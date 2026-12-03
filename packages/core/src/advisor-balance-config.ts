@@ -96,32 +96,49 @@ export const ADVISOR_BALANCE_CONFIG_V2: AdvisorBalanceConfig = {
   baseMarchThreshold: 0.56,
 };
 
-/**
- * Shipped profile (1.25.0). Widens the mid/high decision precision gap, flattens the normal→hard
- * difficulty cliff, and lowers low-tier tactical skill so a sloppy advisor still fumbles the round
- * clock. The automation layer applies one monotonic march-threshold formula; no depth exceptions.
- */
-export const ADVISOR_BALANCE_CONFIG: AdvisorBalanceConfig = {
+/** Profile shipped in 1.25.0. */
+export const ADVISOR_BALANCE_CONFIG_V3: AdvisorBalanceConfig = {
   anchors: SHARED_ANCHORS,
   levers: {
     low: { lookaheadDepth: 1, policyTemperature: 9.0, tacticalSkill: 0.20, attackMarginNoise: 0.18 },
     mid: { lookaheadDepth: 2, policyTemperature: 1.6, tacticalSkill: 0.80, attackMarginNoise: 0.05 },
     high: { lookaheadDepth: 3, policyTemperature: 1.0, tacticalSkill: 0.90, attackMarginNoise: 0.02 },
   },
-  aiEffectiveInt: { easy: 76, normal: 88.5, hard: 93.5 },
+  aiEffectiveInt: { easy: 76, normal: 88.5, hard: 92.0 },
   aiResourceScale: { easy: 0.85, normal: 0.97, hard: 1.07 },
   aiAdvisorBlendWeight: 0.15,
   aiNeutralIntellectAnchor: 89,
   baseMarchThreshold: 0.62,
 };
 
+/**
+ * Shipped profile (1.26.0). Restores the mid/high precision gap and flattens the hard difficulty
+ * cliff: a lone hard AI no longer stacks a resource spike on top of a full-depth search, so the
+ * surrounded Guandu Cao Cao stops collapsing to 0%. Siege concentration and the depth-3 exposure
+ * adjustment live in the automation layer, not here.
+ */
+export const ADVISOR_BALANCE_CONFIG: AdvisorBalanceConfig = {
+  anchors: SHARED_ANCHORS,
+  levers: {
+    low: { lookaheadDepth: 1, policyTemperature: 9.0, tacticalSkill: 0.25, attackMarginNoise: 0.18 },
+    mid: { lookaheadDepth: 2, policyTemperature: 2.0, tacticalSkill: 0.72, attackMarginNoise: 0.06 },
+    high: { lookaheadDepth: 3, policyTemperature: 0.3, tacticalSkill: 0.95, attackMarginNoise: 0.00 },
+  },
+  aiEffectiveInt: { easy: 76, normal: 88.5, hard: 92.0 },
+  aiResourceScale: { easy: 0.85, normal: 0.97, hard: 1.03 },
+  aiAdvisorBlendWeight: 0.15,
+  aiNeutralIntellectAnchor: 89,
+  baseMarchThreshold: 0.62,
+};
+
 /** Replay rules version recorded in `advisorBalanceRulesVersion`. */
-export type AdvisorBalanceRulesVersion = 1 | 2 | 3;
+export type AdvisorBalanceRulesVersion = 1 | 2 | 3 | 4;
 
 export function advisorBalanceConfigForReplay(
   version: AdvisorBalanceRulesVersion | undefined,
 ): AdvisorBalanceConfig {
-  if (version === 3) return ADVISOR_BALANCE_CONFIG;
+  if (version === 4) return ADVISOR_BALANCE_CONFIG;
+  if (version === 3) return ADVISOR_BALANCE_CONFIG_V3;
   return version === 2 ? ADVISOR_BALANCE_CONFIG_V2 : ADVISOR_BALANCE_CONFIG_V1;
 }
 

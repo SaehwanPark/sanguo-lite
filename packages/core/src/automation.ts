@@ -829,6 +829,10 @@ function selectMarch(
     command.type === "march" && command.sourceCityId === cityId).flatMap((command) => {
     const target = state.cities[command.targetCityId];
     if (target === undefined || (realm && !city.isSupplied)) return [];
+    // A shallow advisor (depth 1) cannot coordinate a multi-city muster: it only marches what one
+    // city can field, so a random high-temperature rush cannot pool the whole realm into one spearhead.
+    const pooled = (command.reinforcements?.length ?? 0) > 0;
+    if (decisionProfile.lookaheadDepth <= 1 && pooled) return [];
     if (styled && command.troops < 4_000 && target.troops >= 2_000) return [];
     const safeRear = city.adjacentCityIds.every((id) => {
       if (id === target.id) return true;
@@ -881,9 +885,15 @@ function selectMarch(
     const perceivedRatio = winRatio + (noiseDraw * 2 - 1) * decisionProfile.attackMarginNoise;
     if (perceivedRatio < threshold) return [];
     const isCapital = state.factions[target.factionId]?.capitalCityId === target.id;
+    // Depth 3 picks siege targets it can reinforce: a target bordering more than one own city is a
+    // shorter supply line, so it is preferred over an equally winnable but isolated target.
+    const supportCount = decisionProfile.lookaheadDepth >= 3
+      ? target.adjacentCityIds.filter((id) => state.cities[id]?.factionId === factionId).length
+      : 0;
     const score = (perceivedRatio - threshold) * 120
       + (isCapital ? 18 * decisionProfile.tacticalSkill : 0)
       + (!target.isSupplied ? 10 * decisionProfile.tacticalSkill : 0)
+      + supportCount * 6
       + command.troops / 2_000;
     return [{ item: command, score }];
   }).sort((left, right) => right.score - left.score

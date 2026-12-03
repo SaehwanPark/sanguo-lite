@@ -42,8 +42,8 @@ export interface ReplayDocument {
   readonly prisonerLoyaltyRulesVersion?: 1;
   readonly battleObjectiveRulesVersion?: 1;
   readonly simulationModelingRulesVersion?: 1 | 2;
-  /** Absent or 1 keeps the 1.23.0 advisor resource profile. 2 uses the 1.24.0 profile. 3 uses the 1.25.0 profile. */
-  readonly advisorBalanceRulesVersion?: 1 | 2 | 3;
+  /** Absent or 1 keeps the 1.23.0 advisor profile. 2 is 1.24.0, 3 is 1.25.0, 4 is 1.26.0. */
+  readonly advisorBalanceRulesVersion?: 1 | 2 | 3 | 4;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];
