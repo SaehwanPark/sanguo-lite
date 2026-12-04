@@ -314,7 +314,8 @@ export function* advanceBrowserCommand(
 
   const continueMonth = monthClosing
     || (command?.type === "advisorDecision" && session.monthProgress !== null)
-    || (command?.type === "setBattleControl" && command.control === "automatic" && session.monthProgress !== null)
+    || ((command?.type === "delegateBattle" || (command?.type === "setBattleControl" && command.control === "automatic"))
+      && session.monthProgress !== null)
     || (command === null && session.monthProgress !== null
     && (session.monthProgress.defensePolicy === "automatic" || session.state.battle?.formation?.control === "automatic"
       || (session.state.phase === "battle" && session.state.battle?.defenderFactionId !== session.state.playerFactionId)));

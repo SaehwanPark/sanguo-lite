@@ -146,6 +146,7 @@ export function summarizeDomainEvent(
   if (event.type === "hostilityDeclared") return `${factionName(event.factionId)}이 ${factionName(event.targetFactionId)}에 선전포고했습니다.`;
   if (event.type === "capitalRelocated") return `${factionName(event.factionId)} 본거지 · ${cityName(event.previousCityId)} → ${cityName(event.cityId)}`;
   if (event.type === "factionEliminated") return `${factionName(event.factionId)} 멸망 · 마지막 도시 ${cityName(event.cityId)}`;
+  if (event.type === "battleDelegated") return "남은 전투를 책사에게 위임했습니다.";
   if (event.type === "battleDeploymentConfirmed") return event.control === "automatic" ? "전투 자동 해결" : "직접 지휘 편성 확정";
   if (event.type === "turnAdvanced") return `${event.year}년 ${event.month}월로 진행`;
   if (event.type === "monthlySettlement") {

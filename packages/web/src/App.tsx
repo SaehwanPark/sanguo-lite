@@ -30,7 +30,7 @@ import {
 import { FORMATION_ROUND_LIMIT, assessBattleAttrition, availableMarchTroops, planMarchCommitment, siegeConcentrationEnabled } from "../../core/src/siege-concentration.js";
 import { compactReplay, siegeRulesActive, type ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
-import { appearedThisMonth, availableFreeGenerals, campaignAdvisor, cityAdvice, tacticalAdvice, type Advice } from "./advice.js";
+import { appearedThisMonth, availableFreeGenerals, campaignAdvisor, cityAdvice, preferredBattleAttack, tacticalAdvice, type Advice } from "./advice.js";
 import { findVulnerableFronts } from "./frontline.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignName, defaultCampaign, recommendedFaction } from "./campaigns.js";
@@ -253,6 +253,7 @@ function labelForCommand(command: GameCommand): string {
     case "advisorDecision": return "국운 결재";
     case "proposeAdvisorDecision": return "국운 결재 요청";
     case "delegateRemaining": return "남은 행동력 위임";
+    case "delegateBattle": return "남은 전투 위임";
     case "setBattleControl": return command.control === "automatic" ? "전투 자동 해결" : "직접 지휘";
     case "shootBattleUnit": return "원거리 공격";
     case "moveGeneral": return "장수 이동";
@@ -297,6 +298,7 @@ function labelForEvent(type: string): string {
     factionEliminated: "세력 멸망",
     generalMoved: "장수 이동",
     hostilityDeclared: "선전포고",
+    battleDelegated: "전투 위임",
     battleDeploymentConfirmed: "편성 확정",
     cityDevelopmentImproved: "개발 완료",
     cityCommerceImproved: "상업 확충",
@@ -351,20 +353,20 @@ function eventDetail(state: GameState) {
   return state.events.find((candidate) => candidate.id === state.pendingEventId);
 }
 
-function MonthCloseResumeNotice({ onResume, manualDefenseEnabled, onToggleManualDefense }: {
+function MonthCloseResumeNotice({ onResume, busy, manualDefenseEnabled, onToggleManualDefense }: {
   onResume: () => void;
+  busy: boolean;
   manualDefenseEnabled: boolean;
   onToggleManualDefense: (enabled: boolean) => void;
 }) {
-  return <div className="context-content month-close-resume" data-testid="month-close-resume">
-    <span className="eyebrow">월 마감 중단 지점</span>
-    <h3>월 마감을 이어가세요</h3>
+  return <div className="context-content month-close-resume" data-testid="month-close-resume" data-state={busy ? "running" : "paused"}>
+    <h3>{busy ? "월 마감 진행 중" : "월 마감 이어가기"}</h3>
     <p>마지막으로 저장된 명령 다음부터 남은 상대 행동과 월간 결산을 진행합니다.</p>
-    <label className="manual-defense-toggle month-resume-defense-toggle">
+    {!busy && <><label className="manual-defense-toggle month-resume-defense-toggle">
       <input type="checkbox" checked={manualDefenseEnabled} onChange={(event) => onToggleManualDefense(event.currentTarget.checked)} />
       <span>남은 수비전도 직접 지휘</span>
     </label>
-    <button type="button" className="turn-button" onClick={onResume} data-testid="resume-month-close">월 마감 이어가기</button>
+    <button type="button" className="turn-button" onClick={onResume} data-testid="resume-month-close">월 마감 이어가기</button></>}
   </div>;
 }
 
@@ -730,7 +732,7 @@ export function App() {
     : Object.values(liveState.cities).filter((city) => city.factionId === liveState.playerFactionId && city.delegationPolicy !== null).length;
   const monthCloseDetails = advisorDecision != null ? "군주의 국운 결재를 기다리는 중" : liveState?.phase === "strategy"
     ? monthClosePending
-      ? "직접 수비 완료 · 타 세력 턴 → 결산"
+      ? isApplying ? "월 마감 진행 중" : "전투 종료 · 남은 행동 → 결산"
       : advisorRunning
         ? "책사 위임 실행 → 타 세력 턴 → 결산"
         : `직접 조종 ${liveManualActionCities.length}곳 · 위임 ${delegatedCityCount}곳 → 타 세력 턴 → 결산`
@@ -1615,6 +1617,7 @@ export function App() {
               : monthClosePending && activeBattleSummary === null
               ? <MonthCloseResumeNotice
                   onResume={() => apply(endTurnCommand, { manualPlayerDefense: advisorRunning || manualPlayerDefense })}
+                  busy={isApplying}
                   manualDefenseEnabled={manualPlayerDefense}
                   onToggleManualDefense={setManualPlayerDefense}
                 />
@@ -1626,7 +1629,7 @@ export function App() {
                 ? displayedState.battle?.formation?.control === "pending" && !isApplying
                     && (displayedState.battle.attackerFactionId === displayedState.playerFactionId || displayedState.battle.defenderFactionId === displayedState.playerFactionId)
                   ? <BattleDeployment key={displayedState.battle.id} attritionEnabled={siegeConcentrationEnabled(displayedState, siegeRules)} state={displayedState} apply={apply} />
-                  : <BattleInspector targetAction={targetAction} onTargetMode={(actor, action) => setTargetMode(action === null || displayedState.battle === null ? null : { battle: displayedState.battle.id, actor, action })} advice={currentBattleAdvice} advisor={battleAdvisor} state={displayedState} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
+                  : <BattleInspector key={displayedState.battle?.id} targetAction={targetAction} onTargetMode={(actor, action) => setTargetMode(action === null || displayedState.battle === null ? null : { battle: displayedState.battle.id, actor, action })} advice={currentBattleAdvice} advisor={battleAdvisor} state={displayedState} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
                 : viewMode === "people"
                   ? <PeopleInspector state={state} cityId={selectedCity?.id} generalId={selectedGeneralId} legal={legalCommands} apply={apply}
                       disabled={isApplying || saveStatus.kind === "conflict"} onSelectCity={setSelectedCityId} searchCityRef={searchCityRef} delegation={delegationView} />
@@ -2765,13 +2768,14 @@ function battleSelection(state: GameState, actorId: GeneralId | null, targetId: 
     && state.battle?.units[command.generalId]?.factionId === state.playerFactionId ? [command.generalId] : []);
   const allies = units.filter((unit) => unit.factionId === state.playerFactionId);
   const enemies = units.filter((unit) => unit.factionId !== state.playerFactionId);
-  return {
-    units,
-    actor: allies.find((unit) => unit.generalId === actorId && ready.includes(unit.generalId))
-      ?? allies.find((unit) => unit.generalId === ready[0]) ?? allies.find((unit) => unit.generalId === actorId) ?? allies[0],
-    target: enemies.find((unit) => unit.generalId === targetId) ?? enemies[0],
-    readyCount: ready.length,
-  };
+  const actor = allies.find((unit) => unit.generalId === actorId && ready.includes(unit.generalId))
+    ?? allies.find((unit) => unit.generalId === ready[0]) ?? allies.find((unit) => unit.generalId === actorId) ?? allies[0];
+  const attack = actor === undefined ? undefined : preferredBattleAttack(state, actor.generalId, legal);
+  const target = enemies.find((unit) => unit.generalId === (targetId ?? attack?.command.targetGeneralId))
+    ?? (actor === undefined ? enemies[0] : enemies.sort((left, right) =>
+      hexDistance(actor.position, left.position) - hexDistance(actor.position, right.position)
+      || left.generalId.localeCompare(right.generalId))[0]);
+  return { units, actor, target, readyCount: ready.length };
 }
 
 const battleTargetActions: readonly { action: BattleTargetAction; label: string; testId: string; range: number }[] = [
@@ -3025,6 +3029,7 @@ function BattleInspector({ advice, advisor, state, selectedGeneralId, selectedTa
   legal: readonly GameCommand[];
   apply: (command: GameCommand) => void;
 }) {
+  const [confirmRetreat, setConfirmRetreat] = useState(false);
   const battle = state.battle;
   if (battle === null) return <LoadingState />;
   const { actor: unit, target, readyCount } = battleSelection(state, selectedGeneralId, selectedTargetGeneralId, legal);
@@ -3103,13 +3108,39 @@ function BattleInspector({ advice, advisor, state, selectedGeneralId, selectedTa
               <button className="tactic-button" type="button" disabled={!selectedLegal(wait)} onClick={() => wait && apply(wait)} data-testid="battle-wait"><strong>대기</strong><small>{actionHint(wait, hasOtherReadyUnits ? "이 부대만 넘기고 다른 아군 부대를 지휘합니다" : "남은 아군 행동이 없어 상대 반응을 진행합니다")}</small></button>
             </div>
             {hasOtherReadyUnits && <button className="secondary-button wide" type="button" disabled={!active || !commandIsAvailable(legal, { type: "endBattleTurn" })} onClick={() => apply({ type: "endBattleTurn" })} data-testid="battle-end-turn"><strong>전술 턴 넘기기</strong><small>나머지 아군 행동을 생략하고 상대 차례로 진행합니다</small></button>}
-            <button className="retreat-button" type="button" aria-label={`전장 퇴각 · ${retreatPreview}`} disabled={!active || !commandIsAvailable(legal, { type: "retreatBattle" })} onClick={() => apply({ type: "retreatBattle" })} data-testid="battle-retreat"><strong>전장 퇴각</strong><small>{retreatPreview}</small></button>
+            {commandIsAvailable(legal, { type: "delegateBattle" }) && <button className="secondary-button wide" type="button"
+              onClick={() => apply({ type: "delegateBattle" })} data-testid="battle-delegate">남은 전투 위임</button>}
           </div>
         )}
       </>}
       <div className="battle-order">전투 지휘관: <button type="button" onClick={() => selectCombatant(battle.attackerGeneralId)}>{state.generals[battle.attackerGeneralId]?.name ?? "공격군"}</button><span> · </span><button type="button" onClick={() => selectCombatant(battle.defenderGeneralId)}>{state.generals[battle.defenderGeneralId]?.name ?? "수비군"}</button></div>
+      {battle.formation?.control !== "automatic" && <button className="retreat-button" type="button"
+        aria-label={`전장 퇴각 · ${retreatPreview}`} disabled={!active || !commandIsAvailable(legal, { type: "retreatBattle" })}
+        onClick={() => setConfirmRetreat(true)} data-testid="battle-retreat"><strong>전장 퇴각</strong><small>{retreatPreview}</small></button>}
+      {confirmRetreat && <BattleRetreatDialog preview={retreatPreview} cancel={() => setConfirmRetreat(false)}
+        confirm={() => { setConfirmRetreat(false); apply({ type: "retreatBattle" }); }} />}
     </div>
   );
+}
+
+function BattleRetreatDialog({ preview, cancel, confirm }: { preview: string; cancel: () => void; confirm: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    cancelRef.current?.focus();
+    return () => { dialog?.close(); };
+  }, []);
+  return <dialog ref={dialogRef} className="event-dialog" aria-labelledby="retreat-title" aria-describedby="retreat-preview"
+    data-testid="battle-retreat-dialog" onCancel={(event) => { event.preventDefault(); cancel(); }}>
+    <h2 id="retreat-title">전장에서 퇴각하시겠습니까?</h2>
+    <p id="retreat-preview">{preview}</p>
+    <div className="replace-actions">
+      <button ref={cancelRef} className="quiet-button" type="button" onClick={cancel} data-testid="battle-retreat-cancel">취소</button>
+      <button className="retreat-button" type="button" onClick={confirm} data-testid="battle-retreat-confirm">퇴각 확정</button>
+    </div>
+  </dialog>;
 }
 
 function EventDialog({ state, cityName, title, narrative, choices, legal, apply, onOpenTitle }: { state: GameState; cityName: string | undefined; title: string; narrative: string; choices: GameState["events"][number]["choices"]; legal: readonly GameCommand[]; apply: (command: GameCommand) => void; onOpenTitle: () => void }) {
