@@ -1,3 +1,4 @@
+import { absoluteMonth } from "../../core/src/calendar.js";
 import { equalJson } from "../../core/src/equal-json.js";
 import { createHash } from "node:crypto";
 import { z } from "zod/v4";
@@ -293,11 +294,11 @@ export class GameSessionManager {
       if (currentSession.state.phase !== "strategy" || currentSession.state.pendingDecision != null) {
         break;
       }
-      const before = currentSession.state.year * 12 + currentSession.state.month;
+      const before = absoluteMonth(currentSession.state.year, currentSession.state.month);
       const result = this.closeMonth(currentSession, aiPolicy);
       if (!result.ok) return { ok: false, error: `Turn ${index + 1} could not advance: ${result.error}` };
       if (result.value.state.phase === "ended" || result.value.state.phase === "battle") break;
-      turnsAdvanced += Number(result.value.state.year * 12 + result.value.state.month > before);
+      turnsAdvanced += Number(absoluteMonth(result.value.state.year, result.value.state.month) > before);
       if (result.value.state.phase !== "strategy" || result.value.state.pendingDecision != null) {
         break;
       }

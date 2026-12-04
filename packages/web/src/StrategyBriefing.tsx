@@ -1,3 +1,4 @@
+import { absoluteMonth } from "../../core/src/calendar.js";
 import { useMemo, useState } from "preact/hooks";
 import { defaultStrategyPolicy, planStrategyPolicy } from "../../core/src/automation.js";
 import { strategyBriefingReasonTags } from "../../core/src/game.js";
@@ -15,7 +16,7 @@ export function StrategyBriefing({ state, disabled, apply, recruits, onRecruit }
   onRecruit: (general: General) => void;
 }) {
   const faction = state.factions[state.playerFactionId]!;
-  const approved = faction.approvedStrategyMonth === state.year * 12 + state.month;
+  const approved = faction.approvedStrategyMonth === absoluteMonth(state.year, state.month);
   const advisor = useMemo(() => campaignAdvisor(state), [state]);
   const assessments = useMemo(() => approved ? [] : assessStrategyPolicies(state, faction.id), [state, faction.id, approved]);
   const recommended = useMemo(() => state.campaignRules.strategyBriefing === "lookahead"

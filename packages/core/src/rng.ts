@@ -135,3 +135,19 @@ export function selectWithTemperature<T>(
   }
   return { value: pool[pool.length - 1]!.item, nextState: roll.nextState };
 }
+
+
+export function seededDecisionRng(year: number, month: number, scope: string, order = 0): RngState {
+  let hash = ((year * 37 + month) * 2_654_435_761 + order * 2_246_822_519) >>> 0;
+  for (let index = 0; index < scope.length; index += 1) {
+    hash = Math.imul(hash ^ scope.charCodeAt(index), 0x45d9f3b) >>> 0;
+  }
+  return createRng(hash);
+}
+
+export function normalizeDecisionScores<T>(candidates: readonly ScoredCandidate<T>[]): readonly ScoredCandidate<T>[] {
+  const maxScore = Math.max(...candidates.map(({ score }) => score));
+  const minScore = Math.min(...candidates.map(({ score }) => score));
+  const scale = Math.max(1, Math.abs(maxScore), maxScore - minScore);
+  return candidates.map(({ item, score }) => ({ item, score: 100 + 100 * (score - maxScore) / scale }));
+}
