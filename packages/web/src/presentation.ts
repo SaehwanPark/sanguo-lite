@@ -1,4 +1,5 @@
 import type { BattleId, CityId, DomainEvent, FactionId, GameCommand, GameState, GeneralId, HexCoordinate } from "../../core/src/model.js";
+import type { BattleWatch } from "./battle-watch.js";
 
 export const TURN_SPEED_PRESETS = ["x1", "x2", "x4", "x8"] as const;
 export type TurnSpeed = (typeof TURN_SPEED_PRESETS)[number];
@@ -30,6 +31,7 @@ export interface PresentationSettings {
   readonly speed: TurnSpeed;
   readonly reducedMotion: boolean;
   readonly pauseOnQuarterlyBriefing: boolean;
+  readonly battleWatch?: BattleWatch;
 }
 
 export const automaticTurnInterval: Readonly<Record<TurnSpeed, number>> = {
@@ -62,7 +64,7 @@ export function stepTurnSpeed(current: TurnSpeed, delta: -1 | 1): TurnSpeed {
 
 const SETTINGS_KEY = "sanguo-lite:presentation";
 const defaultSettings: PresentationSettings = {
-  music: true, effects: true, musicVolume: 0.48, effectsVolume: 0.7, speed: DEFAULT_TURN_SPEED, reducedMotion: false, pauseOnQuarterlyBriefing: false,
+  music: true, effects: true, musicVolume: 0.48, effectsVolume: 0.7, speed: DEFAULT_TURN_SPEED, reducedMotion: false, pauseOnQuarterlyBriefing: false, battleWatch: "adaptive",
 };
 const volume = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value)
   ? Math.max(0, Math.min(value, 1)) : fallback;
@@ -79,6 +81,7 @@ export function loadPresentationSettings(): PresentationSettings {
       effectsVolume: volume(value.effectsVolume, defaultSettings.effectsVolume),
       speed: parseTurnSpeed(value.speed),
       pauseOnQuarterlyBriefing: value.pauseOnQuarterlyBriefing === true,
+      battleWatch: value.battleWatch === "summary" || value.battleWatch === "full" ? value.battleWatch : defaultSettings.battleWatch!,
       reducedMotion: typeof value.reducedMotion === "boolean" ? value.reducedMotion : reducedMotion,
     };
   } catch {

@@ -13,7 +13,7 @@ import { cityActionCost, cityActionError, cityActionPoints, diminishingImproveme
 import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
 import { cityAdministrativeEfficiency, foodStorageCapacity } from "../../core/src/economy.js";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import type { BattleState, BattleSummary, CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId } from "../../core/src/model.js";
+import type { CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId } from "../../core/src/model.js";
 import {
   MAX_KEY_RETAINERS,
   REWARD_GENERAL_GOLD,
@@ -55,6 +55,7 @@ import { StrategyBriefing } from "./StrategyBriefing.js";
 import { RecruitmentPanel } from "./RecruitmentPanel.js";
 import { BattleDeployment, battlefieldLabels } from "./BattleDeployment.js";
 import { BattleSummaryModal } from "./BattleSummaryModal.js";
+import { battlePlayback, confirmBattleReport, restoreBattleReport, type BattleReport } from "./battle-watch.js";
 import {
   canExecuteAutoTick,
   canSaveManually,
@@ -320,12 +321,6 @@ function eventDetail(state: GameState) {
   return state.events.find((candidate) => candidate.id === state.pendingEventId);
 }
 
-interface PendingBattleSummary {
-  readonly summary: BattleSummary;
-  readonly battleSnapshot: BattleState | null;
-  readonly shouldResumeMonthClose: boolean;
-}
-
 export function App() {
   const [session, setSession] = useState<BrowserGameSession | null>(null);
   const [choosing, setChoosing] = useState(defaultCampaign);
@@ -349,7 +344,7 @@ export function App() {
   const [combatFx, setCombatFx] = useState<CombatAnimationEffect | null>(null);
   const combatFxSeqRef = useRef(0);
   const combatFxTimerRef = useRef<number | null>(null);
-  const [pendingBattleSummary, setPendingBattleSummary] = useState<PendingBattleSummary | null>(null);
+  const [pendingBattleSummary, setPendingBattleSummary] = useState<BattleReport | null>(null);
   useEffect(() => {
     if (fireImpact === null) return;
     const timer = window.setTimeout(() => setFireImpact(null), 2200);
@@ -468,11 +463,12 @@ export function App() {
     setAdvisorPulses(null);
     setActiveDomesticStep(null);
     setRecentManualStep(null);
-    setPendingBattleSummary(null);
+    const battleReport = play ? restoreBattleReport(restored, settingsRef.current.battleWatch) : null;
+    setPendingBattleSummary(battleReport);
     setCombatFx(null);
     activeSessionIdRef.current = restored.persistence.sessionId;
     activeCommitIdRef.current = restored.commitId;
-    resumeOnLoad.current = play;
+    resumeOnLoad.current = play && battleReport === null;
     setSession(restored);
     setManualPlayerDefense(restored.monthProgress === null
       ? restored.state.campaignRules.tactics !== undefined : restored.monthProgress.defensePolicy === "player");
@@ -621,8 +617,11 @@ export function App() {
   const displayedState = activeBattleSummary?.battleSnapshot != null && state !== null
     ? { ...state, phase: "battle" as const, battle: activeBattleSummary.battleSnapshot }
     : state;
-  const visibleBattle = displayedState?.phase === "battle" && (displayedState.battle?.attackerFactionId === displayedState.playerFactionId
-    || displayedState.battle?.defenderFactionId === displayedState.playerFactionId);
+  const battleView = pageMode === "game" && isApplying && activeBattleSummary === null && displayedState?.battle != null
+    ? battlePlayback(displayedState, displayedState.battle, settings.battleWatch) : "full";
+  const visibleBattle = battleView !== "summary" && displayedState?.phase === "battle"
+    && (displayedState.battle?.attackerFactionId === displayedState.playerFactionId
+      || displayedState.battle?.defenderFactionId === displayedState.playerFactionId);
   const visibleFire = fireImpact !== null && fireImpact.sessionId === session?.persistence.sessionId
     && fireImpact.battleId === displayedState?.battle?.id ? fireImpact : null;
   const visibleCombatFx = combatFx !== null && combatFx.sessionId === session?.persistence.sessionId
@@ -868,7 +867,7 @@ export function App() {
           current = commit.current;
           events.push(...boundary.events);
           const presentation = projectCommittedCommand(before, current, boundary, settingsRef.current, `fx-${++combatFxSeqRef.current}`);
-          const { pulses, fireImpact, fx, playerBattleSummary, domesticSteps, beat, eventCues, closingCue } = presentation;
+          const { pulses, fireImpact, fx, playerBattleSummary, domesticSteps, beat, eventCues, closingCue, silent } = presentation;
           if (pulses !== null && pulses.size > 0) setAdvisorPulses(pulses);
           if (fireImpact !== null) setFireImpact(fireImpact);
           if (fx !== null) {
@@ -913,6 +912,8 @@ export function App() {
               setActiveDomesticStep(null);
               await pacer.wait(delay, () => settingsRef.current);
             }
+          } else if (silent) {
+            await pacer.wait(0, () => settingsRef.current);
           } else if (boundary.command.type !== "endTurn" && boundary.outcome.ok) {
             const primaryCue = eventCues.find((cue) => cue === "decision-request")
               ?? eventCues[0] ?? commandSound(boundary.command, boundary.events);
@@ -936,6 +937,7 @@ export function App() {
               summary: playerBattleSummary,
               battleSnapshot: before.battle,
               shouldResumeMonthClose: current.monthProgress !== null,
+              commandIndex: current.replay.commands.length - 1,
             });
             break;
           }
@@ -1442,7 +1444,7 @@ export function App() {
               <button type="button" className="quiet-button small" onClick={skipPresentation} data-testid="turn-skip">건너뛰기</button>
             </div>
           </div>}
-          <div className="map-stage" data-testid="main-viewport" data-state={state?.phase ?? "loading"}>
+          <div className="map-stage" data-testid="main-viewport" data-state={state?.phase ?? "loading"} data-battle-view={battleView}>
             {visibleDomesticStep !== null && visibleDomesticStep === activeDomesticStep && state?.phase === "strategy" && viewMode === "map" && (
               <div
                 className={`domestic-turn-banner mode-${visibleDomesticStep.actorMode}`}
@@ -1629,6 +1631,7 @@ export function App() {
           busy={isApplying}
           onConfirm={() => {
             const { summary, shouldResumeMonthClose } = activeBattleSummary;
+            if (session !== null) confirmBattleReport(session, activeBattleSummary);
             setPendingBattleSummary(null);
             if (state.cities[summary.targetCityId]?.factionId === state.playerFactionId) {
               setSelectedCityId(summary.targetCityId);
