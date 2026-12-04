@@ -23,6 +23,7 @@ function entryText(replay: ReplayDocument, entry: ChronicleEntry): string {
     const target = after?.battle?.targetCityId;
     return `${target === undefined ? "전장" : after?.cities[target]?.name ?? target} · 편성 확정`;
   }
+  if (event.type === "advisorChanged" && event.generalId === null) return "책사 재임 종료";
   return summarizeDomainEvent(event, after, before);
 }
 

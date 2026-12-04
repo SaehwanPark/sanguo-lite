@@ -65,6 +65,11 @@
 .campaign-outcome-details { display: grid; gap: 7px; margin: 17px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: rgba(9, 17, 22, .28); text-align: left; }
 .campaign-outcome-details > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: #879592; font-size: var(--text-small); }
 .campaign-outcome-details strong { color: #e3ddcd; font: 600 var(--text-small) var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+@media (min-width: 720px) {
+  .campaign-outcome-dialog { width: min(670px, 92vw); }
+  .campaign-outcome-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: center; }
+  .campaign-outcome-body .campaign-outcome-details, .campaign-outcome-body .campaign-outcome-map { margin: 0; }
+}
 .campaign-new-game { min-height: 38px; padding: 0 24px; }
 .campaign-outcome-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 18px; }
 .campaign-outcome-actions button { min-height: 38px; padding: 0 10px; }

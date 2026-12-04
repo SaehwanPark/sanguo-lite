@@ -2585,16 +2585,18 @@ function CampaignOutcomeDialog({ state, replay, newGameButtonRef, isInactive, re
         <h2 id="campaign-outcome-title">{title}</h2>
         <p className="event-narrative" id="campaign-outcome-description">{isVictory ? "모든 도시를 장악했습니다." : `마지막 영토 ${cityName}을 잃어 캠페인이 끝났습니다.`}</p>
         {epilogue !== undefined && <p className="campaign-epilogue" data-testid="campaign-epilogue">{epilogue}</p>}
-        <CampaignOutcomeMap state={state} campaign={campaign} />
-        <div className="campaign-outcome-details">
-          <div><span>마지막 변동 도시</span><strong>{cityName}</strong></div>
-          <div><span>플레이 기간</span><strong>{elapsedMonths}개월 · {outcome.year}년 {outcome.month}월</strong></div>
-          <div><span>종료 시 영토</span><strong>{territoryCount} / {Object.keys(state.cities).length}</strong></div>
-          {chronicle !== undefined && <>
-            <div><span>도시 획득·상실</span><strong>{chronicle.totals.taken}곳 · {chronicle.totals.lost}곳</strong></div>
-            <div><span>전투 승패</span><strong>{chronicle.totals.wins}승 {chronicle.totals.losses}패</strong></div>
-            <div><span>장수 합류</span><strong>{chronicle.totals.recruits}회</strong></div>
-          </>}
+        <div className="campaign-outcome-body">
+          <CampaignOutcomeMap state={state} campaign={campaign} />
+          <div className="campaign-outcome-details">
+            <div><span>마지막 변동 도시</span><strong>{cityName}</strong></div>
+            <div><span>플레이 기간</span><strong>{elapsedMonths}개월 · {outcome.year}년 {outcome.month}월</strong></div>
+            <div><span>종료 시 영토</span><strong>{territoryCount} / {Object.keys(state.cities).length}</strong></div>
+            {chronicle !== undefined && <>
+              <div><span>도시 획득·상실</span><strong>{chronicle.totals.taken}곳 · {chronicle.totals.lost}곳</strong></div>
+              <div><span>전투 승패</span><strong>{chronicle.totals.wins}승 {chronicle.totals.losses}패</strong></div>
+              <div><span>장수 합류</span><strong>{chronicle.totals.recruits}회</strong></div>
+            </>}
+          </div>
         </div>
         {replay !== undefined && chronicle !== undefined && <ChronicleHighlights replay={replay} records={chronicle} />}
         <div className="campaign-outcome-actions">
