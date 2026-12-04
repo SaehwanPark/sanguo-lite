@@ -45,13 +45,13 @@ export function CourtDirectiveEditor({ state, applied, disabled, advancing, appl
             {courtRiskLevels.map((item) => <option key={item} value={item}>{courtRiskLabels[item]}</option>)}
           </select>
         </label>
-        <label className="compact-select"><span>주된 견제 세력</span>
+        <label className="compact-select"><span>견제 세력</span>
           <select value={validRival ?? ""} data-testid="court-rival" onChange={(event) => setRival(event.currentTarget.value as typeof rival)}>
             <option value="">지정 안 함</option>
             {factions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
-        <label className="compact-select"><span>공격 금지 세력</span>
+        <label className="compact-select"><span>공격 금지</span>
           <select value={validProtection ?? ""} data-testid="court-protection" onChange={(event) => setProtectedId(event.currentTarget.value as typeof protectedId)}>
             <option value="">지정 안 함</option>
             {factions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}

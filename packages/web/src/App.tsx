@@ -1070,7 +1070,7 @@ export function App() {
         changeSettings({ ...settingsRef.current, speed: stepTurnSpeed(settingsRef.current.speed, 1) });
         return;
       }
-      if (autoControlsAvailable && event.code === "Space" && !target?.closest("button, [role=button]")) {
+      if (autoControlsAvailable && event.code === "Space" && !target?.closest("button, summary, [role=button]")) {
         event.preventDefault();
         setAutoPlaying((playing) => !playing);
       }
