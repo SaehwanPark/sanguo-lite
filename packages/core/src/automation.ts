@@ -12,6 +12,7 @@ import { nextUnitFloat, normalizeDecisionScores, seededDecisionRng, selectWithTe
 import {
   REWARD_GENERAL_GOLD,
   advisorProfile,
+  cityFrontPressure,
   defaultStrategyPolicy,
   estimateBattleAttackCasualties,
   estimateDiplomacySuccessChance,
@@ -110,6 +111,7 @@ export function nextMonthCommand(
   progress: MonthProgress,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   siegeRules = true,
+  strategicDecisions = false,
 ): MonthCommand | null {
   if (state.pendingDecision != null) return null;
   if (state.phase === "battle" && state.battle !== null) {
@@ -135,7 +137,7 @@ export function nextMonthCommand(
   if (state.phase !== "strategy") return null;
 
   if (state.campaignRules.advisorCourt !== undefined && progress.factionIndex === 0 && progress.remainingCities === null) {
-    const selected = nextCourtOrder(state, progress, balanceConfig, siegeRules);
+    const selected = nextCourtOrder(state, progress, balanceConfig, siegeRules, strategicDecisions);
     if (selected !== null) return selected;
   }
   if (state.campaignRules.advisorCourt === undefined && progress.factionIndex === 0
@@ -254,6 +256,7 @@ function nextCourtOrder(
   progress: MonthProgress,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   siegeRules = true,
+  strategicDecisions = false,
 ): MonthCommand | null {
   const player = state.playerFactionId;
   const first = progress.advisorStage ?? 0;
@@ -283,12 +286,20 @@ function nextCourtOrder(
     let major = false;
     let stayInStage = false;
     let nextMarches = 0;
+    let defenseChoice = false;
 
     if (stage === 0) {
-      const diplomatic = chooseAiDiplomacyAction(state, player, legal, balanceConfig);
-      if (diplomatic?.type === "declareHostility" || diplomatic?.type === "breakAlliance" || diplomatic?.type === "negotiate") {
-        order = diplomatic;
+      const defense = strategicDecisions && ask ? defendCourtFront(state, legal, balanceConfig) : undefined;
+      if (defense !== undefined) {
+        ({ order, alternative } = defense);
         major = true;
+        defenseChoice = true;
+      } else {
+        const diplomatic = chooseAiDiplomacyAction(state, player, legal, balanceConfig);
+        if (diplomatic?.type === "declareHostility" || diplomatic?.type === "breakAlliance" || diplomatic?.type === "negotiate") {
+          order = diplomatic;
+          major = true;
+        }
       }
     } else if (stage === 1) {
       const cities = Object.values(state.cities).filter((city) => city.factionId === player && city.delegationPolicy !== null);
@@ -308,6 +319,10 @@ function nextCourtOrder(
         const planned = flankOrders(state, selected);
         if (planned.type === "march") order = planned;
         major = requiresMarchApproval(state, selected);
+        if (strategicDecisions && major && progress.defensePolicy === "player") {
+          alternative = courtTruce(state, legal, state.cities[selected.targetCityId]!.factionId)
+            ?? courtReinforcements(state, selected.sourceCityId, balanceConfig);
+        }
         if (playerMarches + 1 < playerMarchLimit) {
           stayInStage = true;
           nextMarches = playerMarches + 1;
@@ -353,7 +368,7 @@ function nextCourtOrder(
       command,
       progress: {
         ...progress,
-        advisorStage: stayInStage ? stage : stage + 1,
+        advisorStage: defenseChoice ? 2 : stayInStage ? stage : stage + 1,
         marches: stayInStage ? nextMarches : 0,
         ...(askAboutMarch && order.type === "march" ? { proposedMarchTarget: order.targetCityId } : {}),
         battleCommands: 0,
@@ -361,6 +376,44 @@ function nextCourtOrder(
     };
   }
   return null;
+}
+
+type TruceOrder = Extract<AdvisorDecisionOrder, { type: "negotiate" }>;
+
+function courtTruce(state: GameState, legal: readonly GameCommand[], factionId: FactionId): TruceOrder | undefined {
+  if (diplomacyRetryOnCooldown(state, state.playerFactionId, factionId, "truce")) return undefined;
+  const truce = legal.find((command): command is TruceOrder =>
+    command.type === "negotiate" && command.objective === "truce" && command.targetFactionId === factionId);
+  if (truce === undefined || (estimateDiplomacySuccessChance(state, factionId, "truce") ?? 0) < 40) return undefined;
+  return truce;
+}
+
+function courtReinforcements(state: GameState, cityId: CityId, balanceConfig: AdvisorBalanceConfig): AdvisorDecisionOrder | undefined {
+  const plan = planStrategyPolicy(state, state.playerFactionId, "muster", false, true, balanceConfig);
+  const troops = state.cities[cityId]!.troops;
+  return (plan.nextState.cities[cityId]?.troops ?? 0) - troops >= 1_000
+    ? { type: "approveStrategyPolicy", policy: "muster" }
+    : undefined;
+}
+
+function defendCourtFront(state: GameState, legal: readonly GameCommand[], balanceConfig: AdvisorBalanceConfig):
+  { order: AdvisorDecisionOrder; alternative: AdvisorDecisionOrder } | undefined {
+  const player = state.playerFactionId;
+  const owned = Object.values(state.cities).filter((city) => city.factionId === player);
+  const capital = state.factions[player]?.capitalCityId;
+  const front = owned
+    .filter((city) => (city.id === capital || owned.length <= 3) && cityFrontPressure(state, city) >= Math.max(4_000, city.troops * 1.25))
+    .sort((left, right) => Number(right.id === capital) - Number(left.id === capital)
+      || left.troops - right.troops || left.id.localeCompare(right.id))[0];
+  if (front === undefined) return undefined;
+  const rival = front.adjacentCityIds.map((id) => state.cities[id]!).filter((city) => hostile(state, player, city.factionId))
+    .sort((left, right) => right.troops - left.troops || left.id.localeCompare(right.id))[0];
+  if (rival === undefined) return undefined;
+  const truce = courtTruce(state, legal, rival.factionId);
+  const reinforce = courtReinforcements(state, front.id, balanceConfig);
+  if (truce === undefined || reinforce === undefined) return undefined;
+  const prefersDiplomacy = courtDirectiveFor(state, player)?.objective === "isolate" || advisorProfile(state, player).diplomacy > 1.1;
+  return prefersDiplomacy ? { order: truce, alternative: reinforce } : { order: reinforce, alternative: truce };
 }
 
 function selectAdvisorRecruitment(state: GameState, factionId: FactionId, legal: readonly GameCommand[]) {

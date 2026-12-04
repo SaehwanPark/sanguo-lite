@@ -112,6 +112,7 @@ export class GameSessionManager {
       simulationModelingRulesVersion: 2,
       advisorBalanceRulesVersion: 4,
       nestedCommandRulesVersion: 1,
+      strategicDecisionsRulesVersion: 1,
       ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
       commands: [],
       domainEvents: [],
@@ -262,7 +263,8 @@ export class GameSessionManager {
     };
     let applied: AppliedCommand | null = null;
     while (progress !== null) {
-      const next = nextMonthCommand(session.state, progress, undefined, siegeRulesActive(session.replay.simulationModelingRulesVersion));
+      const next = nextMonthCommand(session.state, progress, undefined, siegeRulesActive(session.replay.simulationModelingRulesVersion),
+        session.replay.strategicDecisionsRulesVersion === 1);
       if (next === null) break;
       applied = this.recordCommand(session, next.command);
       if (!applied.outcome.ok) {
@@ -533,6 +535,7 @@ const replaySchema = z.object({
   simulationModelingRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   nestedCommandRulesVersion: z.literal(1).optional(),
   supplyEconomyRulesVersion: z.literal(1).optional(),
+  strategicDecisionsRulesVersion: z.literal(1).optional(),
   advisorBalanceRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),
