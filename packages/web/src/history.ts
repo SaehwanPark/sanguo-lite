@@ -1,7 +1,7 @@
 import { formatNumber } from "./format-number.js";
 import { timeLimitDefenseLabel } from "./battle-rules-copy.js";
 import { battleTerrainName } from "./BattleMarkers.js";
-import { strategyPolicyLabels } from "./advice.js";
+import { describeCourtDirective, strategyPolicyLabels } from "./advice.js";
 import { DIPLOMACY_COST, eventCostError } from "../../core/src/game.js";
 import type { DomainEvent, EventChoice, EventEffect, FactionId, GameState } from "../../core/src/model.js";
 import type { ReplayDocument, ReplayEvent } from "../../core/src/replay.js";
@@ -173,6 +173,7 @@ export function summarizeDomainEvent(
     : stateBefore?.generals[generalId]?.name ?? stateAfter?.generals[generalId]?.name ?? "장수";
 
   if (event.type === "advisorChanged") return event.generalId === null ? "군주가 직접 지휘합니다." : `${generalName(event.generalId)} 책사 임명`;
+  if (event.type === "courtDirectiveChanged") return `국정 방침 · ${describeCourtDirective(stateAfter ?? stateBefore, event.directive)}`;
   if (event.type === "advisorDecisionProposed") return "책사가 군주의 결재를 요청했습니다.";
   if (event.type === "advisorDecisionResolved") return event.choice === "decline" ? "책사의 제안을 보류했습니다." : "군주의 결재를 집행했습니다.";
   if (event.type === "quarterlyBriefed") return `지난 분기 명령 ${event.briefing.orders}건 · 국력 ${signed(event.briefing.strengthChange)}`;

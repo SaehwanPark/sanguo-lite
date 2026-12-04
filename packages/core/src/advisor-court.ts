@@ -1,6 +1,7 @@
 import { absoluteMonth } from "./calendar.js";
 import { trainingDamageMultiplier } from "./city-actions.js";
-import type { AdvisorDecisionOrder, AdvisorQuarter, BattleState, FactionId, GameState, GeneralId, StepGameResult } from "./model.js";
+import { courtDirectiveFor } from "./court-directive.js";
+import type { AdvisorDecisionOrder, AdvisorQuarter, BattleState, CourtDirective, CourtDirectiveMetrics, CourtDirectivePeriod, FactionId, GameState, GeneralId, StepGameResult } from "./model.js";
 
 export function advisorActive(state: GameState): boolean {
   const advisor = state.factions[state.playerFactionId]?.activeAdvisorId;
@@ -52,7 +53,24 @@ function nationalStrength(state: GameState): number {
 }
 
 function newQuarter(state: GameState): AdvisorQuarter {
-  return { months: 0, startStrength: nationalStrength(state), orders: 0, trained: 0, newTroops: 0, citiesTaken: 0 };
+  const directive = courtDirectiveFor(state, state.playerFactionId);
+  return { months: 0, startStrength: nationalStrength(state), orders: 0, trained: 0, newTroops: 0, citiesTaken: 0,
+    ...(directive === undefined ? {} : { directiveReview: beginDirectiveReview(state, directive) }) };
+}
+
+function directiveMetrics(state: GameState, directive: CourtDirective): CourtDirectiveMetrics {
+  const player = state.playerFactionId;
+  const cities = Object.values(state.cities).filter((city) => city.factionId === player);
+  const { gold, food } = state.factions[player]!;
+  const rival = directive.rivalFactionId;
+  const rivalFrontTroops = rival === undefined ? undefined : cities.reduce((sum, city) =>
+    sum + (city.adjacentCityIds.some((id) => state.cities[id]?.factionId === rival) ? city.troops : 0), 0);
+  return { cities: cities.length, troops: cities.reduce((sum, city) => sum + city.troops, 0), gold, food,
+    ...(rivalFrontTroops === undefined ? {} : { rivalFrontTroops }) };
+}
+
+function beginDirectiveReview(state: GameState, directive: CourtDirective): CourtDirectivePeriod {
+  return { directive, sinceYear: state.year, sinceMonth: state.month, starting: directiveMetrics(state, directive), delegatedMonths: 0 };
 }
 
 export function recordCourtOutcome(before: GameState, result: StepGameResult, prisonerLoyaltyRules = true): StepGameResult {
@@ -106,10 +124,20 @@ export function recordCourtOutcome(before: GameState, result: StepGameResult, pr
     }
   }
   const months = old.months + Number(advanced);
-  if (months < 3) return { ...result, nextState: { ...nextState, advisorQuarter: { ...old, months, orders, trained, newTroops, citiesTaken } }, events };
+  const { directiveReview: oldReview, ...oldQuarter } = old;
+  const directiveChange = events.find((event) => event.type === "courtDirectiveChanged");
+  const review = directiveChange === undefined ? oldReview
+    : directiveChange.directive === null ? undefined : beginDirectiveReview(nextState, directiveChange.directive);
+  const directiveReview = review !== undefined && advanced && advisorActive(before)
+    ? { ...review, delegatedMonths: review.delegatedMonths + 1 } : review;
+  if (months < 3) return { ...result, nextState: { ...nextState, advisorQuarter: {
+    ...oldQuarter, months, orders, trained, newTroops, citiesTaken, ...(directiveReview === undefined ? {} : { directiveReview }),
+  } }, events };
   const strengthChange = nationalStrength(nextState) - old.startStrength;
   const intent = strengthChange < 0 ? "reinforce" : citiesTaken > 0 ? "expand" : "develop";
-  const briefing = { year: nextState.year, month: nextState.month, orders, trained, newTroops, citiesTaken, strengthChange, intent } as const;
+  const briefing = { year: nextState.year, month: nextState.month, orders, trained, newTroops, citiesTaken, strengthChange, intent,
+    ...(directiveReview === undefined ? {} : { directiveReview: { ...directiveReview, observed: directiveMetrics(nextState, directiveReview.directive) } }),
+  } as const;
   return {
     ...result,
     nextState: { ...nextState, quarterlyBriefing: briefing, advisorQuarter: newQuarter(nextState) },

@@ -307,6 +307,12 @@
 .advisor-court-actions { display: flex; align-items: end; gap: 6px; margin: 6px 0; }
 .advisor-court-actions .compact-select { flex: 1; min-width: 0; }
 .advisor-court-actions button, .auto-play-button { white-space: nowrap; }
+.advisor-court { max-height: 58%; overflow-y: auto; scrollbar-width: thin; }
+.court-directive { border-top: 1px solid var(--line); padding-top: 8px; }
+.court-directive summary, .court-observations summary { color: var(--gold-bright); line-height: 1.45; }
+.court-directive p { margin-block: 6px; line-height: 1.45; }
+.court-directive fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; min-width: 0; padding: 0; border: 0; margin: 8px 0 0; }
+.court-directive fieldset button { grid-column: 1 / -1; }
 .quarterly-brief { border-top: 1px solid var(--line); padding-top: 8px; font-size: var(--text-small); }
 .quarterly-brief p { margin: 5px 0; }
 .advisor-order-pulse { pointer-events: none; }

@@ -5,7 +5,8 @@ import { assessStrategyPolicies } from "../../core/src/strategy.js";
 import type { StepGameOptions } from "../../core/src/game.js";
 import { strategistEligible } from "../../core/src/advisor-court.js";
 import type { AdvisorDecisionOrder, AdvisorStyle, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
-import { advisorStyleLabels, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
+import { advisorStyleLabels, describeCourtDirective, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
+import { CourtDirectiveEditor } from "./CourtDirectiveEditor.js";
 
 const number = new Intl.NumberFormat("ko-KR");
 const intents = { reinforce: "접경 병력과 보급을 보강하겠습니다.", develop: "내정과 병력 훈련에 힘쓰겠습니다.", expand: "우세한 전선에서 다음 거점을 확보하겠습니다." };
@@ -17,9 +18,10 @@ const styleSummaries: Record<AdvisorStyle, string> = {
   diplomatic: "외교 안정과 내정 성장을 병행하며 유리한 때를 노립니다.",
 };
 
-export function AdvisorCourt({ state, disabled, apply, candidateRef }: {
+export function AdvisorCourt({ state, disabled, advancing, apply, candidateRef }: {
   state: GameState;
   disabled: boolean;
+  advancing: boolean;
   apply: (command: GameCommand) => void;
   candidateRef?: { current: HTMLSelectElement | null };
 }) {
@@ -50,14 +52,33 @@ export function AdvisorCourt({ state, disabled, apply, candidateRef }: {
         disabled={disabled} onClick={() => apply({ type: "dismissAdvisor" })}>직접 조종으로 전환</button>}
     </div>
     {cooldown > 0 && <p className="muted-note">재임명까지 {cooldown}개월</p>}
+    <CourtDirectiveEditor state={state} applied={faction.courtDirective} disabled={disabled} advancing={advancing} apply={apply} />
     <section className="quarterly-brief" aria-label="분기 보고" data-testid="quarterly-briefing" data-state={quarter === undefined ? "waiting" : "reported"} aria-live="polite">
       {quarter === undefined ? <small>분기 보고는 3개월마다 갱신됩니다.</small> : <>
         <strong>{quarter.year}년 {quarter.month}월 분기 보고</strong>
         <p>명령 {quarter.orders}건 · 훈련 {quarter.trained}회 · 징병 {number.format(quarter.newTroops)}명 · 점령 {quarter.citiesTaken}곳</p>
-        <p>국력 {quarter.strengthChange >= 0 ? "▲" : "▼"} {number.format(Math.abs(quarter.strengthChange))} · {intents[quarter.intent]}</p>
+        <p>국력 {quarter.strengthChange >= 0 ? "▲" : "▼"} {number.format(Math.abs(quarter.strengthChange))}</p>
+        {quarter.directiveReview !== undefined && <details className="court-observations" data-testid="court-observations">
+          <summary>방침 기간 관측 · {describeCourtDirective(state, quarter.directiveReview.directive)}</summary>
+          <p>{quarter.directiveReview.sinceYear}년 {quarter.directiveReview.sinceMonth}월 이후 · 위임 상태 월 결산 {quarter.directiveReview.delegatedMonths}회</p>
+          <CourtObservations review={quarter.directiveReview} />
+        </details>}
+        <p>책사의 다음 의도 · {intents[quarter.intent]}</p>
       </>}
     </section>
   </section>;
+}
+
+function CourtObservations({ review: { starting, observed } }: {
+  review: NonNullable<NonNullable<GameState["quarterlyBriefing"]>["directiveReview"]>;
+}) {
+  const change = (start: number, end: number) => `${number.format(start)} → ${number.format(end)}`;
+  return <>
+    <p>영토 {change(starting.cities, observed.cities)}곳 · 주둔 {change(starting.troops, observed.troops)}명</p>
+    <p>보유 금 {change(starting.gold, observed.gold)} · 군량 {change(starting.food, observed.food)}</p>
+    {starting.rivalFrontTroops !== undefined && observed.rivalFrontTroops !== undefined
+      && <p>견제 세력 접경 주둔 {change(starting.rivalFrontTroops, observed.rivalFrontTroops)}명</p>}
+  </>;
 }
 
 /** Replacement card shown in place of hidden manual command panels while delegated to an advisor. */

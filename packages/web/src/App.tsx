@@ -1519,7 +1519,7 @@ export function App() {
         </section>
 
         <aside className="context-panel panel" aria-label="명령과 선택 정보" data-testid="context-panel">
-          {courtEnabled && displayedState?.phase === "strategy" && <AdvisorCourt state={state!} disabled={monthClosePending || isApplying || advisorDecision != null || saveStatus.kind === "conflict"} apply={apply} candidateRef={advisorCandidateRef} />}
+          {courtEnabled && displayedState?.phase === "strategy" && <AdvisorCourt state={state!} disabled={monthClosePending || isApplying || advisorDecision != null || saveStatus.kind === "conflict"} advancing={autoPlaying} apply={apply} candidateRef={advisorCandidateRef} />}
           {!courtEnabled && pageMode === "game" && displayedState?.phase === "strategy" && displayedState.campaignRules.strategyBriefing !== undefined
             && !monthClosePending && <StrategyBriefing key={`${displayedState.scenarioId}:${displayedState.playerFactionId}:${displayedState.year}:${displayedState.month}`} state={displayedState} disabled={isApplying || saveStatus.kind === "conflict"} apply={apply} recruits={availableRecruits} onRecruit={openRecruitment} />}
           {pageMode === "audit" && activeReplay !== null

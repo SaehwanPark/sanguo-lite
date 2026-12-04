@@ -90,6 +90,7 @@ export type FactionDefinition = Omit<
   | "delegatedCityIds"
   | "diplomacyUsedThisTurn"
   | "activeAdvisorId"
+  | "courtDirective"
   | "advisorCooldownTurns"
   | "lastAdvisorDecisionMonth"
   | "keyRetainerIds"
@@ -377,6 +378,23 @@ export interface QuarterlyBriefing {
   readonly citiesTaken: number;
   readonly strengthChange: number;
   readonly intent: "reinforce" | "develop" | "expand";
+  readonly directiveReview?: CourtDirectivePeriod & { readonly observed: CourtDirectiveMetrics };
+}
+
+export interface CourtDirectiveMetrics {
+  readonly cities: number;
+  readonly troops: number;
+  readonly gold: number;
+  readonly food: number;
+  readonly rivalFrontTroops?: number;
+}
+
+export interface CourtDirectivePeriod {
+  readonly directive: CourtDirective;
+  readonly sinceYear: number;
+  readonly sinceMonth: number;
+  readonly starting: CourtDirectiveMetrics;
+  readonly delegatedMonths: number;
 }
 
 export interface AdvisorQuarter {
@@ -386,6 +404,7 @@ export interface AdvisorQuarter {
   readonly trained: number;
   readonly newTroops: number;
   readonly citiesTaken: number;
+  readonly directiveReview?: CourtDirectivePeriod;
 }
 
 export interface GameState {
