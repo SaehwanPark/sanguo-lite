@@ -1,3 +1,4 @@
+import { formatNumber } from "./format-number.js";
 import type { StrategyAssessment } from "../../core/src/strategy.js";
 import type { AdvisorStyle, City, GameCommand, GameState, GeneralId, StrategyPolicy } from "../../core/src/model.js";
 import { coordinateKey, findBattleObjectiveMove } from "../../core/src/battle-map.js";
@@ -21,11 +22,10 @@ export const advisorStyleLabels: Record<AdvisorStyle, string> = {
 
 export function describeStrategyForecast(state: GameState, assessment: StrategyAssessment): string {
   const { depth, cityId, troopShortage, gold, opponent } = assessment.forecast;
-  const number = new Intl.NumberFormat("ko-KR");
   const rival = opponent === null ? "" : ` · ${state.factions[opponent]!.name} 대응 반영`;
   return cityId === null
-    ? `${depth}개월 뒤 접경 병력 부족 없음 · 보유 금 약 ${number.format(gold)}${rival}`
-    : `${depth}개월 뒤 ${state.cities[cityId]!.name} 수비 병력 약 ${number.format(troopShortage)}명 부족 전망${rival}`;
+    ? `${depth}개월 뒤 접경 병력 부족 없음 · 보유 금 약 ${formatNumber(gold)}${rival}`
+    : `${depth}개월 뒤 ${state.cities[cityId]!.name} 수비 병력 약 ${formatNumber(troopShortage)}명 부족 전망${rival}`;
 }
 
 export function campaignAdvisor(state: GameState) {
@@ -44,11 +44,10 @@ export function appearedThisMonth(state: GameState, general: GameState["generals
 }
 
 function estimateRange(minimum: number, maximum: number, intellect: number, unit: string): string {
-  const format = new Intl.NumberFormat("ko-KR");
   const step = intellect >= 90 ? 1 : unit === "%" ? 10 : maximum >= 500 ? 100 : 25;
   const low = Math.floor(minimum / step) * step;
   const high = Math.ceil(maximum / step) * step;
-  return low === high ? `${format.format(low)}${unit}` : `${format.format(low)}–${format.format(high)}${unit}`;
+  return low === high ? `${formatNumber(low)}${unit}` : `${formatNumber(low)}–${formatNumber(high)}${unit}`;
 }
 
 export function cityAdvice(state: GameState, city: City, legal: readonly GameCommand[], intellect: number): Advice | null {

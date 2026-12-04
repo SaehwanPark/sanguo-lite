@@ -1,3 +1,4 @@
+import { formatNumber } from "./format-number.js";
 import { timeLimitDefenseLabel } from "./battle-rules-copy.js";
 import { battleTerrainName } from "./BattleMarkers.js";
 import { strategyPolicyLabels } from "./advice.js";
@@ -509,10 +510,6 @@ function territorySummary(
   return [...gained, ...lost];
 }
 
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat("ko-KR").format(Math.abs(value));
-}
-
 function signed(value: number): string {
-  return `${value < 0 ? "−" : "+"}${formatNumber(value)}`;
+  return `${value < 0 ? "−" : "+"}${formatNumber(Math.abs(value))}`;
 }
