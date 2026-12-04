@@ -112,7 +112,7 @@ export function summarizeEventChoice(state: GameState, choice: EventChoice, stat
 
 export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent, index = replay.domainEvents.indexOf(entry)): ReplayEventDate | undefined {
   if (entry.event.type === "truceExpired") return absoluteMonthDate(entry.event.month);
-  if (entry.event.type === "turnAdvanced") {
+  if (entry.event.type === "turnAdvanced" || entry.event.type === "campaignEnded") {
     return { year: entry.event.year, month: entry.event.month };
   }
   for (let nextIndex = index + 1; index >= 0 && nextIndex < replay.domainEvents.length; nextIndex += 1) {
@@ -120,7 +120,8 @@ export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent, inde
     if (next.commandIndex !== entry.commandIndex) break;
     if (next.event.type === "turnAdvanced") return { year: next.event.previousYear, month: next.event.previousMonth };
   }
-  const state = replay.snapshots[entry.commandIndex + 1]?.state;
+  const snapshot = replay.snapshots[entry.commandIndex + 1];
+  const state = snapshot?.afterCommandCount === entry.commandIndex + 1 ? snapshot.state : undefined;
   return state === undefined ? undefined : { year: state.year, month: state.month };
 }
 

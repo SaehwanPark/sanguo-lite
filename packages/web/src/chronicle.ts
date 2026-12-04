@@ -1,4 +1,4 @@
-import type { BattleState, CityId, GameState, GeneralId } from "../../core/src/model.js";
+import type { BattleState, CityId, FactionId, GameState, GeneralId } from "../../core/src/model.js";
 import type { ReplayDocument, ReplayEvent } from "../../core/src/replay.js";
 import { replayEventDate, type ReplayEventDate } from "./history.js";
 
@@ -15,6 +15,7 @@ interface OfficerBattle {
   readonly commanded: boolean;
   readonly result: BattleResult;
   readonly capturedCity: boolean;
+  readonly factionId: FactionId;
 }
 
 interface OfficerRecord {
@@ -64,7 +65,7 @@ export function projectChronicle(replay: ReplayDocument) {
   function officer(id: GeneralId) {
     const current = officers.get(id);
     if (current !== undefined) return current;
-    const record = { battles: [], milestones: [] } as { battles: OfficerBattle[]; milestones: ChronicleEntry[] };
+    const record: { battles: OfficerBattle[]; milestones: ChronicleEntry[] } = { battles: [], milestones: [] };
     officers.set(id, record);
     return record;
   }
@@ -77,7 +78,7 @@ export function projectChronicle(replay: ReplayDocument) {
       const result = entry.event.type === "battleResolved"
         ? entry.event.winnerFactionId === factionId ? "win" : "loss"
         : "ongoing";
-      officer(generalId).battles.push({ entry, commanded, result, capturedCity: capturedCity && result === "win" });
+      officer(generalId).battles.push({ entry, commanded, result, factionId, capturedCity: capturedCity && result === "win" });
     }
   }
 
