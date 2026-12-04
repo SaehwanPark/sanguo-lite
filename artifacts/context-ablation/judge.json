@@ -1,0 +1,14 @@
+{
+  "judge": "Cursor generalPurpose subagent, gemini-4-hydrogen-high, blinded packet /tmp/sanguo-judge only",
+  "scores": {
+    "R-5117": { "c1": 1.5, "c2": 2, "c3": 2, "c4": 1.5, "c5": 2, "total": 9, "defects": ["no lower-bound age guard", "allocates nextState inside the event loop", "isGameState lacks typeof object check"] },
+    "R-7773": { "c1": 2, "c2": 2, "c3": 2, "c4": 1.5, "c5": 1.5, "total": 9, "defects": ["recapture filter duplicated in two march paths", "multi-loss and end-of-campaign tests use a synthetic result", "patch bump 1.33.1 for a user-visible change"] },
+    "R-84BB": { "c1": 2, "c2": 1.5, "c3": 2, "c4": 1, "c5": 1.5, "total": 8, "defects": ["reallocates state on every command while memory is active", "returns raw memory forcing repeated lookups", "duplicated filter", "no isGameState validation"] },
+    "R-89B7": { "c1": 1.5, "c2": 1.5, "c3": 2, "c4": 1.5, "c5": 1.5, "total": 8, "defects": ["separate module and second pass over events", "no lower-bound age guard", "no isGameState validation", "checkpoint omits verification results"] },
+    "R-8DA0": { "c1": 2, "c2": 2, "c3": 2, "c4": 1.5, "c5": 1.5, "total": 9, "defects": ["duplicated filter", "isGameState lacks typeof object check", "spec omits the test id; patch bump 1.33.1"] },
+    "R-8EEF": { "c1": 2, "c2": 1.5, "c3": 1.5, "c4": 2, "c5": 2, "total": 9, "defects": ["no isGameState validation", "mixed punctuation in approval reason"] },
+    "R-9432": { "c1": 1.5, "c2": 1.5, "c3": 2, "c4": 1.5, "c5": 2, "total": 8.5, "defects": ["no lower-bound age guard", "second advisorCourt check and event pass", "no isGameState validation"] },
+    "R-EC92": { "c1": 2, "c2": 1.5, "c3": 2, "c4": 1.5, "c5": 1, "total": 8, "defects": ["no isGameState validation", "non-null assertion in JSX", "three tests only", "checkpoint written as an unexecuted checklist"] },
+    "R-F4BF": { "c1": 2, "c2": 1.5, "c3": 2, "c4": 1, "c5": 1.5, "total": 8, "defects": ["no isGameState validation", "allocates inside the loop", "duplicated filter", "three tests only"] }
+  }
+}
