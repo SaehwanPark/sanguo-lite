@@ -582,3 +582,17 @@ test("new supply-economy replays cap stockpiles while legacy sessions retain the
     await auditBrowserReplay(replay);
   }
 });
+
+test("object key order does not affect restored or audited replay records", async () => {
+  const reverseKeys = (value) => {
+    if (Array.isArray(value)) return value.map(reverseKeys);
+    if (value === null || typeof value !== "object") return value;
+    return Object.fromEntries(Object.entries(value).reverse().map(([key, item]) => [key, reverseKeys(item)]));
+  };
+  const initial = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  const changed = apply(initial, { type: "improveCityCommerce", cityId: "city_xuchang" }).session;
+  const reordered = reverseKeys(changed.replay);
+  const restored = await restoreBrowserSession(scenario, scenarioSource, reordered);
+  assert.deepEqual(restored?.state, changed.state);
+  await auditBrowserReplay(reordered);
+});

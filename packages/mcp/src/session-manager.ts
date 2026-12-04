@@ -1,3 +1,5 @@
+import { absoluteMonth } from "../../core/src/calendar.js";
+import { equalJson } from "../../core/src/equal-json.js";
 import { createHash } from "node:crypto";
 import { z } from "zod/v4";
 import { createRng } from "../../core/src/rng.js";
@@ -292,11 +294,11 @@ export class GameSessionManager {
       if (currentSession.state.phase !== "strategy" || currentSession.state.pendingDecision != null) {
         break;
       }
-      const before = currentSession.state.year * 12 + currentSession.state.month;
+      const before = absoluteMonth(currentSession.state.year, currentSession.state.month);
       const result = this.closeMonth(currentSession, aiPolicy);
       if (!result.ok) return { ok: false, error: `Turn ${index + 1} could not advance: ${result.error}` };
       if (result.value.state.phase === "ended" || result.value.state.phase === "battle") break;
-      turnsAdvanced += Number(result.value.state.year * 12 + result.value.state.month > before);
+      turnsAdvanced += Number(absoluteMonth(result.value.state.year, result.value.state.month) > before);
       if (result.value.state.phase !== "strategy" || result.value.state.pendingDecision != null) {
         break;
       }
@@ -375,7 +377,7 @@ export class GameSessionManager {
       }
       const result = stepGame(state, recorded.command, rng, rules);
       const actualOutcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
-      if (stableJson(recorded.outcome) !== stableJson(actualOutcome)) {
+      if (!equalJson(recorded.outcome, actualOutcome)) {
         return {
           ok: true,
           value: { matches: false, mismatch: { kind: "command-outcome", commandIndex: index, expected: recorded.outcome, actual: actualOutcome } },
@@ -398,7 +400,7 @@ export class GameSessionManager {
       }
     }
 
-    if (stableJson(replay.domainEvents) !== stableJson(reproducedEvents)) {
+    if (!equalJson(replay.domainEvents, reproducedEvents)) {
       const commandIndex = firstDifferentEventIndex(replay.domainEvents, reproducedEvents);
       return {
         ok: true,
@@ -540,34 +542,16 @@ function compareSnapshot(expected: ReplaySnapshot | undefined, actual: ReplaySna
   if (expected === undefined) {
     return "Snapshot is missing.";
   }
-  if (stableJson(expected) !== stableJson(actual)) {
+  if (!equalJson(expected, actual)) {
     return `Expected snapshot ${expected.afterCommandCount} to match replayed state ${actual.afterCommandCount}.`;
   }
   return null;
 }
 
-function stableJson(value: unknown): string {
-  return JSON.stringify(sortJson(value));
-}
-
-function sortJson(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortJson);
-  }
-  if (typeof value !== "object" || value === null) {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, item]) => [key, sortJson(item)]),
-  );
-}
-
 function firstDifferentEventIndex(expected: readonly ReplayEvent[], actual: readonly ReplayEvent[]): number {
   const sharedLength = Math.min(expected.length, actual.length);
   for (let index = 0; index < sharedLength; index += 1) {
-    if (stableJson(expected[index]) !== stableJson(actual[index])) {
+    if (!equalJson(expected[index], actual[index])) {
       return Math.min(expected[index]!.commandIndex, actual[index]!.commandIndex);
     }
   }

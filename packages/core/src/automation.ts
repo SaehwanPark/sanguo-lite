@@ -1,3 +1,4 @@
+import { absoluteMonth } from "./calendar.js";
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { advisorActive, canAskAdvisorDecision, decisiveBattle, requiresMarchApproval } from "./advisor-court.js";
 import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
@@ -6,7 +7,7 @@ import { MODELING_CONFIG } from "./modeling-config.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { analyzeEnvelopment, coordinateKey, findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
-import { createRng, nextUnitFloat, selectWithTemperature, type ScoredCandidate } from "./rng.js";
+import { nextUnitFloat, normalizeDecisionScores, seededDecisionRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
 import {
   REWARD_GENERAL_GOLD,
   advisorProfile,
@@ -42,12 +43,8 @@ export type DefensePolicy = "automatic" | "player";
 const MAX_AUTOMATED_BATTLE_COMMANDS = 40;
 
 function decisionRng(state: GameState, factionId: FactionId, salt: string): RngState {
-  let hash = ((state.year * 37 + state.month) * 2654435761) >>> 0;
-  const input = `${factionId}:${salt}:${Object.values(state.cities).filter((city) => city.factionId === factionId).length}`;
-  for (let index = 0; index < input.length; index += 1) {
-    hash = Math.imul(hash ^ input.charCodeAt(index), 0x45d9f3b) >>> 0;
-  }
-  return createRng(hash);
+  const cityCount = Object.values(state.cities).filter((city) => city.factionId === factionId).length;
+  return seededDecisionRng(state.year, state.month, `${factionId}:${salt}:${cityCount}`);
 }
 
 function boundedRationalityTemperature(
@@ -66,13 +63,7 @@ function selectBoundedCandidate<T>(
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
 ): T {
   if (candidates.length === 1) return candidates[0]!.item;
-  const maxScore = Math.max(...candidates.map((candidate) => candidate.score));
-  const minScore = Math.min(...candidates.map((candidate) => candidate.score));
-  const denom = Math.max(1, Math.abs(maxScore), maxScore - minScore);
-  const normalized = candidates.map((candidate) => ({
-    item: candidate.item,
-    score: 100 + (100 * (candidate.score - maxScore)) / denom,
-  }));
+  const normalized = normalizeDecisionScores(candidates);
   const temperature = boundedRationalityTemperature(state, factionId, balanceConfig);
   return selectWithTemperature(decisionRng(state, factionId, salt), normalized, temperature).value;
 }
@@ -1008,7 +999,7 @@ function chooseAiDiplomacyAction(
         }
       } else if (command.type === "negotiate" && command.objective === "truce") {
         if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "truce")) continue;
-        if (expansion && (state.factions[factionId]!.truceReviewAfter ?? 0) > state.year * 12 + state.month) continue;
+        if (expansion && (state.factions[factionId]!.truceReviewAfter ?? 0) > absoluteMonth(state.year, state.month)) continue;
         const supply = MODELING_CONFIG.economy.supplyEconomy;
         if (state.supplyEconomyRulesVersion === 1 && own.length <= supply.emergencyCityCount
           && activeTruceCount === 0 && capitalId != null && enemies.includes(command.targetFactionId)) {
@@ -1096,7 +1087,7 @@ function diplomacyRetryOnCooldown(
   objective: DiplomacyObjective,
 ): boolean {
   const retryAfter = state.factions[factionId]?.diplomacyRetryAfter?.[targetFactionId]?.[objective];
-  return retryAfter !== undefined && retryAfter > state.year * 12 + state.month;
+  return retryAfter !== undefined && retryAfter > absoluteMonth(state.year, state.month);
 }
 
 function hostile(state: GameState, factionId: FactionId, other: FactionId): boolean {

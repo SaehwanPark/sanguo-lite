@@ -23,6 +23,7 @@ import {
   summarizeBattleEnd,
   previewNegotiation,
   stepGame,
+  validateCommand,
 } from "../../../dist/packages/core/src/game.js";
 import {
   diplomacyReasonTags,
@@ -1723,8 +1724,8 @@ test("diminishing returns, recruitment morale burden, expedition food cap, and l
   assert.equal(cityCapitalDistance(chainState, chainState.cities.c5), 5);
   // 5 - 2 = 3 excess hops -> 1 - 0.15 = 0.85 without mitigation.
   assert.ok(Math.abs(cityAdministrativeEfficiency(chainState, chainState.cities.c5) - 0.85) < 1e-9);
-  assert.ok(cityEconomicReasonTags(chainState, "c5").includes("변경 행정 부담"));
-  assert.ok(cityEconomicReasonTags(chainState, "c2").includes("수확 체감"));
+  assert.ok(cityEconomicReasonTags(chainState, "c5").includes("administrative-distance"));
+  assert.ok(cityEconomicReasonTags(chainState, "c2").includes("diminishing-returns"));
 
   // Governor stationed at c5 halves penalty (-2.5%/hop -> 0.925).
   const withGovernor = {
@@ -1835,4 +1836,18 @@ test("balance of threat identifies hegemons, boosts anti-hegemon alliances, and 
   const quarterly = stepGame(released.nextState, { type: "endTurn" }, createRng(7));
   assert.equal(quarterly.nextState.month, 4);
   assert.equal(factionReputation(quarterly.nextState.factions.fac_cao), 39);
+});
+
+test("command validation and execution agree for enumerated orders and rejected city commands", () => {
+  const state = createInitialState(scenario, "fac_cao");
+  const rng = createRng(809);
+  for (const command of listLegalCommands(state, state.playerFactionId)) {
+    assert.equal(validateCommand(state, command), null, JSON.stringify(command));
+    assert.equal(stepGame(state, command, rng).ok, true, JSON.stringify(command));
+  }
+  const depleted = { ...state, factions: { ...state.factions, fac_cao: { ...state.factions.fac_cao, gold: 0 } } };
+  const command = { type: "developCity", cityId: "city_xuchang" };
+  const result = stepGame(depleted, command, rng);
+  assert.equal(result.ok, false);
+  assert.deepEqual(validateCommand(depleted, command), result.error);
 });

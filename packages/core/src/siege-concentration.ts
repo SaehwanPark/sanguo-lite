@@ -1,4 +1,5 @@
-import type { BattleState, City, CityId, FactionId, GameState, RelationStatus } from "./model.js";
+import { relationBetween } from "./relations.js";
+import type { BattleState, City, CityId, FactionId, GameState } from "./model.js";
 
 /** Per-city garrison ceiling. A march may exceed this only by mustering neighboring cities. */
 export const CITY_GARRISON_CAP = 30_000;
@@ -187,16 +188,4 @@ export function musterReserve(state: GameState, city: City): number {
   }, 0);
   if (exposed <= 0) return Math.min(city.troops, MUSTER_FLOOR_RESERVE);
   return Math.min(city.troops, Math.max(MUSTER_FLOOR_RESERVE, Math.ceil(exposed / 1_000) * 1_000));
-}
-
-function relationBetween(
-  relations: GameState["diplomacy"],
-  factionA: FactionId,
-  factionB: FactionId,
-): RelationStatus {
-  return relations.find((relation) => pairKey(relation.factionA, relation.factionB) === pairKey(factionA, factionB))?.status ?? "neutral";
-}
-
-function pairKey(factionA: FactionId, factionB: FactionId): string {
-  return factionA < factionB ? `${factionA}:${factionB}` : `${factionB}:${factionA}`;
 }

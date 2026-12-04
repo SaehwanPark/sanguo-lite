@@ -1,3 +1,4 @@
+import { clamp } from "./numbers.js";
 import type { CampaignDifficulty, FactionId, GeneralId, ScenarioData } from "./model.js";
 
 export type DecisionRole = "player_advisor" | "ai_faction";
@@ -140,10 +141,6 @@ export function advisorBalanceConfigForReplay(
   if (version === 4) return ADVISOR_BALANCE_CONFIG;
   if (version === 3) return ADVISOR_BALANCE_CONFIG_V3;
   return version === 2 ? ADVISOR_BALANCE_CONFIG_V2 : ADVISOR_BALANCE_CONFIG_V1;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
 }
 
 function lerp(start: number, end: number, t: number): number {
