@@ -12,8 +12,9 @@ export const LEGACY_MARCH_CAP = 20_000;
  */
 export const MAX_MUSTER_TROOPS = 75_000;
 const MUSTER_FLOOR_RESERVE = 2_000;
-const REMAINING_SUPERIORITY = 1.15;
-const MINIMUM_DEFENDER_LOSS = 0.15;
+export const FORMATION_ROUND_LIMIT = 12;
+export const ATTRITION_ATTACKER_RATIO = 1.15;
+export const ATTRITION_DEFENDER_LOSS = 0.15;
 
 export interface MarchCommitment {
   readonly sourceTroops: number;
@@ -100,7 +101,7 @@ export function sameTroopSplit(
  * at least 15%, and the attacker must still lead by 15%. Loss fractions are not compared, because a
  * larger attacker can lose a greater share and still be the side that ground the garrison down.
  */
-export function attritionFavorsAttacker(battle: BattleState): boolean {
+export function assessBattleAttrition(battle: BattleState) {
   const standing = (factionId: FactionId) => Object.values(battle.units)
     .filter((unit) => unit.factionId === factionId && unit.troops > 0 && unit.morale > 0)
     .reduce((sum, unit) => sum + unit.troops, 0);
@@ -108,9 +109,13 @@ export function attritionFavorsAttacker(battle: BattleState): boolean {
   const defender = standing(battle.defenderFactionId);
   const initialAttacker = battle.initialAttackerTroops;
   const initialDefender = battle.initialDefenderTroops;
-  if (attacker <= 0 || defender <= 0 || initialAttacker <= 0 || initialDefender <= 0) return false;
+  if (attacker <= 0 || defender <= 0 || initialAttacker <= 0 || initialDefender <= 0) return null;
   const defenderLoss = (initialDefender - defender) / initialDefender;
-  return attacker >= defender * REMAINING_SUPERIORITY && defenderLoss >= MINIMUM_DEFENDER_LOSS;
+  return {
+    attackerRatio: attacker / defender,
+    defenderLoss,
+    attackerWins: attacker >= defender * ATTRITION_ATTACKER_RATIO && defenderLoss >= ATTRITION_DEFENDER_LOSS,
+  };
 }
 
 /** Splits an integer by contribution weights. Remainders go to the largest fraction, then city id. */

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "preact/hooks";
 import { estimatePrisonerRecruitChance } from "../../core/src/game.js";
-import type { BattleSummary, FactionId, GameCommand, GameState } from "../../core/src/model.js";
+import { assessBattleAttrition } from "../../core/src/siege-concentration.js";
+import { formatAttrition, timeLimitDefenseLabel } from "./battle-rules-copy.js";
+import type { BattleState, BattleSummary, FactionId, GameCommand, GameState } from "../../core/src/model.js";
 
 const number = new Intl.NumberFormat("ko-KR");
 
@@ -8,7 +10,7 @@ const causeLabels: Readonly<Record<BattleSummary["cause"], string>> = {
   routed: "적군 전멸",
   retreat: "전장 퇴각",
   objective: "본성 점령",
-  timeLimit: "전투 이월 (12라운드 경과)",
+  timeLimit: timeLimitDefenseLabel,
   attrition: "소모전 함락",
   empty: "무혈 입성",
 };
@@ -26,17 +28,26 @@ export interface BattleSummaryPresentation {
 }
 
 /** Derives player-perspective header, outcome tag, and territory status for a BattleSummary. */
-export function presentBattleSummary(summary: BattleSummary, playerFactionId: FactionId): BattleSummaryPresentation {
+export function presentBattleSummary(summary: BattleSummary, playerFactionId: FactionId, battleSnapshot: BattleState | null = null): BattleSummaryPresentation {
   if (summary.carriedOver) {
     return {
-      header: "전투 이월 (다음 달 계속)",
+      header: `${timeLimitDefenseLabel} (다음 달 재교전 가능)`,
       outcome: "carryover",
       territoryStatus: "방어 측 본성 유지 · 다음 달 재교전 가능",
     };
   }
   const playerWon = summary.winnerFactionId === playerFactionId;
+  if (summary.cause === "attrition") {
+    const attrition = battleSnapshot === null ? null : assessBattleAttrition(battleSnapshot);
+    return {
+      header: playerWon ? "승리 (소모전 함락)" : "패배 (소모전 함락)",
+      outcome: playerWon ? "victory" : "defeat",
+      territoryStatus: attrition === null ? "라운드 종료 시 병력 조건을 충족해 본성이 함락되었습니다."
+        : `라운드 종료 시 본성 함락 · ${formatAttrition(attrition)}`,
+    };
+  }
   if (playerWon && summary.capturedCity) {
-    const victoryReason = summary.cause === "routed" ? "적군 전멸" : summary.cause === "attrition" ? "소모전 함락" : "본성 점령";
+    const victoryReason = summary.cause === "routed" ? "적군 전멸" : "본성 점령";
     return {
       header: `승리 (${victoryReason})`,
       outcome: "victory",
@@ -66,12 +77,14 @@ export function presentBattleSummary(summary: BattleSummary, playerFactionId: Fa
 /** Modal summary shown after player-involved battles resolve or carry over to the next month. */
 export function BattleSummaryModal({
   summary,
+  battleSnapshot,
   state,
   onConfirm,
   apply,
   busy = false,
 }: {
   summary: BattleSummary;
+  battleSnapshot: BattleState | null;
   state: GameState;
   onConfirm: () => void;
   apply?: (command: GameCommand) => void;
@@ -89,7 +102,7 @@ export function BattleSummaryModal({
     };
   }, [summary.battleId]);
 
-  const presentation = presentBattleSummary(summary, state.playerFactionId);
+  const presentation = presentBattleSummary(summary, state.playerFactionId, battleSnapshot);
   const sourceCity = state.cities[summary.sourceCityId]?.name ?? summary.sourceCityId;
   const targetCity = state.cities[summary.targetCityId]?.name ?? summary.targetCityId;
   const attackerFaction = state.factions[summary.attackerFactionId]?.name ?? "공격군";
@@ -136,7 +149,6 @@ export function BattleSummaryModal({
         <div className="battle-summary-side">
           <div className="subsection-heading">
             <span>공격군 · {attackerFaction}</span>
-            <small>{summary.winnerFactionId === summary.attackerFactionId ? "우세" : "열세"}</small>
           </div>
           <p>
             병력 {number.format(summary.initialAttackerTroops)}명 → <strong>{number.format(summary.remainingAttackerTroops)}명</strong>
@@ -147,7 +159,6 @@ export function BattleSummaryModal({
         <div className="battle-summary-side">
           <div className="subsection-heading">
             <span>수비군 · {defenderFaction}</span>
-            <small>{summary.winnerFactionId === summary.defenderFactionId ? "우세" : "열세"}</small>
           </div>
           <p>
             병력 {number.format(summary.initialDefenderTroops)}명 → <strong>{number.format(summary.remainingDefenderTroops)}명</strong>

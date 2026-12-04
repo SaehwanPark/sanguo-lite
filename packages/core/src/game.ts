@@ -1,4 +1,4 @@
-import { ADVISOR_BALANCE_CONFIG, resolveDecisionProfile, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
+import { ADVISOR_BALANCE_CONFIG, advisorBalanceConfigForReplay, resolveDecisionProfile, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining, recruitMoraleCost, recruitTraining, resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier, trainingGain } from "./city-actions.js";
@@ -9,7 +9,8 @@ import { adjustFactionReputation, applyQuarterlyReputationUpdates, diplomacyMode
 import { MODELING_CONFIG } from "./modeling-config.js";
 import {
   CITY_GARRISON_CAP,
-  attritionFavorsAttacker,
+  FORMATION_ROUND_LIMIT,
+  assessBattleAttrition,
   marchTroopCeiling,
   siegeConcentrationEnabled,
   placeReturningTroops,
@@ -746,7 +747,25 @@ export interface StepGameOptions {
   /** Version-2 siege concentration. Omitted means on; legacy replays pass false. */
   readonly siegeRules?: boolean;
   readonly advisorBalanceConfig?: AdvisorBalanceConfig;
+  /** Preserve nested command behavior for replays recorded before rule propagation was fixed. */
+  readonly legacyNestedRules?: boolean;
 }
+
+type RuleSet = Required<StepGameOptions>;
+
+function resolveRules(options: StepGameOptions): RuleSet {
+  return {
+    diplomacyRetryCooldown: options.diplomacyRetryCooldown !== false,
+    prisonerLoyaltyRules: options.prisonerLoyaltyRules !== false,
+    battleObjectiveRules: options.battleObjectiveRules !== false,
+    simulationModelingRules: options.simulationModelingRules !== false,
+    siegeRules: options.siegeRules !== false,
+    advisorBalanceConfig: options.advisorBalanceConfig ?? ADVISOR_BALANCE_CONFIG,
+    legacyNestedRules: options.legacyNestedRules === true,
+  };
+}
+
+const LEGACY_DECISION_RULES = resolveRules({ advisorBalanceConfig: advisorBalanceConfigForReplay(4) });
 
 export function stepGame(
   state: GameState,
@@ -754,39 +773,36 @@ export function stepGame(
   rng: RngState,
   options: StepGameOptions = {},
 ): StepGameResult {
-  return recordCourtOutcome(state, applyCommand(state, command, rng, options), options.prisonerLoyaltyRules !== false);
+  const rules = resolveRules(options);
+  return recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules);
 }
 
 function applyCommand(
   state: GameState,
   command: GameCommand,
   rng: RngState,
-  options: StepGameOptions = {},
+  rules: RuleSet,
 ): StepGameResult {
   if (state.phase === "ended") {
     return reject({ code: "game-ended" });
   }
   if (state.pendingDecision != null && command.type !== "advisorDecision") return reject({ code: "decision-pending" });
-  const prisonerLoyaltyRules = options.prisonerLoyaltyRules !== false;
-  const battleObjectiveRules = options.battleObjectiveRules !== false;
-  const simulationModelingRules = options.simulationModelingRules !== false;
-  const siegeRules = options.siegeRules !== false;
-  const advisorBalanceConfig = options.advisorBalanceConfig ?? ADVISOR_BALANCE_CONFIG;
+  const { prisonerLoyaltyRules, battleObjectiveRules, simulationModelingRules, siegeRules } = rules;
   switch (command.type) {
     case "assignAdvisor":
       return changeAdvisor(state, command.generalId, rng, prisonerLoyaltyRules);
     case "dismissAdvisor":
       return changeAdvisor(state, null, rng, prisonerLoyaltyRules);
     case "proposeAdvisorDecision":
-      return proposeAdvisorDecision(state, command.order, command.alternative, rng);
+      return proposeAdvisorDecision(state, command.order, command.alternative, rng, rules.legacyNestedRules ? LEGACY_DECISION_RULES : rules);
     case "advisorDecision":
-      return resolveAdvisorDecision(state, command.choice, rng);
+      return resolveAdvisorDecision(state, command.choice, rng, rules.legacyNestedRules ? LEGACY_DECISION_RULES : rules);
     case "delegateRemaining":
       return state.campaignRules.advisorCourt === undefined || advisorActive(state)
         ? reject({ code: "advisor-unavailable" })
-        : approveStrategyPolicy(state, command.policy, rng, true, simulationModelingRules, advisorBalanceConfig);
+        : approveStrategyPolicy(state, command.policy, rng, true, rules);
     case "approveStrategyPolicy":
-      return approveStrategyPolicy(state, command.policy, rng, false, simulationModelingRules, advisorBalanceConfig);
+      return approveStrategyPolicy(state, command.policy, rng, false, rules);
     case "setBattleControl":
       return setBattleControl(state, command.control, command.defenders, rng);
     case "shootBattleUnit":
@@ -823,7 +839,7 @@ function applyCommand(
       return designateKeyRetainer(state, command.generalId, command.role, command.assign !== false, rng);
     case "negotiate":
       return applyDiplomaticAction(state, command.type, () => negotiate(state, command.targetFactionId, command.objective, rng,
-        options.diplomacyRetryCooldown !== false, simulationModelingRules));
+        rules.diplomacyRetryCooldown, simulationModelingRules));
     case "breakAlliance":
       return applyDiplomaticAction(state, command.type, () => breakAlliance(state, command.targetFactionId, rng, simulationModelingRules));
     case "march":
@@ -852,15 +868,15 @@ function applyCommand(
     case "endBattleTurn":
       return endBattleTurn(state, rng, prisonerLoyaltyRules, simulationModelingRules, siegeRules);
     case "retreatBattle":
-      return retreatBattle(state, rng, simulationModelingRules);
+      return retreatBattle(state, rng, rules.legacyNestedRules || prisonerLoyaltyRules, simulationModelingRules);
     case "chooseEvent":
       return chooseEvent(state, command.choiceId, rng);
     case "delegatedAction":
-      return applyDelegatedAction(state, command.cityId, command.command, rng, options);
+      return applyDelegatedAction(state, command.cityId, command.command, rng, rules);
     case "aiAction":
-      return applyAiAction(state, command.factionId, command.command, rng, options);
+      return applyAiAction(state, command.factionId, command.command, rng, rules);
     case "endTurn":
-      return endTurn(state, rng, prisonerLoyaltyRules, simulationModelingRules, advisorBalanceConfig);
+      return endTurn(state, rng, rules);
   }
 }
 
@@ -891,10 +907,10 @@ function changeAdvisor(state: GameState, generalId: GeneralId | null, rng: RngSt
 }
 
 function proposeAdvisorDecision(
-  state: GameState, order: AdvisorDecisionOrder, alternative: AdvisorDecisionOrder | undefined, rng: RngState,
+  state: GameState, order: AdvisorDecisionOrder, alternative: AdvisorDecisionOrder | undefined, rng: RngState, rules: RuleSet,
 ): StepGameResult {
   if (state.phase !== "strategy" || state.activeFactionId !== state.playerFactionId || !canAskAdvisorDecision(state)
-    || !applyCommand(state, order, rng).ok || (alternative !== undefined && !applyCommand(state, alternative, rng).ok)) {
+    || !applyCommand(state, order, rng, rules).ok || (alternative !== undefined && !applyCommand(state, alternative, rng, rules).ok)) {
     return reject({ code: "decision-unavailable" });
   }
   const faction = state.factions[state.playerFactionId]!;
@@ -908,7 +924,7 @@ function proposeAdvisorDecision(
 }
 
 function resolveAdvisorDecision(
-  state: GameState, choice: Extract<GameCommand, { type: "advisorDecision" }>["choice"], rng: RngState,
+  state: GameState, choice: Extract<GameCommand, { type: "advisorDecision" }>["choice"], rng: RngState, rules: RuleSet,
 ): StepGameResult {
   const decision = state.pendingDecision;
   if (state.phase !== "strategy" || decision == null) return reject({ code: "decision-unavailable" });
@@ -919,7 +935,7 @@ function resolveAdvisorDecision(
     if (choice === "decline") return { ok: true, nextState, nextRng: rng, events: [event] };
     const order = choice === "approve" ? decision.order : choice === "alternative" ? decision.alternative : undefined;
     if (order === undefined) return reject({ code: "decision-unavailable" });
-    const result = applyCommand(nextState, order, rng);
+    const result = applyCommand(nextState, order, rng, rules);
     return result.ok ? { ...result, events: [event, ...result.events] } : result;
   }
   if (choice !== "release" && choice !== "invite") return reject({ code: "decision-unavailable" });
@@ -941,7 +957,7 @@ function applyDelegatedAction(
   cityId: CityId,
   command: FactionActionCommand,
   rng: RngState,
-  options: StepGameOptions = {},
+  rules: RuleSet,
 ): StepGameResult {
   if (state.phase !== "strategy") {
     return reject({ code: "invalid-phase", phase: state.phase });
@@ -969,7 +985,7 @@ function applyDelegatedAction(
     ...state,
     cities: { ...state.cities, [cityId]: { ...city, delegationPolicy: null } },
   };
-  const result = applyCommand(actionState, command, rng, options);
+  const result = applyCommand(actionState, command, rng, rules);
   if (!result.ok) {
     return result;
   }
@@ -997,13 +1013,13 @@ function applyAiAction(
   factionId: FactionId,
   command: FactionActionCommand,
   rng: RngState,
-  options: StepGameOptions,
+  rules: RuleSet,
 ): StepGameResult {
   if (state.phase !== "strategy" || state.factions[factionId] === undefined || factionId === state.playerFactionId) {
     return reject({ code: "invalid-ai-faction", factionId });
   }
   const aiState = { ...state, activeFactionId: factionId };
-  const result = applyCommand(aiState, command, rng, options);
+  const result = applyCommand(aiState, command, rng, rules);
   if (!result.ok) {
     return result;
   }
@@ -1016,17 +1032,16 @@ function applyAiAction(
 function endTurn(
   state: GameState,
   rng: RngState,
-  prisonerLoyaltyRules = true,
-  simulationModelingRules = true,
-  advisorBalanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  rules: RuleSet,
 ): StepGameResult {
+  const { prisonerLoyaltyRules, simulationModelingRules, advisorBalanceConfig } = rules;
   if (state.phase !== "strategy") {
     return reject({ code: "invalid-phase", phase: state.phase });
   }
 
   const policy = state.campaignRules.advisorCourt === undefined ? defaultStrategyPolicy(state, state.activeFactionId) : null;
-  const plan = policy === null ? null : approveStrategyPolicy(state, policy, rng, false, simulationModelingRules, advisorBalanceConfig);
-  const delegatedActions = state.campaignRules.strategyBriefing === undefined ? resolvePlayerDelegations(state, rng, simulationModelingRules)
+  const plan = policy === null ? null : approveStrategyPolicy(state, policy, rng, false, rules);
+  const delegatedActions = state.campaignRules.strategyBriefing === undefined ? resolvePlayerDelegations(state, rng, rules)
     : plan?.ok === true ? { state: plan.nextState, rng: plan.nextRng, events: plan.events } : { state, rng, events: [] };
   const year = delegatedActions.state.month === 12 ? delegatedActions.state.year + 1 : delegatedActions.state.year;
   const month = delegatedActions.state.month === 12 ? 1 : delegatedActions.state.month + 1;
@@ -2689,10 +2704,10 @@ function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = t
     const routed = resolveRoutedBattle(state, rng, [], prisonerLoyaltyRules, simulationModelingRules);
     if (routed !== null) return routed;
     if (formation.attackerHeld && attackerHolds) return finishFormationBattle(state, rng, [], battle, true, "objective", prisonerLoyaltyRules, simulationModelingRules);
-    if (battle.round >= 12 && siegeConcentrationEnabled(state, siegeRules) && attritionFavorsAttacker(battle)) {
+    if (battle.round >= FORMATION_ROUND_LIMIT && siegeConcentrationEnabled(state, siegeRules) && assessBattleAttrition(battle)?.attackerWins === true) {
       return finishFormationBattle(state, rng, [], battle, true, "attrition", prisonerLoyaltyRules, simulationModelingRules);
     }
-    if (battle.round >= 12) return finishFormationBattle(state, rng, [], battle, false, "timeLimit", prisonerLoyaltyRules, simulationModelingRules);
+    if (battle.round >= FORMATION_ROUND_LIMIT) return finishFormationBattle(state, rng, [], battle, false, "timeLimit", prisonerLoyaltyRules, simulationModelingRules);
   }
   const round = battle.round + 1;
   const units = Object.fromEntries(Object.entries(battle.units).map(([id, unit]) => {
@@ -2716,11 +2731,11 @@ function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = t
   };
 }
 
-function retreatBattle(state: GameState, rng: RngState, simulationModelingRules = true): StepGameResult {
+function retreatBattle(state: GameState, rng: RngState, prisonerLoyaltyRules: boolean, simulationModelingRules: boolean): StepGameResult {
   const battle = state.battle;
   if (state.phase === "battle" && battle?.formation !== undefined && battle.formation.control !== "pending") {
-    if (battle.activeFactionId === battle.attackerFactionId) return finishFormationBattle(state, rng, [], battle, false, "retreat", true, simulationModelingRules);
-    if (retreatCity(state, battle) !== undefined) return finishFormationBattle(state, rng, [], battle, true, "retreat", true, simulationModelingRules);
+    if (battle.activeFactionId === battle.attackerFactionId) return finishFormationBattle(state, rng, [], battle, false, "retreat", prisonerLoyaltyRules, simulationModelingRules);
+    if (retreatCity(state, battle) !== undefined) return finishFormationBattle(state, rng, [], battle, true, "retreat", prisonerLoyaltyRules, simulationModelingRules);
   }
   if (state.phase !== "battle" || battle === null || battle.formation !== undefined || battle.activeFactionId !== battle.attackerFactionId) {
     return reject({ code: "battle-retreat-unavailable" });
@@ -3258,6 +3273,14 @@ export function planStrategyPolicy(
   simulationModelingRules = true,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
 ) {
+  return planStrategyPolicyWithRules(state, factionId, policy, includeManualCities,
+    resolveRules({ simulationModelingRules, advisorBalanceConfig: balanceConfig }));
+}
+
+function planStrategyPolicyWithRules(
+  state: GameState, factionId: FactionId, policy: StrategyPolicy, includeManualCities: boolean, rules: RuleSet,
+) {
+  const { simulationModelingRules, advisorBalanceConfig } = rules;
   const commands: PolicyAction[] = [];
   const events: DomainEvent[] = [];
   if (!canApproveStrategyPolicy(state, factionId)) return { commands, events, nextState: state };
@@ -3274,7 +3297,7 @@ export function planStrategyPolicy(
     role: factionId === state.playerFactionId ? "player_advisor" : "ai_faction",
     intelligence: strategyAdvisor(state, factionId)?.stats.intellect ?? 0,
     difficulty: state.difficulty ?? "normal",
-  }, balanceConfig);
+  }, advisorBalanceConfig);
   const temperature = simulationModelingRules && state.campaignRules.strategyBriefing === "lookahead"
     ? decisionProfile.policyTemperature
     : 0;
@@ -3288,7 +3311,7 @@ export function planStrategyPolicy(
         : policyCityAction(nextState, city, pressure, effectivePolicy);
       if (command === null) break;
       const actionState: GameState = { ...nextState, cities: { ...nextState.cities, [id]: { ...city, delegationPolicy: null } } };
-      const result = applyCommand(actionState, command, rng, { simulationModelingRules, advisorBalanceConfig: balanceConfig });
+      const result = applyCommand(actionState, command, rng, rules);
       if (!result.ok) break;
       commands.push(command);
       events.push(...result.events);
@@ -3501,13 +3524,12 @@ function approveStrategyPolicy(
   state: GameState,
   policy: StrategyPolicy,
   rng: RngState,
-  includeManualCities = false,
-  simulationModelingRules = true,
-  balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  includeManualCities: boolean,
+  rules: RuleSet,
 ): StepGameResult {
   const factionId = state.activeFactionId;
   if (!strategyPolicies.includes(policy)) return reject({ code: "strategy-policy-unavailable" });
-  const plan = planStrategyPolicy(state, factionId, policy, includeManualCities, simulationModelingRules, balanceConfig);
+  const plan = planStrategyPolicyWithRules(state, factionId, policy, includeManualCities, rules);
   if (plan.commands.length === 0) return reject({ code: "strategy-policy-unavailable" });
   const faction = plan.nextState.factions[factionId]!;
   return {
@@ -3522,7 +3544,7 @@ function approveStrategyPolicy(
 function resolvePlayerDelegations(
   state: GameState,
   rng: RngState,
-  simulationModelingRules = true,
+  rules: RuleSet,
 ): { readonly state: GameState; readonly rng: RngState; readonly events: readonly DomainEvent[] } {
   let currentState = state;
   let currentRng = rng;
@@ -3544,7 +3566,7 @@ function resolvePlayerDelegations(
       ...currentState,
       cities: { ...currentState.cities, [city.id]: { ...city, delegationPolicy: null } },
     };
-    const result = applyCommand(actionState, command, currentRng, { simulationModelingRules });
+    const result = applyCommand(actionState, command, currentRng, rules);
     if (result.ok) {
       currentState = {
         ...result.nextState,

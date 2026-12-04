@@ -1,4 +1,5 @@
 import { advisorBalanceConfigForReplay, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
+import type { StepGameOptions } from "./game.js";
 import type {
   CampaignDifficulty,
   DomainError,
@@ -44,6 +45,7 @@ export interface ReplayDocument {
   readonly simulationModelingRulesVersion?: 1 | 2;
   /** Absent or 1 keeps the 1.23.0 advisor profile. 2 is 1.24.0, 3 is 1.25.0, 4 is 1.26.0. */
   readonly advisorBalanceRulesVersion?: 1 | 2 | 3 | 4;
+  readonly nestedCommandRulesVersion?: 1;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];
@@ -59,6 +61,18 @@ export function siegeRulesActive(version: ReplayDocument["simulationModelingRule
 
 export function replayBalanceConfig(replay: Pick<ReplayDocument, "advisorBalanceRulesVersion">): AdvisorBalanceConfig {
   return advisorBalanceConfigForReplay(replay.advisorBalanceRulesVersion);
+}
+
+export function replayStepOptions(replay: ReplayDocument): StepGameOptions {
+  return {
+    diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
+    prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
+    battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,
+    simulationModelingRules: modelingRulesActive(replay.simulationModelingRulesVersion),
+    siegeRules: siegeRulesActive(replay.simulationModelingRulesVersion),
+    advisorBalanceConfig: replayBalanceConfig(replay),
+    legacyNestedRules: replay.nestedCommandRulesVersion !== 1,
+  };
 }
 
 export function compactReplay(replay: ReplayDocument, interval = 200): ReplayDocument {
