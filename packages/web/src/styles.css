@@ -883,3 +883,9 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .city-operation-details { margin-top: 8px; }
 .city-operation-details summary { padding: 7px 0; cursor: pointer; color: var(--gold-bright); font-size: var(--text-support); }
 .march-risk-warning { color: #ffb3a2; font-size: var(--text-support); }
+
+.campaign-introduction ol { padding-inline-start: 1.5em; font-size: var(--text-support); line-height: 1.65; }
+.advisor-decision dl { display: grid; grid-template-columns: max-content 1fr; gap: 5px 12px; font-size: var(--text-support); }
+.advisor-decision dd { margin: 0; }
+.roster-controls select { background: var(--ink); color: var(--cream); border: 1px solid var(--line-strong); border-radius: 5px; }
+.stat-mini abbr { text-decoration: none; }

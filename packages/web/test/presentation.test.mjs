@@ -353,9 +353,9 @@ test("extractDomesticTurnSteps and deriveManualDomesticHighlight track manual, a
   assert.equal(aiSteps[0]?.actionSummary, "치수 정비 +4");
 });
 
-test("audio engine defines 8 BGM slots, 11 SFX slots, high-speed throttling, polyphony caps, and pitch jitter", () => {
+test("audio engine defines 8 BGM slots, 18 SFX slots, high-speed throttling, polyphony caps, and pitch jitter", () => {
   assert.equal(BGM_SLOTS.length, 8);
-  assert.equal(SFX_SLOTS.length, 11);
+  assert.equal(SFX_SLOTS.length, 18);
   assert.equal(normalizeBgmSlot("strategy"), "strategy-peace");
   assert.equal(normalizeBgmSlot("battle"), "battle-field");
   assert.equal(resolveSfxSlot("attack"), "attack-melee");
@@ -415,7 +415,7 @@ test("selectBgmSlot distinguishes peace/tension strategy, diplomacy, field/siege
       viewMode: "map",
       state: { ...peacefulState, pendingDecision: { kind: "strategy", order: { type: "approveStrategyPolicy", policy: "stabilize" } } },
     }),
-    "diplomacy",
+    "strategy-peace",
   );
 
   // Small field battle vs siege/decisive battle.
@@ -565,12 +565,14 @@ test("CampaignAudio crossfades BGM, falls back on corrupt custom audio, and hand
     }
     connect() {}
     disconnect() {}
-    start() { startedSources.push(this); }
+    start(_when, offset = 0) { this.offset = offset; startedSources.push(this); }
     stop(atTime) { stoppedSources.push({ source: this, atTime }); }
   }
 
+  let currentAudioContext;
   class FakeAudioContext {
     constructor() {
+      currentAudioContext = this;
       this.state = "running";
       this.currentTime = 10;
       this.destination = {};
@@ -583,7 +585,7 @@ test("CampaignAudio crossfades BGM, falls back on corrupt custom audio, and hand
     async decodeAudioData(buffer) {
       const text = new TextDecoder().decode(buffer);
       if (text === "CORRUPT") throw new Error("decode error");
-      return { decoded: text };
+      return { decoded: text, duration: 90 };
     }
   }
 
@@ -631,6 +633,19 @@ test("CampaignAudio crossfades BGM, falls back on corrupt custom audio, and hand
     assert.equal(engine.getTrackSnapshot()?.source, "default");
     assert.ok(stoppedSources.some((item) => Math.abs(item.atTime - (10 + BGM_CROSSFADE_SECONDS)) < 1e-6));
     assert.ok(createdRamps.some((ramp) => ramp.value === 1 && Math.abs(ramp.atTime - (10 + BGM_CROSSFADE_SECONDS)) < 1e-6));
+
+    engine.setMode("diplomacy");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(engine.getTrackSnapshot()?.slot, "battle-field");
+    currentAudioContext.currentTime = 31;
+    engine.setMode("strategy-peace");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(engine.getTrackSnapshot()?.slot, "strategy-peace");
+    currentAudioContext.currentTime = 54;
+    engine.setMode("battle-field");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(engine.getTrackSnapshot()?.slot, "battle-field");
+    assert.equal(startedSources.at(-1).offset, 21);
 
     // Playback applies subtle pitch variation on combat SFX.
     engine.play("attack-ranged");
@@ -680,4 +695,20 @@ test("bundled audio-manifest.json covers all BGM/SFX slots with CC-BY-4.0 or CC0
     const fileStat = await stat(path.join(audioRoot, entry.file));
     assert.ok(fileStat.size > 500, `Empty or corrupt SFX file '${entry.file}'`);
   }
+});
+
+test("committed outcomes and decision requests use distinct cues from input rejection", () => {
+  const player = "fac_cao";
+  assert.deepEqual(extractEventSfxCues([
+    { type: "diplomacyFailed", factionId: player },
+    { type: "advisorDecisionProposed", factionId: player },
+    { type: "battleResolved", winnerFactionId: "fac_yuan", loserFactionId: player, cause: "objective" },
+    { type: "cityCaptured", previousFactionId: player, newFactionId: "fac_yuan" },
+  ], player), ["result-negative", "decision-request", "battle-defeat", "city-lost"]);
+  assert.deepEqual(extractEventSfxCues([
+    { type: "battleResolved", winnerFactionId: player, loserFactionId: "fac_yuan", cause: "attrition" },
+    { type: "cityCaptured", previousFactionId: "fac_yuan", newFactionId: player },
+    { type: "prisonerResolved", success: true },
+    { type: "quarterlyBriefed", factionId: player },
+  ], player), ["battle-victory", "city-captured", "result-positive", "event"]);
 });

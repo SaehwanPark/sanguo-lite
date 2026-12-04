@@ -28,7 +28,7 @@ import {
   summarizeBattleEnd,
 } from "../../core/src/game.js";
 import { FORMATION_ROUND_LIMIT, assessBattleAttrition, availableMarchTroops, planMarchCommitment, siegeConcentrationEnabled } from "../../core/src/siege-concentration.js";
-import { compactReplay, siegeRulesActive, type ReplayDocument } from "../../core/src/replay.js";
+import { compactReplay, replayStepOptions, siegeRulesActive, type ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, recentCampaignHistory, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
 import { appearedThisMonth, availableFreeGenerals, campaignAdvisor, cityAdvice, preferredBattleAttack, tacticalAdvice, type Advice } from "./advice.js";
 import { findVulnerableFronts } from "./frontline.js";
@@ -38,6 +38,7 @@ import { PresentationOptions, SpeedPicker } from "./PresentationOptions.js";
 import { allottedTurnDelay, automaticTurnInterval, CampaignAudio, commandSound, deriveManualDomesticHighlight, describeTurnBeat, eventMapCity, extractCombatAnimation, extractDomesticTurnSteps, extractEventSfxCues, loadPresentationSettings, mapImpact, savePresentationSettings,
   selectBgmSlot, stepTurnSpeed, TurnPacer, type ActiveTrackSnapshot, type CombatAnimationEffect, type DomesticTurnStep, type MapImpact, type PresentationSettings, type TurnBeat, type TurnSpeed } from "./presentation.js";
 import { CampaignHelp } from "./CampaignHelp.js";
+import { CampaignIntroduction } from "./CampaignIntroduction.js";
 import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
 import { StrategyBriefing } from "./StrategyBriefing.js";
@@ -405,6 +406,7 @@ export function App() {
     if (combatFxTimerRef.current !== null) window.clearTimeout(combatFxTimerRef.current);
   }, []);
   const [paused, setPaused] = useState(false);
+  const [introductionOpen, setIntroductionOpen] = useState(false);
   const [autoPlaying, setAutoPlaying] = useState(false);
   const [advisorPulses, setAdvisorPulses] = useState<ReadonlyMap<CityId, string> | null>(null);
   const [activeDomesticStep, setActiveDomesticStep] = useState<DomesticTurnStep | null>(null);
@@ -513,7 +515,8 @@ export function App() {
   };
 
   const activate = (restored: BrowserGameSession, campaign: CampaignAsset, play: boolean) => {
-    setAutoPlaying(restored.restoreMode === "new" && restored.state.campaignRules.advisorCourt !== undefined && advisorActive(restored.state));
+    setAutoPlaying(false);
+    setIntroductionOpen(play && restored.replay.commands.length === 0 && advisorActive(restored.state));
     setAdvisorPulses(null);
     setActiveDomesticStep(null);
     setRecentManualStep(null);
@@ -684,8 +687,8 @@ export function App() {
   const courtEnabled = liveState?.campaignRules.advisorCourt !== undefined && pageMode === "game";
   const advisorRunning = courtEnabled && liveState !== null && advisorActive(liveState);
   const advisorDecision = pageMode === "game" ? liveState?.pendingDecision : null;
-  const storyBlocked = liveState?.phase !== "strategy" || advisorDecision != null || activeBattleSummary !== null;
-  const uiBlocked = showTitle || pageMode !== "game" || isLoading || helpOpen || presentationOpen
+  const storyBlocked = introductionOpen || liveState?.phase !== "strategy" || advisorDecision != null || activeBattleSummary !== null;
+  const uiBlocked = introductionOpen || showTitle || pageMode !== "game" || isLoading || helpOpen || presentationOpen
     || confirmNewGame || saveFailureDialogOpen || saveStatus.kind === "conflict" || saveStatus.kind === "failed";
   const controlMode = deriveGameControlMode({
     state: liveState,
@@ -878,7 +881,6 @@ export function App() {
     if (opponentsShown) {
       setTurnBeat({ factionId: undefined, group: "strategy", label: "다른 세력 차례를 준비합니다",
         duration: 0, cityIds: [], generalIds: [], sound: null });
-      audio.play("enemy-start");
     }
     const actions = advanceBrowserCommand(session, command, options);
     let step = actions.next();
@@ -968,11 +970,10 @@ export function App() {
           if (boundary.automatic) {
             if (!opponentsShown) {
               opponentsShown = true;
-              audio.play("enemy-start");
             }
             const beat = describeTurnBeat(boundary.command, before, boundary.events);
             setTurnBeat(beat);
-            const eventCues = extractEventSfxCues(boundary.events);
+            const eventCues = extractEventSfxCues(boundary.events, before.playerFactionId);
             if (beat.sound !== null) {
               const key = `${beat.group}:${beat.factionId}:${beat.sound}`;
               if (!cues.has(key)) {
@@ -981,7 +982,7 @@ export function App() {
               }
             } else {
               for (const cue of eventCues) {
-                if (cue === "diplomacy" || cue === "event") {
+                if (cue === "diplomacy" || cue === "event" || cue === "decision-request" || cue === "result-negative") {
                   const key = `${beat.group}:${beat.factionId}:${cue}`;
                   if (!cues.has(key)) {
                     cues.add(key);
@@ -1004,9 +1005,10 @@ export function App() {
               await pacer.wait(delay, () => settingsRef.current);
             }
           } else if (boundary.command.type !== "endTurn" && boundary.outcome.ok) {
-            const eventCues = extractEventSfxCues(boundary.events);
-            const primaryCue = eventCues[0] ?? commandSound(boundary.command, boundary.events);
-            audio.play(primaryCue);
+            const eventCues = extractEventSfxCues(boundary.events, before.playerFactionId);
+            const primaryCue = eventCues.find((cue) => cue === "decision-request")
+              ?? eventCues[0] ?? commandSound(boundary.command, boundary.events);
+            if (playerBattleSummary === null || fx !== null) audio.play(primaryCue);
             if (primaryCue !== "event" && eventCues.includes("event") && !cues.has("event")) {
               cues.add("event");
               audio.play("event");
@@ -1019,6 +1021,10 @@ export function App() {
             }
           }
           if (playerBattleSummary !== null) {
+            const resultCues = extractEventSfxCues(boundary.events, before.playerFactionId);
+            const closingCue = resultCues.find((cue) => cue === "city-captured" || cue === "city-lost")
+              ?? resultCues.find((cue) => cue === "battle-victory" || cue === "battle-defeat");
+            if (closingCue !== undefined) audio.play(closingCue);
             setAutoPlaying(false);
             setPendingBattleSummary({
               summary: playerBattleSummary,
@@ -1027,8 +1033,7 @@ export function App() {
             });
             break;
           }
-          if (current.state.phase === "event"
-            && boundary.events.some((event) => event.type === "eventTriggered") && !cues.has("event")) {
+          if (boundary.events.some((event) => event.type === "eventTriggered" || event.type === "quarterlyBriefed") && !cues.has("event")) {
             cues.add("event");
             audio.play("event");
           }
@@ -1037,9 +1042,6 @@ export function App() {
         showCommittedProgress();
         const error = step.done ? step.value : null;
         if (error !== null) audio.play("reject");
-        else if (opponentsShown && !cues.has("event") && current.state.phase !== "ended" && !step.done) {
-          // Battle summary modal paused mid-month; skip enemy-end cue until month closes.
-        } else if (opponentsShown && !cues.has("event") && current.state.phase !== "ended") audio.play("enemy-end");
         showResult(current, events, error);
       } finally {
         setTurnBeat(null);
@@ -1396,7 +1398,7 @@ export function App() {
     || (session === null && (saveStatus.kind === "recovery" || saveStatus.kind === "unavailable"));
   const isCampaignOutcomeOpen = pageMode === "game" && state?.phase === "ended";
 
-  const backgroundInactive = advisorDecision != null || isEventDialogOpen || isSaveDialogOpen || confirmNewGame || isCampaignOutcomeOpen || activeBattleSummary !== null;
+  const backgroundInactive = introductionOpen || advisorDecision != null || isEventDialogOpen || isSaveDialogOpen || confirmNewGame || isCampaignOutcomeOpen || activeBattleSummary !== null;
   const backgroundAccessibility = { inert: backgroundInactive, "aria-hidden": backgroundInactive ? "true" as const : undefined };
 
   useEffect(() => {
@@ -1442,7 +1444,7 @@ export function App() {
       onSave={(slot, name, revision) => void writeManualSlot(slot, name, revision)}
       onLoad={(slot, revision) => void openManualSlot(slot, revision)} />
       {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
-      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
+      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onPreview={() => { audio.unlock(); audio.play("decision-request"); }} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
     </>;
   }
 
@@ -1485,6 +1487,10 @@ export function App() {
           <button type="button" className="quiet-button small" onClick={() => setHelpOpen(true)} data-testid="open-campaign-help">도움말</button>
           <button type="button" className="quiet-button small" aria-label="음향과 연출 설정" onClick={() => setPresentationOpen(true)} data-testid="open-game-settings">설정</button>
           <button ref={newGameButton} className="quiet-button" type="button" onClick={showCampaignTitle} disabled={isLoading || isApplying} data-testid="open-title">타이틀·저장</button>
+          <button type="button" className="quiet-button small" aria-pressed={settings.muted === true}
+            data-testid="audio-mute" onClick={() => changeSettings({ ...settings, muted: !settings.muted })}>
+            {settings.muted ? "음소거 해제" : "음소거"}
+          </button>
           <SpeedPicker value={settings.speed} onChange={(speed) => changeSettings({ ...settings, speed })} testId="hud-speed-slider" compact />
           {advisorRunning && <button className="quiet-button small auto-play-button" type="button"
             onClick={() => setAutoPlaying((playing) => !playing)} aria-keyshortcuts="Space" aria-pressed={autoPlaying}
@@ -1519,7 +1525,7 @@ export function App() {
                     <button type="button" role="tab" aria-selected={pageMode === "game" && !visibleBattle && viewMode === "map"} aria-label={visibleBattle && viewMode === "map" ? "지도 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && !visibleBattle && viewMode === "map" ? "selected" : ""} data-state={visibleBattle && viewMode === "map" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("map"); }} data-testid="view-map">지도</button>
                     <button type="button" role="tab" aria-selected={pageMode === "game" && !visibleBattle && viewMode === "people"} aria-label={visibleBattle && viewMode === "people" ? "장수 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && !visibleBattle && viewMode === "people" ? "selected" : ""} data-state={visibleBattle && viewMode === "people" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("people"); if (!visibleBattle) window.requestAnimationFrame(() => generalCommandsRef.current?.focus()); }} data-testid="view-people">장수</button>
                     {state?.campaignRules.strategy === "realm" && <button type="button" role="tab" aria-selected={viewMode === "fronts" && state.phase !== "battle"}
-                      className={viewMode === "fronts" && state.phase !== "battle" ? "selected" : ""} onClick={() => setViewMode("fronts")} data-testid="view-fronts">전황</button>}
+                      className={viewMode === "fronts" && state.phase !== "battle" ? "selected" : ""} onClick={() => setViewMode("fronts")} data-testid="view-fronts" title="국경·보급 현황">전황</button>}
                     <button type="button" role="tab" aria-selected={pageMode === "game" && !visibleBattle && viewMode === "diplomacy"} aria-label={visibleBattle && viewMode === "diplomacy" ? "외교 · 전투 종료 후 표시" : undefined} className={pageMode === "game" && !visibleBattle && viewMode === "diplomacy" ? "selected" : ""} data-state={visibleBattle && viewMode === "diplomacy" ? "after-battle" : undefined} onClick={() => { setPageMode("game"); setViewMode("diplomacy"); }} data-testid="view-diplomacy">외교</button>
                   </>}
             </div>
@@ -1600,7 +1606,10 @@ export function App() {
           </div> : (
             <div className="map-legend" aria-label="지도 범례">
               {availableRecruits.length > 0 && <span className="legend-entry"><b className="legend-recruit">人</b>재야 인재</span>}
-              {scenario.factions.map((faction) => <span className="legend-entry"><i style={{ backgroundColor: faction.color }} />{faction.name}</span>)}
+              {scenario.factions.filter((faction) => state === null || faction.id === state.playerFactionId
+                || Object.values(state.cities).some((city) => city.factionId === state.playerFactionId
+                  && city.adjacentCityIds.some((id) => state.cities[id]?.factionId === faction.id)))
+                .map((faction) => <span className="legend-entry" key={faction.id}><i style={{ backgroundColor: faction.color }} />{faction.name}</span>)}
               <span className="legend-entry"><i className="legend-action" />행동 가능</span>
               <span className="legend-entry"><i className="legend-done" />행동 완료</span>
               <span className="legend-entry"><i className="legend-delegated" />위임</span>
@@ -1673,8 +1682,9 @@ export function App() {
           </div>
           {monthOutcome !== null && <div className="month-outcome" data-testid="month-outcome" data-state="latest">
             <strong>{monthOutcome.year}년 {monthOutcome.month}월 결산 · {monthOutcome.factionName}</strong>
-            <span>금 순증 {formatSigned(monthOutcome.goldIncome)} (수입 +{formatNumber(monthOutcome.goldIncome)} · 유지비 없음) · 군량 순증 {formatSigned(monthOutcome.foodChange)} (수입 +{formatNumber(monthOutcome.foodIncome)} · 유지비 −{formatNumber(monthOutcome.maintenance)})</span>
-            <span>{monthOutcome.outcome}</span>
+            <span>금 {formatSigned(monthOutcome.goldChange)} (정산 수입 +{formatNumber(monthOutcome.goldIncome)}) · 군량 순증 {formatSigned(monthOutcome.foodChange)} (수입 +{formatNumber(monthOutcome.foodIncome)} · 유지비 −{formatNumber(monthOutcome.maintenance)})</span>
+            <span>금 지출 · 징병 {formatNumber(monthOutcome.spend.recruitment)} · 개발 {formatNumber(monthOutcome.spend.development)} · 외교 {formatNumber(monthOutcome.spend.diplomacy)} · 기타 {formatNumber(monthOutcome.spend.other)}</span>
+            <span>출진 {monthOutcome.marches}회 · {monthOutcome.outcome}</span>
             {historyScope === "own" && <span>타 세력 명령 {monthOutcome.otherFactionOrders}건 · 타 세력 간 전투 {monthOutcome.otherFactionBattles}건</span>}
           </div>}
           <p className="notice-line" role="status" data-testid="action-notice">{notice}</p>
@@ -1730,7 +1740,11 @@ export function App() {
           }}
         />
       )}
-      {state !== null && advisorDecision != null && !isSaveDialogOpen && activeBattleSummary === null && <AdvisorDecisionDialog state={state}
+      {introductionOpen && !isSaveDialogOpen && <CampaignIntroduction
+        onDelegate={() => { setIntroductionOpen(false); setAutoPlaying(true); }}
+        onManual={() => { setIntroductionOpen(false); apply({ type: "dismissAdvisor" }); }} />}
+      {state !== null && session !== null && advisorDecision != null && !isSaveDialogOpen && activeBattleSummary === null && <AdvisorDecisionDialog state={state}
+        rules={replayStepOptions(session.replay)}
         decision={advisorDecision} disabled={isApplying} apply={apply} />}
       {state?.phase === "event" && event !== undefined && pageMode === "game" && (
         <EventDialog state={state} cityName={pendingMapCity === undefined ? undefined : state.cities[pendingMapCity]?.name} title={event.title} narrative={event.narrative} choices={event.choices} legal={legalCommands} apply={apply} onOpenTitle={showCampaignTitle} />
@@ -1830,7 +1844,7 @@ export function App() {
         </div>
       )}
       {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
-      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
+      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onPreview={() => { audio.unlock(); audio.play("decision-request"); }} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
     </div>
   );
 }
@@ -2054,21 +2068,31 @@ function generalRoleBadges(state: GameState, general: General): string[] {
 
 function PeopleView({ state, playerFactionId, selectedGeneralId, onSelectCity, onSelectGeneral, canJumpToCommands, onJumpToCommands, commandsRef }: { state: GameState; playerFactionId: FactionId; selectedGeneralId: GeneralId | null; onSelectCity: (cityId: CityId) => void; onSelectGeneral: (generalId: GeneralId) => void; canJumpToCommands: boolean; onJumpToCommands: () => void; commandsRef: { current: HTMLButtonElement | null } }) {
   const [query, setQuery] = useState("");
+  const [scope, setScope] = useState<"own" | "all" | "free" | "prisoners">("own");
+  const [sortBy, setSortBy] = useState<"name" | "might" | "intellect" | "charisma" | "loyalty">("name");
   const name = query.trim().toLocaleLowerCase("ko-KR");
   const roster = Object.values(state.generals).filter((general) =>
     general.status !== "dead" && (general.isKnown || general.factionId !== null || (general.status === "captured" && general.capturedByFactionId === playerFactionId)));
-  const generals = roster.filter((general) => general.name.toLocaleLowerCase("ko-KR").includes(name))
+  const isPrisoner = (general: General) => general.status === "captured" && general.capturedByFactionId === playerFactionId;
+  const generals = roster.filter((general) => general.name.toLocaleLowerCase("ko-KR").includes(name)
+    && (scope === "all" || (scope === "own" && (general.factionId === playerFactionId || isPrisoner(general)))
+      || (scope === "free" && general.factionId === null) || (scope === "prisoners" && isPrisoner(general))))
     .sort((left, right) => {
-      const leftCaptured = left.status === "captured" && left.capturedByFactionId === playerFactionId ? 0 : 1;
-      const rightCaptured = right.status === "captured" && right.capturedByFactionId === playerFactionId ? 0 : 1;
-      return leftCaptured - rightCaptured || left.cityId.localeCompare(right.cityId) || right.stats.charisma - left.stats.charisma;
+      const order = sortBy === "name" ? 0 : sortBy === "loyalty" ? right.loyalty - left.loyalty : right.stats[sortBy] - left.stats[sortBy];
+      return order || left.name.localeCompare(right.name, "ko");
     });
   return (
     <div className="people-view" data-testid="general-roster">
       <div className="roster-controls">
         {canJumpToCommands && <button type="button" className="quiet-button" ref={commandsRef} onClick={onJumpToCommands} data-testid="jump-to-general-commands">장수 명령으로 이동</button>}
         <label>장수 이름 <input type="search" value={query} onInput={(event) => setQuery(event.currentTarget.value)} data-testid="general-search" /></label>
-        <span role="status">{generals.length} / {roster.length}명</span>
+        <label>소속 <select data-testid="general-filter" value={scope} onChange={(event) => setScope(event.currentTarget.value as typeof scope)}>
+          <option value="own">내 세력</option><option value="all">전체</option><option value="free">재야</option><option value="prisoners">보유 포로</option>
+        </select></label>
+        <label>정렬 <select data-testid="general-sort" value={sortBy} onChange={(event) => setSortBy(event.currentTarget.value as typeof sortBy)}>
+          <option value="name">이름</option><option value="might">무력</option><option value="intellect">지력</option><option value="charisma">매력</option><option value="loyalty">충성도</option>
+        </select></label>
+        <span role="status">{generals.length}명</span>
       </div>
       {generals.length === 0 && <p className="muted-note">해당하는 장수가 없습니다.</p>}
       <div className="general-list">
@@ -2076,6 +2100,7 @@ function PeopleView({ state, playerFactionId, selectedGeneralId, onSelectCity, o
           const faction = general.factionId === null ? undefined : state.factions[general.factionId];
           const city = state.cities[general.cityId];
           const roles = generalRoleBadges(state, general);
+          const trait = state.traits.find(({ id }) => id === general.traitId);
           const isCaptured = general.status === "captured";
           const lowLoyalty = faction?.id === playerFactionId && isGeneralActive(general) && faction.rulerGeneralId !== general.id && general.loyalty < 75;
           const locationLabel = isCaptured
@@ -2089,13 +2114,13 @@ function PeopleView({ state, playerFactionId, selectedGeneralId, onSelectCity, o
               </span>
               {faction !== undefined && isGeneralActive(general) && (
                 <span className={`stat-mini loyalty-chip${lowLoyalty ? " is-low" : ""}`} data-testid={`general-loyalty-${general.id}`}>
-                  <b>{general.loyalty}</b><small>충</small>
+                  <b>{general.loyalty}</b><abbr title="충성도">충</abbr>
                 </span>
               )}
-              <span className="stat-mini"><b>{general.stats.might}</b><small>무</small></span>
-              <span className="stat-mini"><b>{general.stats.intellect}</b><small>지</small></span>
-              <span className="stat-mini"><b>{general.stats.charisma}</b><small>매</small></span>
-              <span className="trait-tag">{general.traitId === null ? "특기 없음" : state.traits.find((trait) => trait.id === general.traitId)?.name ?? "특기"}</span>
+              <span className="stat-mini"><b>{general.stats.might}</b><abbr title="무력">무</abbr></span>
+              <span className="stat-mini"><b>{general.stats.intellect}</b><abbr title="지력">지</abbr></span>
+              <span className="stat-mini"><b>{general.stats.charisma}</b><abbr title="매력">매</abbr></span>
+              <span className="trait-tag" title={trait?.description}>{trait?.name ?? "특기 없음"}</span>
             </button>;
         })}
       </div>

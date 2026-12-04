@@ -1,7 +1,7 @@
 import { timeLimitDefenseLabel } from "./battle-rules-copy.js";
 import { battleTerrainName } from "./BattleMarkers.js";
 import { strategyPolicyLabels } from "./advice.js";
-import { eventCostError } from "../../core/src/game.js";
+import { DIPLOMACY_COST, eventCostError } from "../../core/src/game.js";
 import type { DomainEvent, EventChoice, EventEffect, FactionId, GameState } from "../../core/src/model.js";
 import type { ReplayDocument, ReplayEvent } from "../../core/src/replay.js";
 
@@ -15,6 +15,9 @@ export interface MonthOutcomeSummary {
   readonly month: number;
   readonly factionName: string;
   readonly goldIncome: number;
+  readonly goldChange: number;
+  readonly spend: { readonly recruitment: number; readonly development: number; readonly diplomacy: number; readonly other: number };
+  readonly marches: number;
   readonly foodChange: number;
   readonly foodIncome: number;
   readonly maintenance: number;
@@ -321,6 +324,33 @@ export function latestMonthOutcome(replay: ReplayDocument): MonthOutcomeSummary 
     entry.event.type === "monthlySettlement" && entry.event.factionId === stateAfter.playerFactionId);
   if (settlement === undefined || settlement.event.type !== "monthlySettlement") return null;
 
+  const previousGold = stateBefore.factions[playerFaction.id]?.gold ?? playerFaction.gold;
+  const spend = { recruitment: 0, development: 0, diplomacy: 0, other: 0 };
+  let marches = 0;
+  for (const { event } of monthEvents) {
+    if (event.type === "battleStarted" && event.attackerFactionId === playerFaction.id) marches += 1;
+    if (!("factionId" in event) || event.factionId !== playerFaction.id) continue;
+    switch (event.type) {
+      case "troopsRecruited":
+        spend.recruitment += event.goldSpent;
+        break;
+      case "cityCommerceImproved":
+      case "cityDevelopmentImproved":
+      case "cityIrrigationImproved":
+        spend.development += event.goldSpent;
+        break;
+      case "allianceCancelled":
+      case "diplomacyFailed":
+      case "diplomacySucceeded":
+        spend.diplomacy += event.goldSpent;
+        break;
+      case "hostilityDeclared":
+        spend.diplomacy += DIPLOMACY_COST;
+        break;
+      default:
+        if ("goldSpent" in event) spend.other += event.goldSpent;
+    }
+  }
   const battleOutcomes = monthEvents
     .filter((entry) => entry.event.type === "battleResolved")
     .map((entry) => battleOutcomeSummary(replay, entry, stateAfter.playerFactionId, monthEvents))
@@ -335,6 +365,9 @@ export function latestMonthOutcome(replay: ReplayDocument): MonthOutcomeSummary 
     month: currentAdvance.event.previousMonth,
     factionName: playerFaction.name,
     goldIncome: settlement.event.goldIncome,
+    goldChange: playerFaction.gold - previousGold,
+    spend,
+    marches,
     foodChange: settlementFoodChange(replay, settlement, stateAfter, playerFaction.id, settlement.event),
     foodIncome: settlement.event.foodIncome,
     maintenance: settlement.event.maintenance,

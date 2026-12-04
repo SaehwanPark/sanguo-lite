@@ -83,10 +83,11 @@ export function SpeedPicker({
   );
 }
 
-export function PresentationOptions({ settings, activeTrack = null, onChange, onClose }: {
+export function PresentationOptions({ settings, activeTrack = null, onChange, onPreview, onClose }: {
   settings: PresentationSettings;
   activeTrack?: ActiveTrackSnapshot | null;
   onChange: (settings: PresentationSettings) => void;
+  onPreview: () => void;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -106,6 +107,8 @@ export function PresentationOptions({ settings, activeTrack = null, onChange, on
       data-testid="effects-enabled" /> 효과음</label>
     <label>효과음 음량 <input type="range" aria-label="효과음 음량" min="0" max="100" value={Math.round(settings.effectsVolume * 100)}
       onInput={(event) => onChange({ ...settings, effectsVolume: event.currentTarget.valueAsNumber / 100 })} /></label>
+    <button type="button" className="quiet-button" data-testid="audio-preview"
+      disabled={settings.muted || !settings.effects || settings.effectsVolume === 0} onClick={onPreview}>효과음 시험 재생</button>
     <div className="audio-track-status" data-testid="active-audio-track" data-state={activeTrack?.source ?? "idle"}>
       <div className="audio-track-status-head">
         <span>활성 배경음</span>

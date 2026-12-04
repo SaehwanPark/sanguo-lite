@@ -2,7 +2,7 @@
 
 ## 음악과 효과음
 
-기본 배경 음악(8슬롯)과 효과음(11슬롯)은 모두 `CC-BY-4.0` 또는 `CC0` 라이선스 음원을 선별해 전처리한 자산이다. 단일 출처 메타데이터는 [audio-manifest.json](../packages/web/public/audio/audio-manifest.json)에서 관리하며, 게임 내 음향·연출 설정 모달에서도 현재 재생 중인 트랙 정보를 확인할 수 있다.
+기본 배경 음악(8슬롯)과 효과음(18슬롯)은 `CC-BY-4.0` 또는 `CC0` 음원이며, 결재와 전투 결과 효과음 7종은 이 프로젝트에서 합성했다. 단일 출처 메타데이터는 [audio-manifest.json](../packages/web/public/audio/audio-manifest.json)에서 관리하며, 게임 내 음향·연출 설정 모달에서도 현재 재생 중인 트랙 정보를 확인할 수 있다.
 
 ### 배경 음악 (BGM)
 
@@ -36,6 +36,8 @@
 | `status-buff` | Attack Buff 04 | leohpaz | CC-BY-4.0 | `1.30s` 트리밍·페이드아웃 및 `-16 LUFS` 정규화 | [OpenGameArt](https://opengameart.org/content/8-heals-and-buffs-sfx) |
 | `event` | Scroll / Book 01 | rubberduck | CC0 | 무음 제거 및 `-16 LUFS` 정규화 | [OpenGameArt](https://opengameart.org/content/80-cc0-rpg-sfx) |
 | `diplomacy` | Interface Confirmation 004 | Kenney | CC0 | 무음 제거 및 `-16 LUFS` 정규화 | [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) |
+
+결과 효과음과 결재 요청음의 소스는 [합성 스크립트](../scripts/generate-audio.py)에 있다. 18개 효과음은 44.1 kHz 모노 MP3이며 평균 레벨 `−19 ± 3 dBFS RMS`와 최대 `−1 dBTP`를 [검증 스크립트](../scripts/normalize-sfx.py)로 확인한다.
 
 ### 전처리 및 사용자 지정 음원(BYOM)
 

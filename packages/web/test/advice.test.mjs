@@ -83,3 +83,15 @@ test("the forecast shown to the player names the horizon and strongest opposing 
   assert.match(explanation, /대응 반영/);
   assert.equal(explanation.split("\n").length, 1);
 });
+
+test("court proposal preview reports the domain odds and the consequences of both choices", async () => {
+  const { describeAdvisorDecision } = await import("../../../dist/packages/web/src/AdvisorCourt.js");
+  const { previewNegotiation } = await import("../../../dist/packages/core/src/game.js");
+  const order = { type: "negotiate", targetFactionId: "fac_liu_biao", objective: "truce" };
+  const expected = previewNegotiation(initial, order.targetFactionId, order.objective);
+  assert.equal(expected.available, true);
+  const preview = describeAdvisorDecision({ ...initial, pendingDecision: { kind: "strategy", order } }, order);
+  assert.match(preview.reason, new RegExp(`성공 가능성 ${expected.successChance}%`));
+  assert.match(preview.approved, new RegExp(`${expected.durationMonths}개월 휴전`));
+  assert.match(preview.declined, /금과 이번 달 외교 행동을 보존/);
+});

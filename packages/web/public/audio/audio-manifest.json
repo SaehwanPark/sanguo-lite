@@ -82,7 +82,7 @@
       "sourceUrl": "https://kenney.nl/assets/ui-audio",
       "license": "CC0",
       "edited": true,
-      "editNote": "Leading/trailing silence trimmed to 0 ms onset, peak-safe normalized to -16 dBFS, 44.1 kHz mono MP3."
+      "editNote": "Leading/trailing silence trimmed to 0 ms onset, peak-safe normalized to -16 dBFS, 44.1 kHz mono MP3. RMS leveled and true-peak verified for the effects bus."
     },
     "confirm": {
       "file": "sfx/confirm.mp3",
@@ -91,7 +91,7 @@
       "sourceUrl": "https://kenney.nl/assets/interface-sounds",
       "license": "CC0",
       "edited": true,
-      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3. RMS leveled and true-peak verified for the effects bus."
     },
     "reject": {
       "file": "sfx/reject.mp3",
@@ -100,7 +100,7 @@
       "sourceUrl": "https://kenney.nl/assets/interface-sounds",
       "license": "CC0",
       "edited": true,
-      "editNote": "Silence trimmed, peak-safe normalized to -16 dBFS, 44.1 kHz mono MP3."
+      "editNote": "Silence trimmed, peak-safe normalized to -16 dBFS, 44.1 kHz mono MP3. RMS leveled and true-peak verified for the effects bus."
     },
     "move": {
       "file": "sfx/move.mp3",
@@ -109,7 +109,7 @@
       "sourceUrl": "https://opengameart.org/content/horde-war-drums-loop",
       "license": "CC0",
       "edited": true,
-      "editNote": "First 0.65 s extracted with 0.14 s fade-out, silence trimmed, normalized to -16 LUFS."
+      "editNote": "First 0.65 s extracted with 0.14 s fade-out, silence trimmed, normalized to -16 LUFS. RMS leveled and true-peak verified for the effects bus."
     },
     "attack-melee": {
       "file": "sfx/attack-melee.mp3",
@@ -118,7 +118,7 @@
       "sourceUrl": "https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes",
       "license": "CC0",
       "edited": true,
-      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3. RMS leveled and true-peak verified for the effects bus."
     },
     "attack-ranged": {
       "file": "sfx/attack-ranged.mp3",
@@ -127,7 +127,7 @@
       "sourceUrl": "https://opengameart.org/content/battle-sound-effects",
       "license": "CC0",
       "edited": true,
-      "editNote": "Silence trimmed, peak-safe normalized to -16 dBFS, 44.1 kHz mono MP3."
+      "editNote": "Silence trimmed, peak-safe normalized to -16 dBFS, 44.1 kHz mono MP3. RMS leveled and true-peak verified for the effects bus."
     },
     "attack-fire": {
       "file": "sfx/attack-fire.mp3",
@@ -136,7 +136,7 @@
       "sourceUrl": "https://opengameart.org/content/150-combat-sound-effects",
       "license": "CC0",
       "edited": true,
-      "editNote": "Trimmed to 1.35 s with 0.25 s fade-out, silence trimmed, normalized to -16 LUFS."
+      "editNote": "Trimmed to 1.35 s with 0.25 s fade-out, silence trimmed, normalized to -16 LUFS. RMS leveled and true-peak verified for the effects bus."
     },
     "status-debuff": {
       "file": "sfx/status-debuff.mp3",
@@ -145,7 +145,7 @@
       "sourceUrl": "https://opengameart.org/content/80-cc0-rpg-sfx",
       "license": "CC0",
       "edited": true,
-      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3. RMS leveled and true-peak verified for the effects bus."
     },
     "status-buff": {
       "file": "sfx/status-buff.mp3",
@@ -154,7 +154,7 @@
       "sourceUrl": "https://opengameart.org/content/8-heals-and-buffs-sfx",
       "license": "CC-BY-4.0",
       "edited": true,
-      "editNote": "Trimmed to 1.30 s with 0.25 s fade-out, silence trimmed, normalized to -16 LUFS."
+      "editNote": "Trimmed to 1.30 s with 0.25 s fade-out, silence trimmed, normalized to -16 LUFS. RMS leveled and true-peak verified for the effects bus."
     },
     "event": {
       "file": "sfx/event.mp3",
@@ -163,7 +163,7 @@
       "sourceUrl": "https://opengameart.org/content/80-cc0-rpg-sfx",
       "license": "CC0",
       "edited": true,
-      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3. RMS leveled and true-peak verified for the effects bus."
     },
     "diplomacy": {
       "file": "sfx/diplomacy.mp3",
@@ -172,7 +172,70 @@
       "sourceUrl": "https://kenney.nl/assets/interface-sounds",
       "license": "CC0",
       "edited": true,
-      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3."
+      "editNote": "Silence trimmed, normalized to -16 LUFS, 44.1 kHz mono MP3. RMS leveled and true-peak verified for the effects bus."
+    },
+    "result-positive": {
+      "file": "sfx/result-positive.mp3",
+      "title": "Positive outcome",
+      "author": "SanGuo Lite",
+      "sourceUrl": "https://github.com/SaehwanPark/sanguo-lite/blob/main/scripts/generate-audio.py",
+      "license": "CC0",
+      "edited": true,
+      "editNote": "Original synthesized cue. RMS leveled and true-peak verified."
+    },
+    "result-negative": {
+      "file": "sfx/result-negative.mp3",
+      "title": "Negative outcome",
+      "author": "SanGuo Lite",
+      "sourceUrl": "https://github.com/SaehwanPark/sanguo-lite/blob/main/scripts/generate-audio.py",
+      "license": "CC0",
+      "edited": true,
+      "editNote": "Original synthesized cue. RMS leveled and true-peak verified."
+    },
+    "decision-request": {
+      "file": "sfx/decision-request.mp3",
+      "title": "Court decision request",
+      "author": "SanGuo Lite",
+      "sourceUrl": "https://github.com/SaehwanPark/sanguo-lite/blob/main/scripts/generate-audio.py",
+      "license": "CC0",
+      "edited": true,
+      "editNote": "Original synthesized cue. RMS leveled and true-peak verified."
+    },
+    "battle-victory": {
+      "file": "sfx/battle-victory.mp3",
+      "title": "Battle won",
+      "author": "SanGuo Lite",
+      "sourceUrl": "https://github.com/SaehwanPark/sanguo-lite/blob/main/scripts/generate-audio.py",
+      "license": "CC0",
+      "edited": true,
+      "editNote": "Original synthesized cue. RMS leveled and true-peak verified."
+    },
+    "battle-defeat": {
+      "file": "sfx/battle-defeat.mp3",
+      "title": "Battle lost",
+      "author": "SanGuo Lite",
+      "sourceUrl": "https://github.com/SaehwanPark/sanguo-lite/blob/main/scripts/generate-audio.py",
+      "license": "CC0",
+      "edited": true,
+      "editNote": "Original synthesized cue. RMS leveled and true-peak verified."
+    },
+    "city-captured": {
+      "file": "sfx/city-captured.mp3",
+      "title": "City captured",
+      "author": "SanGuo Lite",
+      "sourceUrl": "https://github.com/SaehwanPark/sanguo-lite/blob/main/scripts/generate-audio.py",
+      "license": "CC0",
+      "edited": true,
+      "editNote": "Original synthesized cue. RMS leveled and true-peak verified."
+    },
+    "city-lost": {
+      "file": "sfx/city-lost.mp3",
+      "title": "City lost",
+      "author": "SanGuo Lite",
+      "sourceUrl": "https://github.com/SaehwanPark/sanguo-lite/blob/main/scripts/generate-audio.py",
+      "license": "CC0",
+      "edited": true,
+      "editNote": "Original synthesized cue. RMS leveled and true-peak verified."
     }
   }
 }
