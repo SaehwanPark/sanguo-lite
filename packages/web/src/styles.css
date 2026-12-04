@@ -2,6 +2,23 @@
 .battle-order button { border: 0; background: transparent; color: #c2b180; cursor: pointer; font-size: var(--text-small); }
 
 .replay-view { padding-top: 24px; }
+.replay-layout { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
+.replay-navigation { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.replay-navigation button[aria-pressed="true"], .chronicle-link[aria-current="step"] { border-color: var(--gold); color: var(--gold-bright); }
+.chronicle h4 { margin: 16px 0 8px; color: #e3ddcd; }
+.chronicle-list { display: grid; gap: 6px; margin: 8px 0; padding: 0; list-style: none; }
+.chronicle-list li, .chronicle-highlights p { font-size: var(--text-small); line-height: 1.6; }
+.chronicle-list small { color: #afbcb6; }
+.chronicle-link { display: grid; grid-template-columns: minmax(6.5rem, auto) minmax(0, 1fr); gap: 8px; width: 100%; padding: 7px 10px; text-align: left; white-space: normal; }
+.chronicle-link span:first-child { color: var(--gold-bright); }
+.chronicle-pages { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0; }
+.chronicle-observations { overflow-x: auto; }
+.chronicle-observations table { width: 100%; border-collapse: collapse; text-align: right; font-size: var(--text-small); white-space: nowrap; }
+.chronicle-observations :is(th, td) { border-bottom: 1px solid var(--line); padding: 5px 8px; }
+.chronicle-observations :is(th, td):first-child { text-align: left; }
+.chronicle-highlights { text-align: left; }
+.officer-chronicle { margin: 12px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; }
+.officer-chronicle summary { cursor: pointer; color: var(--gold-bright); font-size: var(--text-support); }
 .replay-cover { display: flex; align-items: center; gap: 14px; margin-bottom: 19px; padding: 18px; border: 1px solid rgba(205, 173, 112, .2); border-radius: 14px; background: radial-gradient(circle at 90% 20%, rgba(198, 164, 100, .16), transparent 45%), rgba(10, 18, 23, .32); }
 .replay-glyph { width: 53px; height: 53px; display: grid; place-items: center; border: 1px solid rgba(209, 175, 110, .35); border-radius: 17px 17px 17px 6px; color: var(--gold); font-size: 21px; }
 .replay-cover h3 { margin: 0 0 4px; color: #e8e3d7; font-size: 18px; }
@@ -48,6 +65,11 @@
 .campaign-outcome-details { display: grid; gap: 7px; margin: 17px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: rgba(9, 17, 22, .28); text-align: left; }
 .campaign-outcome-details > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: #879592; font-size: var(--text-small); }
 .campaign-outcome-details strong { color: #e3ddcd; font: 600 var(--text-small) var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+@media (min-width: 720px) {
+  .campaign-outcome-dialog { width: min(670px, 92vw); }
+  .campaign-outcome-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: center; }
+  .campaign-outcome-body .campaign-outcome-details, .campaign-outcome-body .campaign-outcome-map { margin: 0; }
+}
 .campaign-new-game { min-height: 38px; padding: 0 24px; }
 .campaign-outcome-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 18px; }
 .campaign-outcome-actions button { min-height: 38px; padding: 0 10px; }

@@ -38,6 +38,8 @@ import {
 import { CITY_GARRISON_CAP, availableMarchTroops, planMarchCommitment, siegeConcentrationEnabled } from "../../core/src/siege-concentration.js";
 import { compactReplay, replayStepOptions, siegeRulesActive, type ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, recentCampaignHistory, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
+import { ChronicleHighlights, ChronicleView, OfficerChronicle } from "./CampaignRecords.js";
+import { projectChronicle } from "./chronicle.js";
 import { appearedThisMonth, availableFreeGenerals, campaignAdvisor, cityAdvice, tacticalAdvice } from "./advice.js";
 import { findVulnerableFronts } from "./frontline.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
@@ -1538,7 +1540,7 @@ export function App() {
                   ? <BattleDeployment key={displayedState.battle.id} attritionEnabled={siegeConcentrationEnabled(displayedState, siegeRules)} state={displayedState} apply={apply} />
                   : <BattleInspector key={displayedState.battle?.id} targetAction={targetAction} onTargetMode={(actor, action) => setTargetMode(action === null || displayedState.battle === null ? null : { battle: displayedState.battle.id, actor, action })} advice={currentBattleAdvice} advisor={battleAdvisor} state={displayedState} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
                 : viewMode === "people"
-                  ? <PeopleInspector state={state} cityId={selectedCity?.id} generalId={selectedGeneralId} legal={legalCommands} apply={apply}
+                  ? <PeopleInspector state={state} replay={replay} cityId={selectedCity?.id} generalId={selectedGeneralId} legal={legalCommands} apply={apply}
                       disabled={isApplying || saveStatus.kind === "conflict"} onSelectCity={setSelectedCityId} searchCityRef={searchCityRef} delegation={delegationView} />
                   : viewMode === "diplomacy"
                     ? <DiplomacyInspector state={state} targetFactionId={selectedTargetFactionId} legal={legalCommands} apply={apply} delegation={delegationView} />
@@ -1596,7 +1598,7 @@ export function App() {
               </label>
             </div>
           )}
-          <button className="quiet-button small" type="button" onClick={() => session && openAudit(session.replay)} disabled={!session} data-testid="open-replay">리플레이 보기</button>
+          <button className="quiet-button small" type="button" onClick={() => session && openAudit(session.replay)} disabled={!session} data-testid="open-replay">연대기·리플레이</button>
         </div>
         <div className={`save-status-line save-status-${saveStatus.kind}`} role={saveStatus.kind === "saved" || saveStatus.kind === "new" ? "status" : "alert"} aria-live="polite" data-testid="save-status" data-state={saveStatus.kind}>
           <span>{saveStatusMessage}</span>
@@ -1864,8 +1866,9 @@ interface AdvisorDelegationView {
   readonly onDismissAdvisor: () => void;
 }
 
-function PeopleInspector({ state, cityId, generalId, legal, apply, disabled, onSelectCity, searchCityRef, delegation }: {
+function PeopleInspector({ state, replay, cityId, generalId, legal, apply, disabled, onSelectCity, searchCityRef, delegation }: {
   state: GameState;
+  replay: ReplayDocument | undefined;
   cityId: CityId | undefined;
   generalId: GeneralId | null;
   legal: readonly GameCommand[];
@@ -1970,6 +1973,8 @@ function PeopleInspector({ state, cityId, generalId, legal, apply, disabled, onS
           <div className="selected-person-stats"><span>무 <b>{selectedGeneral.stats.might}</b></span><span>지 <b>{selectedGeneral.stats.intellect}</b></span><span>매 <b>{selectedGeneral.stats.charisma}</b></span></div>
         </section>
       )}
+
+      {selectedGeneral !== undefined && replay !== undefined && <OfficerChronicle key={selectedGeneral.id} replay={replay} generalId={selectedGeneral.id} />}
 
       {delegation !== null ? (
         <AdvisorDelegationCard {...delegation} compact />
@@ -2540,6 +2545,7 @@ function CampaignOutcomeDialog({ state, replay, newGameButtonRef, isInactive, re
   onDownloadReplay: () => void;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
+  const chronicle = useMemo(() => replay === undefined ? undefined : projectChronicle(replay), [replay]);
   useEffect(() => {
     newGameButtonRef.current?.focus();
   }, []);
@@ -2569,13 +2575,6 @@ function CampaignOutcomeDialog({ state, replay, newGameButtonRef, isInactive, re
   const elapsedMonths = Math.max(1, (outcome.year - scenario.startYear) * 12 + outcome.month - scenario.startMonth + 1);
   const isVictory = outcome.result === "victory";
   const title = isVictory ? "천하 통일" : "캠페인 패배";
-  const player = state.playerFactionId;
-  const events = replay?.domainEvents.map(({ event }) => event) ?? [];
-  const taken = events.filter((event) => event.type === "cityCaptured" && event.newFactionId === player).length;
-  const lost = events.filter((event) => event.type === "cityCaptured" && event.previousFactionId === player).length;
-  const wins = events.filter((event) => event.type === "battleResolved" && event.winnerFactionId === player).length;
-  const losses = events.filter((event) => event.type === "battleResolved" && event.loserFactionId === player).length;
-  const recruits = events.filter((event) => event.type === "generalRecruited" && event.factionId === player).length;
   const epilogue = campaign.epilogue?.[outcome.result];
 
   return (
@@ -2586,17 +2585,22 @@ function CampaignOutcomeDialog({ state, replay, newGameButtonRef, isInactive, re
         <h2 id="campaign-outcome-title">{title}</h2>
         <p className="event-narrative" id="campaign-outcome-description">{isVictory ? "모든 도시를 장악했습니다." : `마지막 영토 ${cityName}을 잃어 캠페인이 끝났습니다.`}</p>
         {epilogue !== undefined && <p className="campaign-epilogue" data-testid="campaign-epilogue">{epilogue}</p>}
-        <CampaignOutcomeMap state={state} campaign={campaign} />
-        <div className="campaign-outcome-details">
-          <div><span>마지막 변동 도시</span><strong>{cityName}</strong></div>
-          <div><span>플레이 기간</span><strong>{elapsedMonths}개월 · {outcome.year}년 {outcome.month}월</strong></div>
-          <div><span>종료 시 영토</span><strong>{territoryCount} / {Object.keys(state.cities).length}</strong></div>
-          <div><span>도시 획득·상실</span><strong>{taken}곳 · {lost}곳</strong></div>
-          <div><span>전투 승패</span><strong>{wins}승 {losses}패</strong></div>
-          <div><span>합류 장수</span><strong>{recruits}명</strong></div>
+        <div className="campaign-outcome-body">
+          <CampaignOutcomeMap state={state} campaign={campaign} />
+          <div className="campaign-outcome-details">
+            <div><span>마지막 변동 도시</span><strong>{cityName}</strong></div>
+            <div><span>플레이 기간</span><strong>{elapsedMonths}개월 · {outcome.year}년 {outcome.month}월</strong></div>
+            <div><span>종료 시 영토</span><strong>{territoryCount} / {Object.keys(state.cities).length}</strong></div>
+            {chronicle !== undefined && <>
+              <div><span>도시 획득·상실</span><strong>{chronicle.totals.taken}곳 · {chronicle.totals.lost}곳</strong></div>
+              <div><span>전투 승패</span><strong>{chronicle.totals.wins}승 {chronicle.totals.losses}패</strong></div>
+              <div><span>장수 합류</span><strong>{chronicle.totals.recruits}회</strong></div>
+            </>}
+          </div>
         </div>
+        {replay !== undefined && chronicle !== undefined && <ChronicleHighlights replay={replay} records={chronicle} />}
         <div className="campaign-outcome-actions">
-          <button type="button" className="quiet-button" onClick={onReviewReplay} data-testid="review-completed-replay">완료된 판 리플레이 보기</button>
+          <button type="button" className="quiet-button" onClick={onReviewReplay} data-testid="review-completed-replay">연대기·리플레이 보기</button>
           <button type="button" className="quiet-button" onClick={onDownloadReplay} data-testid="download-completed-replay">JSON 내려받기</button>
           <button ref={newGameButtonRef} className="turn-button campaign-new-game" type="button" onClick={onNewGame} data-testid="campaign-new-game">새 게임</button>
         </div>
@@ -2630,6 +2634,19 @@ function CampaignOutcomeMap({ state, campaign }: { state: GameState; campaign: C
 }
 
 function ReplayView({ replay, step, onStep, state }: { replay: ReplayDocument; step: number; onStep: (step: number) => void; state: GameState }) {
+  const [mode, setMode] = useState<"chronicle" | "commands">("chronicle");
+  return <div className="replay-layout" data-testid="replay-viewer" data-state="reviewing">
+    <div className="replay-navigation" role="group" aria-label="캠페인 기록">
+      <button type="button" className="quiet-button small" aria-pressed={mode === "chronicle"} onClick={() => setMode("chronicle")} data-testid="replay-show-chronicle">캠페인 연대기</button>
+      <button type="button" className="quiet-button small" aria-pressed={mode === "commands"} onClick={() => setMode("commands")} data-testid="replay-show-commands">명령 리플레이</button>
+    </div>
+    {mode === "chronicle"
+      ? <div className="replay-view"><ChronicleView replay={replay} step={step} onStep={onStep} /></div>
+      : <ReplayCommands replay={replay} step={step} onStep={onStep} state={state} />}
+  </div>;
+}
+
+function ReplayCommands({ replay, step, onStep, state }: { replay: ReplayDocument; step: number; onStep: (step: number) => void; state: GameState }) {
   const viewRef = useRef<HTMLDivElement>(null);
   const rows = replay.commands;
   const eventsByCommand = useMemo(() => {
@@ -2645,7 +2662,7 @@ function ReplayView({ replay, step, onStep, state }: { replay: ReplayDocument; s
     if (step === 0) viewRef.current?.scrollTo({ top: 0 });
     else viewRef.current?.querySelector('[data-state="selected"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [replay, step]);
-  return <div ref={viewRef} className="replay-view" data-testid="replay-viewer" data-state="reviewing">
+  return <div ref={viewRef} className="replay-view">
       <div className="replay-cover"><span className="replay-glyph">回</span><div><p className="eyebrow">시드 {replay.seed} · {campaignCatalog.get(replay.scenarioId)?.scenario.title ?? replay.scenarioId}</p><h3>{state.year}년 {state.month}월 · {state.phase === "battle" ? "전투" : state.phase === "event" ? "사건" : state.phase === "ended" ? "캠페인 종료" : "전략"}</h3><p>현재 단계의 명령과 상태 스냅샷을 확인합니다.</p></div></div>
       <div className="replay-timeline">{rows.length === 0 ? <p className="empty-inline">저장된 명령이 없습니다.</p> : rows.map((entry, index) => {
         const events = eventsByCommand.get(entry.index);
