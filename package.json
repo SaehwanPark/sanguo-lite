@@ -17,7 +17,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test packages/core/test/*.test.mjs packages/data/test/*.test.mjs packages/mcp/test/*.test.mjs packages/web/test/*.test.mjs",
+    "test": "npm run build && node --test packages/core/test/*.test.mjs packages/data/test/*.test.mjs packages/mcp/test/*.test.mjs packages/web/test/*.test.mjs test/*.test.mjs",
+    "usage:gate": "node scripts/usage-gate.mjs",
     "validate:data": "npm run build && node scripts/validate-data.mjs",
     "mcp": "npm run build && node dist/packages/mcp/src/server.js"
   },
