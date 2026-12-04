@@ -120,7 +120,7 @@ export function projectChronicle(replay: ReplayDocument) {
           if (event.winnerFactionId === player || event.loserFactionId === player) {
             if (event.winnerFactionId === player) totals.wins += 1;
             else totals.losses += 1;
-            if (!capturedCity || majorDefense) entries.push(resolution);
+            if (!capturedCity || majorDefense || event.loserFactionId === player) entries.push(resolution);
           }
           break;
         }
@@ -175,6 +175,12 @@ export function projectChronicle(replay: ReplayDocument) {
           break;
         case "truceExpired":
           if (event.factionA === player || event.factionB === player) entries.push(entry(2));
+          break;
+        case "eventChoiceResolved":
+          entries.push(entry(2));
+          break;
+        case "advisorDecisionResolved":
+          if (event.factionId === player) entries.push(entry(1));
           break;
         case "capitalRelocated":
         case "factionEliminated":
