@@ -3399,15 +3399,18 @@ function greedyCityAction(
     }
   };
   const isApCourtAi = state.campaignRules.advisorCourt !== undefined && city.actionPoints !== undefined && city.factionId !== state.playerFactionId;
-  const recruitCap = isApCourtAi
-    ? (state.difficulty === "easy" ? 5_500 : state.difficulty === "normal" ? 9_500 : 13_500)
+  const supplyEconomy = state.supplyEconomyRulesVersion === 1;
+  const supply = MODELING_CONFIG.economy.supplyEconomy;
+  const ownCities = Object.values(state.cities).filter((owned) => owned.factionId === city.factionId);
+  const crisis = supplyEconomy && pressure > city.troops * supply.emergencyPressureRatio
+    && (city.id === faction.capitalCityId || ownCities.length <= supply.emergencyCityCount);
+  const recruitCap = crisis ? supply.emergencyGarrisonCap : isApCourtAi
+    ? (state.difficulty === "easy" ? 5_500 : state.difficulty === "normal" ? (supplyEconomy ? supply.normalAiGarrisonCap : 9_500) : 13_500)
     : (pressure > 0 && policy === "arm" ? 17_500 : 15_500);
   const transportCap = isApCourtAi
     ? (state.difficulty === "easy" ? 9_000 : state.difficulty === "normal" ? 22_000 : 25_000)
     : 27_000;
-  const totalFactionMaintenance = Object.values(state.cities)
-    .filter((owned) => owned.factionId === city.factionId)
-    .reduce((sum, owned) => sum + Math.ceil(owned.troops / 10), 0);
+  const totalFactionMaintenance = ownCities.reduce((sum, owned) => sum + Math.ceil(owned.troops / 10), 0);
   const richReserves = faction.gold >= 3_000 && faction.food >= Math.max(25_000, totalFactionMaintenance * 3);
   const interiorSupport = pressure === 0 && policy !== "stabilize" ? (richReserves ? 9_000 : 5_000) : 4_000;
   const desired = Math.max(interiorSupport, Math.min(recruitCap, pressure * 1.15 + 2_000));
@@ -3434,13 +3437,13 @@ function greedyCityAction(
     ? undefined
     : listRecruitableTroopCounts(state, city.id, city.factionId)
       .filter((value) => value <= 4_000 && city.troops + value <= desired + 1_000
-        && faction.gold - value >= 300
-        && faction.food - 2 * value >= Math.max(1_000, Math.ceil((totalFactionMaintenance + value / 10) * 1.2)))
+        && faction.gold - value >= (crisis ? 0 : 300)
+        && faction.food - 2 * value >= Math.max(1_000, Math.ceil((totalFactionMaintenance + value / 10) * (crisis ? 1 : 1.2))))
       .at(-1);
   if (count !== undefined) {
     const moralePenalty = Math.max(0, (55 - city.morale) * 0.4);
     offer({ type: "recruitTroops", cityId: city.id, count },
-      (86 + 55 * Math.max(0, desired - city.troops) / desired - moralePenalty) * profile.reserves * (policy === "stabilize" ? 0.85 : 1.12));
+      (86 + (crisis ? supply.emergencyRecruitScoreBonus : 0) + 55 * Math.max(0, desired - city.troops) / desired - moralePenalty) * profile.reserves * (policy === "stabilize" ? 0.85 : 1.12));
   }
   const minRelayThreshold = !isApCourtAi && city.actionPoints !== undefined ? 5_000 : 7_000;
   const minInteriorReserve = !isApCourtAi && city.actionPoints !== undefined ? 2_000 : 4_000;

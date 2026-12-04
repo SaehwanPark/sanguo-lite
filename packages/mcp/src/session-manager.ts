@@ -110,6 +110,7 @@ export class GameSessionManager {
       simulationModelingRulesVersion: 2,
       advisorBalanceRulesVersion: 4,
       nestedCommandRulesVersion: 1,
+      ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -345,7 +346,7 @@ export class GameSessionManager {
       return { ok: false, error: `Replay references unknown active faction '${replay.activeFactionId}'.` };
     }
 
-    let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay));
+    let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay), replay.supplyEconomyRulesVersion === 1);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -517,6 +518,7 @@ const replaySchema = z.object({
   battleObjectiveRulesVersion: z.literal(1).optional(),
   simulationModelingRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   nestedCommandRulesVersion: z.literal(1).optional(),
+  supplyEconomyRulesVersion: z.literal(1).optional(),
   advisorBalanceRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),

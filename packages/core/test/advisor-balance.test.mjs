@@ -251,3 +251,25 @@ test("advisorBalanceConfigForReplay keeps historical profiles stable and maps ve
   assert.ok(current.levers.mid.attackMarginNoise > current.levers.high.attackMarginNoise);
 });
 
+
+test("versioned food storage spoils surplus and charges the increased garrison upkeep", async () => {
+  const { readCampaignCatalog } = await import("../../../dist/packages/data/src/catalog-node.js");
+  const { scenario } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const initial = createInitialState(scenario, "fac_cao");
+  const player = initial.factions.fac_cao;
+  const state = { ...initial, factions: { ...initial.factions, fac_cao: { ...player, food: 1_000_000 } } };
+  const result = settleMonthlyEconomy(state, ["fac_cao"]);
+  const event = result.events.find(({ type }) => type === "monthlySettlement");
+  assert.ok(event.spoiledFood > 0);
+  const capacity = Object.values(result.state.cities).filter((city) => city.factionId === player.id)
+    .reduce((total, city) => total + (city.isSupplied ? 10_000 : 3_000), 0);
+  assert.equal(result.state.factions.fac_cao.food, capacity);
+  assert.equal(result.state.factions.fac_cao.food, state.factions.fac_cao.food + event.foodIncome - event.maintenance - event.spoiledFood);
+
+  const { supplyEconomyRulesVersion: _version, ...oldState } = state;
+  const old = settleMonthlyEconomy(oldState, ["fac_cao"]);
+  const oldEvent = old.events.find(({ type }) => type === "monthlySettlement");
+  assert.ok(oldEvent.maintenance < event.maintenance);
+  assert.equal(oldEvent.spoiledFood, undefined);
+  assert.ok(old.state.factions.fac_cao.food > 1_000_000);
+});

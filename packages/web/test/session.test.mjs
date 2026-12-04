@@ -566,3 +566,19 @@ test("interactive court asks about a major march even after using the quarter's 
   assert.notEqual(declined.session.state.pendingDecision?.order?.targetCityId, proposed.targetCityId);
   await auditBrowserReplay(declined.session.replay);
 });
+
+test("new supply-economy replays cap stockpiles while legacy sessions retain their original settlement", async () => {
+  const { scenario: realm, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  for (const enabled of [false, true]) {
+    let browser = await createBrowserSession(realm, source, 809, "fac_cao", undefined, "normal", undefined, enabled);
+    assert.equal(browser.replay.supplyEconomyRulesVersion, enabled ? 1 : undefined);
+    assert.equal(browser.state.supplyEconomyRulesVersion, enabled ? 1 : undefined);
+    browser = apply(browser, { type: "dismissAdvisor" }).session;
+    const close = apply(browser, { type: "endTurn" });
+    assert.ok(close.events.some(({ type }) => type === "monthlySettlement"));
+    const replay = close.session.replay;
+    const restored = await restoreBrowserSession(realm, source, replay);
+    assert.deepEqual(restored?.state, close.session.state);
+    await auditBrowserReplay(replay);
+  }
+});

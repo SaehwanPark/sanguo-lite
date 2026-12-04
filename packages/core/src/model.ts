@@ -376,6 +376,7 @@ export interface AdvisorQuarter {
 }
 
 export interface GameState {
+  readonly supplyEconomyRulesVersion?: 1;
   readonly difficulty?: CampaignDifficulty;
   readonly scenarioId: ScenarioId;
   readonly year: number;
@@ -769,6 +770,7 @@ export type DomainEvent =
       readonly foodIncome: number;
       readonly maintenance: number;
       readonly foodShortage: number;
+      readonly spoiledFood?: number;
       readonly troopAttrition: number;
     }
   | {

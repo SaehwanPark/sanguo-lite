@@ -105,6 +105,17 @@ export function monthlyIncomeForCity(
   };
 }
 
+function storageForCity(isSupplied: boolean): number {
+  const config = MODELING_CONFIG.economy.supplyEconomy;
+  return isSupplied ? config.suppliedCityStorage : config.isolatedCityStorage;
+}
+
+export function foodStorageCapacity(state: GameState, factionId: FactionId): number | null {
+  if (state.supplyEconomyRulesVersion !== 1) return null;
+  return Object.values(state.cities).reduce((total, city) =>
+    total + (city.factionId === factionId ? storageForCity(city.isSupplied) : 0), 0);
+}
+
 export function settleMonthlyEconomy(
   state: GameState,
   factionIds = Object.keys(state.factions).sort(),
@@ -114,9 +125,9 @@ export function settleMonthlyEconomy(
   const cities = { ...state.cities };
   const factions = { ...state.factions };
   const events: DomainEvent[] = [];
-  const garrisonMultiplier = simulationModelingRules
-    ? MODELING_CONFIG.economy.standingArmyMaintenance.garrisonMultiplier
-    : 1;
+  const supplyEconomy = state.supplyEconomyRulesVersion === 1;
+  const garrisonMultiplier = supplyEconomy ? MODELING_CONFIG.economy.supplyEconomy.garrisonMultiplier
+    : simulationModelingRules ? MODELING_CONFIG.economy.standingArmyMaintenance.garrisonMultiplier : 1;
   const supportsDifficulty = simulationModelingRules && state.campaignRules.strategyBriefing === "lookahead" && state.difficulty !== undefined;
   for (const factionId of factionIds) {
     const faction = factions[factionId]!;
@@ -151,6 +162,11 @@ export function settleMonthlyEconomy(
       foodIncome = Math.floor(foodIncome * aiIncomeScale);
     }
     const availableFood = faction.food + foodIncome;
+    const netFood = Math.max(0, availableFood - maintenance);
+    const capacity = supplyEconomy
+      ? supplied.size * storageForCity(true) + (ownedCities.length - supplied.size) * storageForCity(false)
+      : Number.POSITIVE_INFINITY;
+    const spoiledFood = Math.max(0, netFood - capacity);
     const foodShortage = Math.max(0, maintenance - availableFood);
     let troopAttrition = 0;
     for (const city of ownedCities) {
@@ -165,11 +181,11 @@ export function settleMonthlyEconomy(
     factions[faction.id] = {
       ...faction,
       gold: faction.gold + goldIncome,
-      food: Math.max(0, availableFood - maintenance),
+      food: netFood - spoiledFood,
     };
     events.push({
       type: "monthlySettlement", factionId: faction.id, goldIncome, foodIncome,
-      maintenance, foodShortage, troopAttrition,
+      maintenance, foodShortage, troopAttrition, ...(spoiledFood > 0 ? { spoiledFood } : {}),
     });
   }
   return { state: { ...state, cities, factions }, events };

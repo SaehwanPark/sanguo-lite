@@ -46,6 +46,7 @@ export interface ReplayDocument {
   /** Absent or 1 keeps the 1.23.0 advisor profile. 2 is 1.24.0, 3 is 1.25.0, 4 is 1.26.0. */
   readonly advisorBalanceRulesVersion?: 1 | 2 | 3 | 4;
   readonly nestedCommandRulesVersion?: 1;
+  readonly supplyEconomyRulesVersion?: 1;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];

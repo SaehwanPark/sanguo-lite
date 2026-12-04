@@ -21,6 +21,7 @@ export interface MonthOutcomeSummary {
   readonly foodChange: number;
   readonly foodIncome: number;
   readonly maintenance: number;
+  readonly spoiledFood: number;
   readonly outcome: string;
   readonly otherFactionBattles: number;
   readonly otherFactionOrders: number;
@@ -185,9 +186,9 @@ export function summarizeDomainEvent(
     const factionBefore = stateBefore?.factions[event.factionId];
     const factionAfter = stateAfter?.factions[event.factionId];
     const foodChange = factionBefore === undefined || factionAfter === undefined
-      ? event.foodIncome - event.maintenance
+      ? event.foodIncome - event.maintenance - (event.spoiledFood ?? 0)
       : factionAfter.food - factionBefore.food;
-    return `${factionName(event.factionId)} · 금 ${signed(event.goldIncome)} · 군량 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)} · 유지비 ${signed(-event.maintenance)})`;
+    return `${factionName(event.factionId)} · 금 ${signed(event.goldIncome)} · 군량 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)} · 유지비 ${signed(-event.maintenance)}${event.spoiledFood ? ` · 부패 ${signed(-event.spoiledFood)}` : ""})`;
   }
   if (event.type === "battleStarted") {
     return `${factionName(event.attackerFactionId)} · ${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)} · ${formatNumber(event.attackerTroops)} vs ${formatNumber(event.defenderTroops)}명`;
@@ -371,6 +372,7 @@ export function latestMonthOutcome(replay: ReplayDocument): MonthOutcomeSummary 
     foodChange: settlementFoodChange(replay, settlement, stateAfter, playerFaction.id, settlement.event),
     foodIncome: settlement.event.foodIncome,
     maintenance: settlement.event.maintenance,
+    spoiledFood: settlement.event.spoiledFood ?? 0,
     outcome: outcomeParts.length === 0 ? "전투·영토 변화 없음" : outcomeParts.slice(0, 2).join(" · "),
     otherFactionBattles: monthEvents.filter(({ event }) => event.type === "battleResolved"
       && event.winnerFactionId !== playerFaction.id && event.loserFactionId !== playerFaction.id).length,

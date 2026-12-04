@@ -3,7 +3,7 @@ import { advisorActive } from "../../core/src/advisor-court.js";
 import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard } from "./AdvisorCourt.js";
 import { cityActionCost, cityActionError, cityActionPoints, diminishingImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
 import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
-import { cityAdministrativeEfficiency } from "../../core/src/economy.js";
+import { cityAdministrativeEfficiency, foodStorageCapacity } from "../../core/src/economy.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { BattleId, BattleState, BattleSummary, CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId, HexCoordinate } from "../../core/src/model.js";
 import { coordinateKey, findVictoryObjective, hexDistance, isTacticalOutpost } from "../../core/src/battle-map.js";
@@ -684,6 +684,7 @@ export function App() {
     && combatFx.battleId === displayedState?.battle?.id ? combatFx : null;
   const selectedCity = state?.cities[selectedCityId] ?? (state === null ? undefined : Object.values(state.cities).find((city) => city.factionId === state.playerFactionId));
   const playerFaction = state?.factions[state.playerFactionId];
+  const foodCapacity = state === null ? null : foodStorageCapacity(state, state.playerFactionId);
   const courtEnabled = liveState?.campaignRules.advisorCourt !== undefined && pageMode === "game";
   const advisorRunning = courtEnabled && liveState !== null && advisorActive(liveState);
   const advisorDecision = pageMode === "game" ? liveState?.pendingDecision : null;
@@ -1464,7 +1465,10 @@ export function App() {
             <div className="month-readout"><span className="status-dot" />{state ? `${state.year}년 ${state.month}월` : "불러오는 중"}</div>
             <div className="resource-pair">
               <span className="resource-item"><span className="resource-symbol gold">금</span>{formatNumber(playerFaction?.gold ?? 0)}</span>
-              <span className="resource-item"><span className="resource-symbol food">군량</span>{formatNumber(playerFaction?.food ?? 0)}</span>
+              <span className="resource-item" title={foodCapacity === null ? undefined : `현재 도시의 월말 군량 저장 한도 ${formatNumber(foodCapacity)}`}>
+                <span className="resource-symbol food">군량</span>{formatNumber(playerFaction?.food ?? 0)}
+                {foodCapacity !== null && <small> / {formatNumber(foodCapacity)}</small>}
+              </span>
             </div>
             <div className="territory-count">영토 <strong>{factionCityCount}</strong></div>
           </div>
@@ -1682,7 +1686,7 @@ export function App() {
           </div>
           {monthOutcome !== null && <div className="month-outcome" data-testid="month-outcome" data-state="latest">
             <strong>{monthOutcome.year}년 {monthOutcome.month}월 결산 · {monthOutcome.factionName}</strong>
-            <span>금 {formatSigned(monthOutcome.goldChange)} (정산 수입 +{formatNumber(monthOutcome.goldIncome)}) · 군량 순증 {formatSigned(monthOutcome.foodChange)} (수입 +{formatNumber(monthOutcome.foodIncome)} · 유지비 −{formatNumber(monthOutcome.maintenance)})</span>
+            <span>금 {formatSigned(monthOutcome.goldChange)} (정산 수입 +{formatNumber(monthOutcome.goldIncome)}) · 군량 순증 {formatSigned(monthOutcome.foodChange)} (수입 +{formatNumber(monthOutcome.foodIncome)} · 유지비 −{formatNumber(monthOutcome.maintenance)}{monthOutcome.spoiledFood > 0 && ` · 부패 −${formatNumber(monthOutcome.spoiledFood)}`})</span>
             <span>금 지출 · 징병 {formatNumber(monthOutcome.spend.recruitment)} · 개발 {formatNumber(monthOutcome.spend.development)} · 외교 {formatNumber(monthOutcome.spend.diplomacy)} · 기타 {formatNumber(monthOutcome.spend.other)}</span>
             <span>출진 {monthOutcome.marches}회 · {monthOutcome.outcome}</span>
             {historyScope === "own" && <span>타 세력 명령 {monthOutcome.otherFactionOrders}건 · 타 세력 간 전투 {monthOutcome.otherFactionBattles}건</span>}
