@@ -12,6 +12,7 @@ export { isPlayerInvolvedBattleSummary, summarizeBattleEnd } from "./battle-summ
 import { ADVISOR_BALANCE_CONFIG, advisorBalanceConfigForReplay, resolveDecisionProfile, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, requiresMarchApproval, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
 import { courtDirectiveAllows, courtDirectiveFor, validCourtDirective } from "./court-directive.js";
+import { recordRecaptureMemory } from "./recapture-memory.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining,  resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier } from "./city-actions.js";
 import { analyzeEnvelopment, coordinateKey, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
@@ -699,6 +700,7 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
 }
 
 export interface StepGameOptions {
+  readonly recaptureMemory?: boolean;
   readonly diplomacyRetryCooldown?: boolean;
   readonly prisonerLoyaltyRules?: boolean;
   readonly battleObjectiveRules?: boolean;
@@ -714,6 +716,7 @@ type RuleSet = Required<StepGameOptions>;
 
 function resolveRules(options: StepGameOptions): RuleSet {
   return {
+    recaptureMemory: options.recaptureMemory === true,
     diplomacyRetryCooldown: options.diplomacyRetryCooldown !== false,
     prisonerLoyaltyRules: options.prisonerLoyaltyRules !== false,
     battleObjectiveRules: options.battleObjectiveRules !== false,
@@ -733,7 +736,8 @@ export function stepGame(
   options: StepGameOptions = {},
 ): StepGameResult {
   const rules = resolveRules(options);
-  return recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules);
+  const result = recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules);
+  return rules.recaptureMemory ? recordRecaptureMemory(state, result) : result;
 }
 
 /** Returns the same rejection as execution without advancing the caller's state or random stream. */

@@ -113,6 +113,7 @@ export class GameSessionManager {
       advisorBalanceRulesVersion: 4,
       nestedCommandRulesVersion: 1,
       strategicDecisionsRulesVersion: 1,
+      recaptureMemoryRulesVersion: 1,
       ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
       commands: [],
       domainEvents: [],
@@ -536,6 +537,7 @@ const replaySchema = z.object({
   nestedCommandRulesVersion: z.literal(1).optional(),
   supplyEconomyRulesVersion: z.literal(1).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
+  recaptureMemoryRulesVersion: z.literal(1).optional(),
   advisorBalanceRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),

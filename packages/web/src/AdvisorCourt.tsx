@@ -4,6 +4,7 @@ import { estimateMarchStrength } from "../../core/src/automation.js";
 import { assessStrategyPolicies } from "../../core/src/strategy.js";
 import type { StepGameOptions } from "../../core/src/game.js";
 import { strategistEligible } from "../../core/src/advisor-court.js";
+import { recaptureTarget } from "../../core/src/recapture-memory.js";
 import type { AdvisorDecisionOrder, AdvisorStyle, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
 import { advisorStyleLabels, describeCourtDirective, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
 import { CourtDirectiveEditor } from "./CourtDirectiveEditor.js";
@@ -32,6 +33,7 @@ export function AdvisorCourt({ state, disabled, advancing, apply, candidateRef }
   const [selected, setSelected] = useState<GeneralId | null>(null);
   const choice = eligible.find(({ id }) => id === selected) ?? eligible[0];
   const quarter = state.quarterlyBriefing;
+  const remembered = recaptureTarget(state);
   const cooldown = faction.advisorCooldownTurns ?? 0;
   return <section className="strategy-briefing advisor-court" data-testid="advisor-court" data-state={advisor === undefined ? "manual" : "delegated"}>
     <div className="subsection-heading"><span>{advisor === undefined ? "직접 조종 (친정)" : `책사 위임 · ${advisor.name}`}</span>
@@ -53,6 +55,7 @@ export function AdvisorCourt({ state, disabled, advancing, apply, candidateRef }
     </div>
     {cooldown > 0 && <p className="muted-note">재임명까지 {cooldown}개월</p>}
     <CourtDirectiveEditor state={state} applied={faction.courtDirective} disabled={disabled} advancing={advancing} apply={apply} />
+    {remembered !== undefined && <p className="muted-note" data-testid="recapture-memory">책사의 탈환 검토 · {state.cities[remembered.cityId]?.name}</p>}
     <section className="quarterly-brief" aria-label="분기 보고" data-testid="quarterly-briefing" data-state={quarter === undefined ? "waiting" : "reported"} aria-live="polite">
       {quarter === undefined ? <small>분기 보고는 3개월마다 갱신됩니다.</small> : <>
         <strong>{quarter.year}년 {quarter.month}월 분기 보고</strong>
@@ -170,10 +173,11 @@ export function describeAdvisorDecision(current: GameState, order: AdvisorDecisi
       const source = state.cities[order.sourceCityId];
       const target = state.cities[order.targetCityId];
       const estimate = estimateMarchStrength(state, order);
+      const remembered = recaptureTarget(state)?.cityId === order.targetCityId ? "최근 잃은 거점의 탈환 · " : "";
       const committedFromSource = order.troops - (order.reinforcements?.reduce((sum, entry) => sum + entry.troops, 0) ?? 0);
       return {
         order: `${source?.name} → ${target?.name} · ${number.format(order.troops)}명 출진`,
-        reason: `적 주둔 병력 ${number.format(target?.troops ?? 0)}명${estimate === null || intellect < 90 ? "" : ` · 관측 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`}`,
+        reason: `${remembered}적 주둔 병력 ${number.format(target?.troops ?? 0)}명${estimate === null || intellect < 90 ? "" : ` · 관측 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`}`,
         cost: `군량 ${number.format(estimateMarchFoodCost(state, order.sourceCityId, order.targetCityId, order.troops, rules.simulationModelingRules !== false))} · 출진 도시 행동력`,
         approved: `${target?.name ?? "상대 거점"}을 확보하기 위해 출진합니다.`,
         risk: `${source?.name ?? "출진 도시"}에 주둔 ${number.format(Math.max(0, (source?.troops ?? 0) - committedFromSource))}명이 남습니다. 교전에서 병력을 잃을 수 있습니다.`,
