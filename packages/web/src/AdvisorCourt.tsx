@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { DIPLOMACY_COST, estimateMarchFoodCost, previewGeneralRecruitment, previewNegotiation } from "../../core/src/game.js";
+import { DIPLOMACY_COST, estimateMarchFoodCost, planStrategyPolicy, previewGeneralRecruitment, previewNegotiation, strategyAdvisor } from "../../core/src/game.js";
 import { estimateMarchStrength } from "../../core/src/automation.js";
 import { assessStrategyPolicies } from "../../core/src/strategy.js";
 import type { StepGameOptions } from "../../core/src/game.js";
@@ -163,51 +163,73 @@ export function AdvisorDelegationCard({
 
 export function describeAdvisorDecision(current: GameState, order: AdvisorDecisionOrder, rules: StepGameOptions = {}) {
   const state = { ...current, pendingDecision: null };
+  const intellect = strategyAdvisor(state, state.playerFactionId)?.stats.intellect ?? 0;
   const targetName = "targetFactionId" in order ? state.factions[order.targetFactionId]?.name ?? "상대 세력" : "";
   switch (order.type) {
     case "march": {
       const source = state.cities[order.sourceCityId];
       const target = state.cities[order.targetCityId];
       const estimate = estimateMarchStrength(state, order);
+      const committedFromSource = order.troops - (order.reinforcements?.reduce((sum, entry) => sum + entry.troops, 0) ?? 0);
       return {
         order: `${source?.name} → ${target?.name} · ${number.format(order.troops)}명 출진`,
-        reason: `적 주둔 병력 ${number.format(target?.troops ?? 0)}명${estimate === null ? "" : ` · 병력·훈련·사기를 반영한 양군 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`}`,
-        approved: `군량 ${number.format(estimateMarchFoodCost(state, order.sourceCityId, order.targetCityId, order.troops, rules.simulationModelingRules !== false))}을 써서 출진합니다.`,
-            declined: "제안한 도시에 출진하지 않고 다음 명령을 검토합니다.",
+        reason: `적 주둔 병력 ${number.format(target?.troops ?? 0)}명${estimate === null || intellect < 90 ? "" : ` · 관측 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`}`,
+        cost: `군량 ${number.format(estimateMarchFoodCost(state, order.sourceCityId, order.targetCityId, order.troops, rules.simulationModelingRules !== false))} · 출진 도시 행동력`,
+        approved: `${target?.name ?? "상대 거점"}을 확보하기 위해 출진합니다.`,
+        risk: `${source?.name ?? "출진 도시"}에 주둔 ${number.format(Math.max(0, (source?.troops ?? 0) - committedFromSource))}명이 남습니다. 교전에서 병력을 잃을 수 있습니다.`,
+        declined: "제안한 도시에 출진하지 않고 나머지 월 명령을 검토합니다.",
       };
     }
     case "negotiate": {
       const preview = previewNegotiation(state, order.targetFactionId, order.objective, rules.simulationModelingRules !== false);
       return {
-        order: `${targetName}에 ${order.objective === "alliance" ? "동맹" : "휴전"} 제안 · 금 ${DIPLOMACY_COST}`,
-        reason: preview.available ? [preview.reasonTags?.join(" · "), `성공 가능성 ${preview.successChance}%`].filter(Boolean).join(" · ") : "현재 교섭 조건을 확인하세요.",
+        order: `${targetName}에 ${order.objective === "alliance" ? "동맹" : "휴전"} 제안`,
+        reason: preview.available && intellect >= 70
+          ? [preview.reasonTags?.join(" · "), intellect >= 90 ? `성공 가능성 ${preview.successChance}%` : ""].filter(Boolean).join(" · ")
+          : "교섭이 성사되면 해당 전선에서 교전을 피할 수 있습니다.",
+        cost: `금 ${DIPLOMACY_COST} · 이번 달 외교 행동`,
         approved: order.objective === "alliance" ? "금을 쓰고 동맹을 제안합니다."
           : `금을 쓰고 ${preview.available && preview.durationMonths !== null ? `${preview.durationMonths}개월 ` : ""}휴전을 제안합니다.`,
+        risk: "교섭이 결렬돼도 금과 외교 행동을 씁니다. 성립한 기간에는 해당 세력으로의 출진이 막힙니다.",
         declined: "금과 이번 달 외교 행동을 보존합니다.",
       };
     }
     case "breakAlliance": return {
-      order: `${targetName}과 동맹 해제 · 금 ${DIPLOMACY_COST}`, reason: "동맹을 해제하면 해당 세력과 교전할 수 있습니다.",
-      approved: "상대와 적대 관계가 됩니다.", declined: "현재 동맹을 유지합니다.",
+      order: `${targetName}과 동맹 해제`, reason: "동맹을 해제하면 해당 세력과 교전할 수 있습니다.",
+      cost: `금 ${DIPLOMACY_COST} · 이번 달 외교 행동`, approved: "상대와 적대 관계가 됩니다.", risk: "상대 병력이 아군 거점으로 출진할 수 있습니다.",
+      declined: "현재 동맹을 유지합니다.",
     };
     case "declareHostility": return {
-      order: `${targetName}에 선전포고 · 금 ${DIPLOMACY_COST}`, reason: "적대 관계가 되어야 상대 도시로 출진할 수 있습니다.",
-      approved: "상대와 적대 관계가 됩니다.", declined: "현재 관계를 유지하고 금을 보존합니다.",
+      order: `${targetName}에 선전포고`, reason: "적대 관계가 되어야 상대 도시로 출진할 수 있습니다.",
+      cost: `금 ${DIPLOMACY_COST} · 이번 달 외교 행동`, approved: "상대와 적대 관계가 됩니다.", risk: "상대 병력이 아군 거점으로 출진할 수 있습니다.",
+      declined: "현재 관계를 유지합니다.",
     };
     case "recruitGeneral": {
       const preview = previewGeneralRecruitment(state, order);
       return {
-        order: `${state.generals[order.generalId]?.name} 등용${preview.ok ? ` · 금 ${preview.terms.gold}` : ""}`,
-        reason: preview.ok ? `${preview.recruiter.name}이 교섭합니다 · 성공 가능성 ${preview.successChance}%` : "장수와 초빙 조건을 확인하세요.",
-        approved: "초빙을 시도합니다. 성공하면 아군 장수가 됩니다.", declined: "초빙을 건너뛰고 금을 보존합니다.",
+        order: `${state.generals[order.generalId]?.name} 등용`,
+        reason: preview.ok ? `${preview.recruiter.name}이 교섭합니다${intellect >= 90 ? ` · 성공 전망 ${preview.successChance}%` : ""}` : "장수와 초빙 조건을 확인하세요.",
+        cost: preview.ok ? `금 ${preview.terms.gold} · 도시와 사신 행동` : "초빙 조건 확인 필요",
+        approved: "초빙을 시도합니다. 성공하면 아군 장수가 됩니다.", risk: "초빙이 결렬돼도 비용을 씁니다.",
+        declined: "초빙을 건너뛰고 금을 보존합니다.",
       };
     }
     case "approveStrategyPolicy": {
       const assessment = assessStrategyPolicies(state, state.playerFactionId, rules.advisorBalanceConfig).find(({ policy }) => policy === order.policy);
+      const plan = planStrategyPolicy(state, state.playerFactionId, order.policy, false, rules.simulationModelingRules !== false, rules.advisorBalanceConfig);
+      const before = state.factions[state.playerFactionId]!;
+      const after = plan.nextState.factions[state.playerFactionId]!;
+      const gains = Object.values(state.cities).filter((city) => city.factionId === before.id).flatMap((city) => {
+        const delta = (plan.nextState.cities[city.id]?.troops ?? 0) - city.troops;
+        return delta > 0 ? [`${city.name} +${number.format(delta)}명`] : [];
+      }).slice(0, 2).join(" · ");
       return {
         order: strategyPolicyLabels[order.policy],
-        reason: assessment === undefined ? "위임 도시의 내정·군비를 조정하는 지침입니다." : describeStrategyForecast(state, assessment),
-        approved: "책사가 선택한 지침으로 위임 도시의 행동력을 씁니다.", declined: "이 지침에 따른 도시 명령을 이번 달 건너뜁니다.",
+        reason: assessment === undefined || intellect < 90 ? "위임 도시에서 당월 지침을 집행합니다." : describeStrategyForecast(state, assessment),
+        cost: `명령 ${plan.commands.length}건 · 금 ${number.format(before.gold - after.gold)} · 군량 ${number.format(before.food - after.food)} · 위임 도시 행동력`,
+        approved: gains === "" ? "내정과 군비에 도시 행동력을 배분합니다." : `집행 예상 주둔 변화 · ${gains}`,
+        risk: "집결과 징병을 우선하면 후방 주둔이나 이번 달 다른 내정에 쓸 자원이 줄어들 수 있습니다.",
+        declined: "제안된 전선 집결을 보류하고 다른 월 명령을 검토합니다.",
       };
     }
   }
@@ -229,7 +251,7 @@ export function AdvisorDecisionDialog({ state, decision, disabled, apply, rules 
     <button className={choice === "approve" || choice === "invite" ? "turn-button" : "quiet-button"} type="button"
       disabled={disabled} data-testid={`advisor-decision-${choice}`} data-state={disabled ? "waiting" : "ready"}
       onClick={() => apply({ type: "advisorDecision", choice })}>{label}</button>;
-  return <dialog ref={dialog} className="event-dialog advisor-decision" aria-labelledby="advisor-decision-title"
+  return <dialog ref={dialog} className={`event-dialog advisor-decision${alternative === null ? "" : " with-alternative"}`} aria-labelledby="advisor-decision-title"
     data-testid="advisor-decision" data-state={decision.kind}
     onCancel={(event) => event.preventDefault()}>
     <h2 id="advisor-decision-title">국운 결재</h2>
@@ -238,16 +260,27 @@ export function AdvisorDecisionDialog({ state, decision, disabled, apply, rules 
       <p>옛 세력에 대한 충성도가 55 이하인 장수는 등용 제안을 받아들입니다.</p>
       <div className="replace-actions">{action("invite", "등용 제안")}{action("release", "석방")}</div>
     </> : preview !== null && <>
-      <section data-testid="advisor-decision-preview">
-        <strong>{preview.order}</strong><p>{preview.reason}</p>
-        <dl><dt>승인</dt><dd>{preview.approved}</dd><dt>보류</dt><dd>{preview.declined}</dd></dl>
-      </section>
-      {alternative !== null && <section data-testid="advisor-decision-alternative-preview">
-        <strong>다른 선택 · {alternative.order}</strong><p>{alternative.reason}</p><p>{alternative.approved}</p>
-      </section>}
-      <div className="replace-actions">{action("approve", "승인")}
-        {decision.alternative !== undefined && action("alternative", "다른 선택 승인")}
+      <div className="advisor-decision-choices">
+        <DecisionPreview preview={preview} heading="책사 추천" testId="advisor-decision-preview" />
+        {alternative !== null && <DecisionPreview preview={alternative} heading="대안" testId="advisor-decision-alternative-preview" />}
+      </div>
+      <p className="muted-note">보류 · {preview.declined}</p>
+      <div className="replace-actions">{action("approve", alternative === null ? "승인" : "추천안 집행")}
+        {decision.alternative !== undefined && action("alternative", "대안 집행")}
         {action("decline", "보류")}</div>
     </>}
   </dialog>;
+}
+
+function DecisionPreview({ preview, heading, testId }: {
+  preview: ReturnType<typeof describeAdvisorDecision>;
+  heading: string;
+  testId: string;
+}) {
+  return <section data-testid={testId}>
+    <span className="eyebrow">{heading}</span>
+    <h3>{preview.order}</h3>
+    {preview.reason !== "" && <p>{preview.reason}</p>}
+    <dl><dt>비용</dt><dd>{preview.cost}</dd><dt>집행</dt><dd>{preview.approved}</dd><dt>위험</dt><dd>{preview.risk}</dd></dl>
+  </section>;
 }
