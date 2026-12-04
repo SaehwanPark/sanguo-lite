@@ -312,7 +312,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .replay-tools .quiet-button { flex: 1; }
 .empty-inline { color: #82908e; font-size: var(--text-small); }
 
-.history-panel { min-width: 0; padding: 11px 16px; overflow: hidden; }
+.history-panel { display: flex; flex-direction: column; min-width: 0; padding: 11px 16px; overflow: hidden; }
 .history-heading { display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 42px; }
 .history-heading.has-month-outcome { grid-template-columns: max-content minmax(185px, .75fr) minmax(0, 1fr) auto; }
 .history-heading.has-frontline-risk { grid-template-columns: max-content minmax(0, 1fr) minmax(160px, .55fr) auto; }
@@ -345,8 +345,8 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .save-status-line button { flex: 0 0 auto; padding: 2px 6px; border: 1px solid rgba(207, 172, 110, .32); border-radius: 6px; background: rgba(207, 172, 110, .08); color: #e3d4ae; font-size: var(--text-small); cursor: pointer; }
 .save-status-failed, .save-status-conflict, .save-status-recovery, .save-status-unavailable { color: #edc28a; }
 .save-status-failed button, .save-status-conflict button { border-color: rgba(231, 173, 116, .48); color: #f0d2a6; }
-.event-list { display: grid; max-height: 100px; overflow-y: auto; gap: 4px 12px; margin: 8px 0 0; padding: 0; list-style: none; }
-.event-row { display: grid; grid-template-columns: 22px 66px minmax(0, 1fr) 39px; align-items: center; gap: 6px; min-width: 0; min-height: 31px; border-top: 1px solid rgba(200, 184, 145, .08); }
+.event-list { display: grid; min-height: 0; max-height: 100px; overflow-y: auto; gap: 4px 12px; margin: 8px 0 0; padding: 0; list-style: none; }
+.event-row { display: grid; grid-template-columns: 22px 88px minmax(0, 1fr) 54px; align-items: center; gap: 6px; min-width: 0; min-height: 31px; border-top: 1px solid rgba(200, 184, 145, .08); }
 .event-index { color: #6f807f; font: var(--text-small) var(--mono); }
 .event-type { overflow: hidden; color: #cdb27a; font-size: var(--text-small); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .event-copy { color: #b8c5bd; font-size: var(--text-support); line-height: 1.35; overflow-wrap: anywhere; }
@@ -601,7 +601,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
   .command-tile { min-height: 110px; padding: 10px; }
   .history-panel { padding: 14px 19px; }
   .event-list { gap: 5px 18px; }
-  .event-row { min-height: 34px; grid-template-columns: 30px 90px minmax(0, 1fr) 48px; }
+  .event-row { min-height: 34px; grid-template-columns: 30px 90px minmax(0, 1fr) 54px; }
   .event-type, .event-copy { font-size: var(--text-small); }
 }
 
