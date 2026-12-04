@@ -6,6 +6,7 @@ import {
   estimateBattleFireCasualties,
   estimateBattleTacticSuccessChance,
   listLegalCommands,
+  stepGame,
 } from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 import { loadScenarioCatalog, GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
@@ -469,4 +470,52 @@ test("canExecuteAutoTick strictly permits auto-tick only for unblocked advisor r
   });
   assert.equal(canExecuteAutoTick(dismissed, manualMode), false);
   assert.equal(canExecuteAutoTick({ ...browser, monthProgress: { aiPolicy: "auto", defensePolicy: "player", factionIndex: 0, remainingCities: null, marched: false, battleCommands: 0 } }, runningMode), false);
+});
+
+
+test("browser restoration and MCP audit preserve both recorded decision rules versions", async () => {
+  const { scenario: realm, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const browser = await createBrowserSession(realm, source, 809, "fac_cao");
+  assert.equal(browser.replay.nestedCommandRulesVersion, 1);
+  const { prisonerLoyaltyRulesVersion, simulationModelingRulesVersion, nestedCommandRulesVersion, ...oldReplay } = browser.replay;
+  const initial = oldReplay.snapshots[0];
+  const order = {
+    type: "march", sourceCityId: "city_beihai", targetCityId: "city_pingyuan",
+    generalId: "gen_zangba", troops: 5_000,
+  };
+  const options = { prisonerLoyaltyRules: false, simulationModelingRules: false, siegeRules: false };
+  const direct = stepGame(initial.state, order, initial.rng, options);
+  assert.equal(direct.ok, true);
+
+  for (const recordedWithFix of [false, true]) {
+    const replay = recordedWithFix ? { ...oldReplay, nestedCommandRulesVersion } : oldReplay;
+    const commands = [
+      { type: "proposeAdvisorDecision", order },
+      { type: "advisorDecision", choice: "approve" },
+    ];
+    const snapshots = [initial];
+    const domainEvents = [];
+    const recorded = commands.map((command, index) => {
+      const { state, rng } = snapshots[index];
+      const result = stepGame(state, command, rng, { ...options, legacyNestedRules: !recordedWithFix });
+      assert.equal(result.ok, true);
+      snapshots.push({ afterCommandCount: index + 1, state: result.nextState, rng: result.nextRng });
+      domainEvents.push(...result.events.map((event) => ({ commandIndex: index, event })));
+      return { index, command, outcome: { ok: true } };
+    });
+
+    const state = snapshots.at(-1).state;
+    if (recordedWithFix) {
+      assert.deepEqual(state.battle, direct.nextState.battle);
+      assert.deepEqual(state.generals, direct.nextState.generals);
+      assert.equal(state.factions.fac_cao.food, direct.nextState.factions.fac_cao.food);
+    } else {
+      assert.equal(state.generals.gen_zangba.loyalty, 96);
+      assert.equal(state.generals.gen_zangba.honoredThisTurn, true);
+    }
+    const document = { ...replay, commands: recorded, snapshots, domainEvents };
+    const restored = await restoreBrowserSession(realm, source, document);
+    assert.deepEqual(restored?.state, state);
+    await auditBrowserReplay(document);
+  }
 });

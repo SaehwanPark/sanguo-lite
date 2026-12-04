@@ -27,7 +27,7 @@ import {
   maximumMarchTroops,
   summarizeBattleEnd,
 } from "../../core/src/game.js";
-import { availableMarchTroops, planMarchCommitment } from "../../core/src/siege-concentration.js";
+import { FORMATION_ROUND_LIMIT, assessBattleAttrition, availableMarchTroops, planMarchCommitment, siegeConcentrationEnabled } from "../../core/src/siege-concentration.js";
 import { compactReplay, siegeRulesActive, type ReplayDocument } from "../../core/src/replay.js";
 import { formatAbsoluteMonth, latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "./history.js";
 import { appearedThisMonth, availableFreeGenerals, campaignAdvisor, cityAdvice, tacticalAdvice, type Advice } from "./advice.js";
@@ -45,6 +45,7 @@ import { RecruitmentPanel } from "./RecruitmentPanel.js";
 import { BattleDeployment, battlefieldLabels } from "./BattleDeployment.js";
 import { battleTerrainDetails, battleTerrainName, battleUnitStatus, CombatEffectOverlay, FireMark, TerrainMark } from "./BattleMarkers.js";
 import { BattleSummaryModal } from "./BattleSummaryModal.js";
+import { attritionRuleCopy, formatAttrition } from "./battle-rules-copy.js";
 import {
   advanceBrowserCommand,
   canExecuteAutoTick,
@@ -1553,7 +1554,7 @@ export function App() {
             {isLoading || state === null ? <LoadingState /> : pageMode === "audit" && activeReplay !== null
               ? <ReplayView replay={activeReplay} step={replayStep} onStep={setReplayStep} state={state} />
               : visibleBattle && displayedState !== null
-                ? <BattleMap key={displayedState.battle?.id} targetAction={targetAction} onApplyTarget={apply} onCancelTarget={() => setTargetMode(null)} advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} fire={visibleFire} combatFx={visibleCombatFx} state={displayedState} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={(id) => { setTargetMode(null); setSelectedGeneralId(id); }} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
+                ? <BattleMap key={displayedState.battle?.id} attritionEnabled={siegeConcentrationEnabled(displayedState, siegeRules)} targetAction={targetAction} onApplyTarget={apply} onCancelTarget={() => setTargetMode(null)} advice={currentBattleAdvice} highlight={turnBeat?.generalIds ?? []} fire={visibleFire} combatFx={visibleCombatFx} state={displayedState} playerColor={playerFaction?.color ?? "#caa66b"} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={(id) => { setTargetMode(null); setSelectedGeneralId(id); }} onSelectTarget={setSelectedBattleTargetGeneralId} onSelectHex={(generalId, destination) => apply({ type: "moveBattleUnit", generalId, destination })} legal={legalCommands} />
                 : viewMode === "map" || state.phase === "event"
                 ? <StrategicMap activeDomesticStep={visibleDomesticStep} advisorPulses={pageMode === "game" ? advisorPulses : null} highlights={mapHighlights} recruits={availableRecruits} activeFactionId={turnBeat?.factionId ?? state.activeFactionId} campaign={liveCampaign} state={state} selectedCityId={selectedCity?.id} onSelect={setSelectedCityId} />
                   : viewMode === "people"
@@ -1624,7 +1625,7 @@ export function App() {
               : visibleBattle && displayedState !== null
                 ? displayedState.battle?.formation?.control === "pending" && !isApplying
                     && (displayedState.battle.attackerFactionId === displayedState.playerFactionId || displayedState.battle.defenderFactionId === displayedState.playerFactionId)
-                  ? <BattleDeployment key={displayedState.battle.id} state={displayedState} apply={apply} />
+                  ? <BattleDeployment key={displayedState.battle.id} attritionEnabled={siegeConcentrationEnabled(displayedState, siegeRules)} state={displayedState} apply={apply} />
                   : <BattleInspector targetAction={targetAction} onTargetMode={(actor, action) => setTargetMode(action === null || displayedState.battle === null ? null : { battle: displayedState.battle.id, actor, action })} advice={currentBattleAdvice} advisor={battleAdvisor} state={displayedState} selectedGeneralId={selectedGeneralId} selectedTargetGeneralId={selectedBattleTargetGeneralId} onSelectActor={setSelectedGeneralId} onSelectTarget={setSelectedBattleTargetGeneralId} legal={legalCommands} apply={apply} />
                 : viewMode === "people"
                   ? <PeopleInspector state={state} cityId={selectedCity?.id} generalId={selectedGeneralId} legal={legalCommands} apply={apply}
@@ -1702,6 +1703,7 @@ export function App() {
       {state !== null && activeBattleSummary !== null && !isSaveDialogOpen && (
         <BattleSummaryModal
           summary={activeBattleSummary.summary}
+          battleSnapshot={activeBattleSummary.battleSnapshot}
           state={state}
           apply={apply}
           busy={isApplying}
@@ -2784,7 +2786,7 @@ function battleTargetActionOf(command: GameCommand): BattleTargetAction | null {
   return command.type === "useBattleTactic" && command.tactic !== "rally" ? command.tactic : null;
 }
 
-function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, onSelectHex, legal, highlight, fire, combatFx, targetAction, onApplyTarget, onCancelTarget }: {
+function BattleMap({ advice, state, attritionEnabled, playerColor, selectedGeneralId, selectedTargetGeneralId, onSelectActor, onSelectTarget, onSelectHex, legal, highlight, fire, combatFx, targetAction, onApplyTarget, onCancelTarget }: {
   targetAction: BattleTargetAction | null;
   onApplyTarget: (command: GameCommand) => void;
   onCancelTarget: () => void;
@@ -2793,6 +2795,7 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
   fire: FireImpact | null;
   combatFx: CombatAnimationEffect | null;
   state: GameState;
+  attritionEnabled: boolean;
   playerColor: string;
   selectedGeneralId: GeneralId | null;
   selectedTargetGeneralId: GeneralId | null;
@@ -2806,6 +2809,7 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
   const [focusedHex, setFocusedHex] = useState<string | null>(null);
   const battle = state.battle;
   if (battle === null) return <LoadingState />;
+  const attrition = attritionEnabled && battle.formation !== undefined ? assessBattleAttrition(battle) : null;
   const { units, actor, target } = battleSelection(state, selectedGeneralId, selectedTargetGeneralId, legal);
   const unitsByHex = new Map(units.map((unit) => [coordinateKey(unit.position), unit]));
   const victoryObjective = findVictoryObjective(battle.formation);
@@ -2857,10 +2861,14 @@ function BattleMap({ advice, state, playerColor, selectedGeneralId, selectedTarg
 
   return (
     <div className="battle-map-wrap" data-testid="battle-map" data-state={isActivePlayer ? "player-turn" : "opponent-turn"} onKeyDown={(event) => { if (event.key === "Escape") onCancelTarget(); }}>
-      <div className="battle-map-meta"><div><span className="battle-round">{String(battle.round).padStart(2, "0")}</span><span><small>ROUND</small><strong>{battle.formation === undefined ? "전술 라운드" : `${battlefieldLabels[battle.formation.kind]} · ${battle.round}/12`}</strong></span></div><div className="battle-frontline"><span>{state.cities[battle.sourceCityId]?.name ?? "출진지"}</span><i /><span>{state.cities[battle.targetCityId]?.name ?? "전장"}</span></div><span className={`state-pill ${isActivePlayer ? "ready" : "muted"}`}>{isActivePlayer ? "아군 차례" : "상대 차례"}</span></div>
+      <div className="battle-map-meta"><div><span className="battle-round">{String(battle.round).padStart(2, "0")}</span><span><small>ROUND</small><strong>{battle.formation === undefined ? "전술 라운드" : `${battlefieldLabels[battle.formation.kind]} · ${battle.round}/${FORMATION_ROUND_LIMIT}`}</strong></span></div><div className="battle-frontline"><span>{state.cities[battle.sourceCityId]?.name ?? "출진지"}</span><i /><span>{state.cities[battle.targetCityId]?.name ?? "전장"}</span></div><span className={`state-pill ${isActivePlayer ? "ready" : "muted"}`}>{isActivePlayer ? "아군 차례" : "상대 차례"}</span></div>
       <div className="battle-victory-bar" data-testid="battle-victory-condition">
-        <strong>승리 조건: 적 전멸 또는 본성 점령</strong>
-        <span>{battle.formation === undefined ? "전투 승리 시 즉시 결산" : "수비 12라운드 버티기 · 전술 거점은 엄폐·사기 이점만 제공"}</span>
+        <strong>적 전멸 또는 본성 점령</strong>
+        {attrition !== null
+          ? <span data-testid="battle-attrition" data-state={attrition.attackerWins ? "capture" : "hold"} title={attritionRuleCopy}>
+            {formatAttrition(attrition)} · {FORMATION_ROUND_LIMIT}라운드 종료 예상 {attrition.attackerWins ? "소모전 함락" : "방어"}
+          </span>
+          : <span>{battle.formation === undefined ? "전투 승리 시 즉시 결산" : `${FORMATION_ROUND_LIMIT}라운드 종료 시 방어`}</span>}
       </div>
       <div className="battle-action-guidance" role="status" aria-live="polite" data-testid="battle-action-guidance">{previewText ?? guidance}{targetAction !== null && <button className="quiet-button" type="button" onClick={onCancelTarget}>대상 지정 취소</button>}</div>
       <svg className="battle-svg" viewBox={battle.formation === undefined ? "0 0 630 408" : "0 0 892 560"} role="group" aria-label="전술 헥스 전장" data-testid="hex-map">

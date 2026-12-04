@@ -9,7 +9,8 @@ import { adjustFactionReputation, applyQuarterlyReputationUpdates, diplomacyMode
 import { MODELING_CONFIG } from "./modeling-config.js";
 import {
   CITY_GARRISON_CAP,
-  attritionFavorsAttacker,
+  FORMATION_ROUND_LIMIT,
+  assessBattleAttrition,
   marchTroopCeiling,
   siegeConcentrationEnabled,
   placeReturningTroops,
@@ -2703,10 +2704,10 @@ function endBattleTurn(state: GameState, rng: RngState, prisonerLoyaltyRules = t
     const routed = resolveRoutedBattle(state, rng, [], prisonerLoyaltyRules, simulationModelingRules);
     if (routed !== null) return routed;
     if (formation.attackerHeld && attackerHolds) return finishFormationBattle(state, rng, [], battle, true, "objective", prisonerLoyaltyRules, simulationModelingRules);
-    if (battle.round >= 12 && siegeConcentrationEnabled(state, siegeRules) && attritionFavorsAttacker(battle)) {
+    if (battle.round >= FORMATION_ROUND_LIMIT && siegeConcentrationEnabled(state, siegeRules) && assessBattleAttrition(battle)?.attackerWins === true) {
       return finishFormationBattle(state, rng, [], battle, true, "attrition", prisonerLoyaltyRules, simulationModelingRules);
     }
-    if (battle.round >= 12) return finishFormationBattle(state, rng, [], battle, false, "timeLimit", prisonerLoyaltyRules, simulationModelingRules);
+    if (battle.round >= FORMATION_ROUND_LIMIT) return finishFormationBattle(state, rng, [], battle, false, "timeLimit", prisonerLoyaltyRules, simulationModelingRules);
   }
   const round = battle.round + 1;
   const units = Object.fromEntries(Object.entries(battle.units).map(([id, unit]) => {

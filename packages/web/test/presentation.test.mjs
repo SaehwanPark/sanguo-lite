@@ -185,8 +185,19 @@ test("presentBattleSummary maps victory, defense, defeat, and carryover headers 
   assert.equal(presentBattleSummary(base, "fac_cao").header, "승리 (본성 점령)");
   assert.equal(presentBattleSummary({ ...base, cause: "routed" }, "fac_cao").header, "승리 (적군 전멸)");
   assert.equal(presentBattleSummary(base, "fac_yuan").header, "패배");
+  const attritionSnapshot = {
+    attackerFactionId: "fac_cao", defenderFactionId: "fac_yuan",
+    initialAttackerTroops: 8_000, initialDefenderTroops: 7_000,
+    units: {
+      attacker: { factionId: "fac_cao", troops: 6_500, morale: 80 },
+      defender: { factionId: "fac_yuan", troops: 5_000, morale: 42 },
+    },
+  };
+  const attrition = presentBattleSummary({ ...base, cause: "attrition" }, "fac_yuan", attritionSnapshot);
+  assert.equal(attrition.header, "패배 (소모전 함락)");
+  assert.match(attrition.territoryStatus, /수비군 손실 28\.57% · 공격군 잔병 1\.3배/);
   assert.equal(presentBattleSummary({ ...base, winnerFactionId: "fac_yuan", loserFactionId: "fac_cao", capturedCity: false, cause: "routed" }, "fac_yuan").header, "방어 성공");
-  assert.equal(presentBattleSummary({ ...base, winnerFactionId: "fac_yuan", loserFactionId: "fac_cao", capturedCity: false, cause: "timeLimit", carriedOver: true, outcomeForAttacker: "carryover" }, "fac_cao").header, "전투 이월 (다음 달 계속)");
+  assert.equal(presentBattleSummary({ ...base, winnerFactionId: "fac_yuan", loserFactionId: "fac_cao", capturedCity: false, cause: "timeLimit", carriedOver: true, outcomeForAttacker: "carryover" }, "fac_cao").header, "12라운드 방어 (다음 달 재교전 가능)");
 });
 
 test("deriveGameControlMode unifies owner, flow, phase and blocks manual auto-tick leaks", async () => {

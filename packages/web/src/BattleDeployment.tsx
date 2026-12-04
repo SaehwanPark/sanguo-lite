@@ -1,9 +1,10 @@
 import { useState } from "preact/hooks";
+import { attritionRuleCopy, defenseRuleCopy } from "./battle-rules-copy.js";
 import type { BattleControl, GeneralId, GameCommand, GameState } from "../../core/src/model.js";
 
 export const battlefieldLabels = { plain: "평야", mountain: "산지", crossing: "도하", fortress: "성채" } as const;
 
-export function BattleDeployment({ state, apply }: { state: GameState; apply: (command: GameCommand) => void }) {
+export function BattleDeployment({ state, apply, attritionEnabled }: { state: GameState; apply: (command: GameCommand) => void; attritionEnabled: boolean }) {
   const battle = state.battle!;
   const { kind, stronghold } = battle.formation!;
   const playerDefends = state.playerFactionId === battle.defenderFactionId;
@@ -21,7 +22,7 @@ export function BattleDeployment({ state, apply }: { state: GameState; apply: (c
   return <section className="context-content" data-testid="battle-deployment">
     <p className="eyebrow">{playerDefends ? "수비전" : "출진"} · {battlefieldLabels[kind]}</p>
     <h3>{state.cities[battle.targetCityId]?.name} 전투 편성</h3>
-    <p className="panel-copy">승리 조건: 적 부대 전멸 또는 수비 측 본성 점령(1라운드 유지). 일반 전술 거점은 엄폐·사기 이점만 제공하며, 수비군은 12라운드를 버티면 승리합니다.</p>
+    <p className="panel-copy">승리 조건: 적 부대 전멸 또는 수비 측 본성 점령(1라운드 유지). 전술 거점은 엄폐·사기 효과를 제공합니다. {defenseRuleCopy} {attritionEnabled && attritionRuleCopy}</p>
     <div className="deployment-armies" aria-label="공격과 수비 병력">
       <div><strong>공격 {battle.initialAttackerTroops.toLocaleString("ko-KR")}명</strong>
         <ul>{units.filter((unit) => unit.factionId === battle.attackerFactionId).map((unit) => <li key={unit.generalId}>
