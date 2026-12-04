@@ -396,6 +396,15 @@
 .march-risk-warning { color: #ffb3a2; font-size: var(--text-support); }
 
 .campaign-introduction ol { padding-inline-start: 1.5em; font-size: var(--text-support); line-height: 1.65; }
+.advisor-decision { max-height: calc(100dvh - 36px); overflow-y: auto; }
+.advisor-decision.with-alternative { width: min(720px, 94vw); }
+.advisor-decision-choices { display: grid; gap: 10px; }
+@media (min-width: 680px) {
+  .advisor-decision.with-alternative .advisor-decision-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.advisor-decision-choices section { padding: 10px 13px; border: 1px solid var(--line); border-radius: 10px; }
+.advisor-decision-choices h3 { margin: 5px 0; color: var(--cream); font-size: var(--text-support); }
+.advisor-decision-choices p { margin: 6px 0; color: var(--muted); font-size: var(--text-small); line-height: 1.45; }
 .advisor-decision dl { display: grid; grid-template-columns: max-content 1fr; gap: 5px 12px; font-size: var(--text-support); }
 .advisor-decision dd { margin: 0; }
 .roster-controls select { background: var(--ink); color: var(--cream); border: 1px solid var(--line-strong); border-radius: 5px; }

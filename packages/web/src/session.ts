@@ -185,6 +185,7 @@ export async function createBrowserSession(
     simulationModelingRulesVersion: 2,
     advisorBalanceRulesVersion: 4,
     nestedCommandRulesVersion: 1,
+    strategicDecisionsRulesVersion: 1,
     ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
     commands: [],
     domainEvents: [],
@@ -322,7 +323,8 @@ export function* advanceBrowserCommand(
   while (true) {
     const progress = current.monthProgress;
     const month = continueMonth && progress !== null
-      ? nextMonthCommand(current.state, progress, undefined, siegeRulesActive(current.replay.simulationModelingRulesVersion))
+      ? nextMonthCommand(current.state, progress, undefined, siegeRulesActive(current.replay.simulationModelingRulesVersion),
+        current.replay.strategicDecisionsRulesVersion === 1)
       : null;
     const next = month?.command ?? (continueMonth ? null
       : nextRequestedAutoBattleCommand(current.state) ?? nextPlayerBattleCommand(current.state) ?? nextOpponentBattleCommand(current.state));
@@ -883,6 +885,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.advisorBalanceRulesVersion === undefined || replay.advisorBalanceRulesVersion === 1 || replay.advisorBalanceRulesVersion === 2 || replay.advisorBalanceRulesVersion === 3 || replay.advisorBalanceRulesVersion === 4)
     && (replay.nestedCommandRulesVersion === undefined || replay.nestedCommandRulesVersion === 1)
     && (replay.supplyEconomyRulesVersion === undefined || replay.supplyEconomyRulesVersion === 1)
+    && (replay.strategicDecisionsRulesVersion === undefined || replay.strategicDecisionsRulesVersion === 1)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)
