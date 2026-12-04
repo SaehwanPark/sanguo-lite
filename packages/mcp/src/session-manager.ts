@@ -15,7 +15,7 @@ import type {
   ScenarioData,
 } from "../../core/src/model.js";
 import { campaignDifficulties, recruitmentTerms, strategyPolicies } from "../../core/src/model.js";
-import { compactReplay, modelingRulesActive, replayBalanceConfig, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
+import { compactReplay, replayBalanceConfig, replayStepOptions, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 
 export interface ScenarioAsset {
   readonly scenario: ScenarioData;
@@ -109,6 +109,7 @@ export class GameSessionManager {
       battleObjectiveRulesVersion: 1,
       simulationModelingRulesVersion: 2,
       advisorBalanceRulesVersion: 4,
+      nestedCommandRulesVersion: 1,
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -235,14 +236,7 @@ export class GameSessionManager {
 
   private recordCommand(session: GameSession, command: GameCommand): AppliedCommand {
     const commandIndex = session.replay.commands.length;
-    const result = stepGame(session.state, command, session.rng, {
-      diplomacyRetryCooldown: session.replay.diplomacyRetryRulesVersion === 1,
-      prisonerLoyaltyRules: session.replay.prisonerLoyaltyRulesVersion === 1,
-      battleObjectiveRules: session.replay.battleObjectiveRulesVersion === 1,
-      simulationModelingRules: modelingRulesActive(session.replay.simulationModelingRulesVersion),
-      siegeRules: siegeRulesActive(session.replay.simulationModelingRulesVersion),
-      advisorBalanceConfig: replayBalanceConfig(session.replay),
-    });
+    const result = stepGame(session.state, command, session.rng, replayStepOptions(session.replay));
     const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
     session.replay.commands.push({ index: commandIndex, command, outcome });
     if (result.ok) {
@@ -373,18 +367,12 @@ export class GameSessionManager {
     }
     const checkpoints = new Map(replay.snapshots.map((snapshot) => [snapshot.afterCommandCount, snapshot]));
     const reproducedEvents: ReplayEvent[] = [];
+    const rules = replayStepOptions(replay);
     for (const [index, recorded] of replay.commands.entries()) {
       if (recorded.index !== index) {
         return { ok: true, value: { matches: false, mismatch: { kind: "command-index", expected: index, actual: recorded.index } } };
       }
-      const result = stepGame(state, recorded.command, rng, {
-        diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
-        prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
-        battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,
-        simulationModelingRules: modelingRulesActive(replay.simulationModelingRulesVersion),
-        siegeRules: siegeRulesActive(replay.simulationModelingRulesVersion),
-        advisorBalanceConfig: replayBalanceConfig(replay),
-      });
+      const result = stepGame(state, recorded.command, rng, rules);
       const actualOutcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (stableJson(recorded.outcome) !== stableJson(actualOutcome)) {
         return {
@@ -527,6 +515,7 @@ const replaySchema = z.object({
   prisonerLoyaltyRulesVersion: z.literal(1).optional(),
   battleObjectiveRulesVersion: z.literal(1).optional(),
   simulationModelingRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
+  nestedCommandRulesVersion: z.literal(1).optional(),
   advisorBalanceRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),

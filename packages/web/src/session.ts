@@ -21,7 +21,7 @@ import type {
   RngState,
   ScenarioData,
 } from "../../core/src/model.js";
-import { compactReplay, modelingRulesActive, replayBalanceConfig, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
+import { compactReplay, replayBalanceConfig, replayStepOptions, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 import {
   deriveGameControlMode,
   type ControlOwner,
@@ -182,6 +182,7 @@ export async function createBrowserSession(
     battleObjectiveRulesVersion: 1,
     simulationModelingRulesVersion: 2,
     advisorBalanceRulesVersion: 4,
+    nestedCommandRulesVersion: 1,
     commands: [],
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -212,16 +213,10 @@ export async function restoreBrowserSession(
     let { state, rng } = initial;
     const snapshots = [initial];
     const domainEvents: ReplayEvent[] = [];
+    const rules = replayStepOptions(replay);
     for (const [index, entry] of replay.commands.entries()) {
       if (entry.index !== index) return null;
-      const result = stepGame(state, entry.command, rng, {
-        diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
-        prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
-        battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,
-        simulationModelingRules: modelingRulesActive(replay.simulationModelingRulesVersion),
-        siegeRules: siegeRulesActive(replay.simulationModelingRulesVersion),
-        advisorBalanceConfig: balanceConfig,
-      });
+      const result = stepGame(state, entry.command, rng, rules);
       const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
       if (!sameJson(outcome, entry.outcome)) return null;
       if (result.ok) {
@@ -382,14 +377,7 @@ function appendCommand(
   command: GameCommand,
 ): { readonly session: BrowserGameSession; readonly outcome: ReplayOutcome; readonly events: readonly DomainEvent[] } {
   const commandIndex = session.replay.commands.length;
-  const result = stepGame(session.state, command, session.rng, {
-    diplomacyRetryCooldown: session.replay.diplomacyRetryRulesVersion === 1,
-    prisonerLoyaltyRules: session.replay.prisonerLoyaltyRulesVersion === 1,
-    battleObjectiveRules: session.replay.battleObjectiveRulesVersion === 1,
-    simulationModelingRules: modelingRulesActive(session.replay.simulationModelingRulesVersion),
-    siegeRules: siegeRulesActive(session.replay.simulationModelingRulesVersion),
-    advisorBalanceConfig: replayBalanceConfig(session.replay),
-  });
+  const result = stepGame(session.state, command, session.rng, replayStepOptions(session.replay));
   const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
   const nextState = result.ok ? result.nextState : session.state;
   const nextRng = result.ok ? result.nextRng : session.rng;
@@ -891,6 +879,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.battleObjectiveRulesVersion === undefined || replay.battleObjectiveRulesVersion === 1)
     && (replay.simulationModelingRulesVersion === undefined || replay.simulationModelingRulesVersion === 1 || replay.simulationModelingRulesVersion === 2)
     && (replay.advisorBalanceRulesVersion === undefined || replay.advisorBalanceRulesVersion === 1 || replay.advisorBalanceRulesVersion === 2 || replay.advisorBalanceRulesVersion === 3 || replay.advisorBalanceRulesVersion === 4)
+    && (replay.nestedCommandRulesVersion === undefined || replay.nestedCommandRulesVersion === 1)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)
