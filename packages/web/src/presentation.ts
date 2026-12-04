@@ -22,6 +22,7 @@ export const TURN_SPEED_LABELS: Readonly<Record<TurnSpeed, string>> = {
 const BASE_TURN_SPEED_MULTIPLIER = 4;
 
 export interface PresentationSettings {
+  readonly muted?: boolean;
   readonly music: boolean;
   readonly effects: boolean;
   readonly musicVolume: number;
@@ -71,6 +72,7 @@ export function loadPresentationSettings(): PresentationSettings {
   try {
     const value = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<PresentationSettings>;
     return {
+      muted: value.muted === true,
       music: typeof value.music === "boolean" ? value.music : true,
       effects: typeof value.effects === "boolean" ? value.effects : true,
       musicVolume: volume(value.musicVolume, defaultSettings.musicVolume),
@@ -113,6 +115,13 @@ export const SFX_SLOTS = [
   "status-buff",
   "event",
   "diplomacy",
+  "result-positive",
+  "result-negative",
+  "decision-request",
+  "battle-victory",
+  "battle-defeat",
+  "city-captured",
+  "city-lost",
 ] as const;
 export type SfxSlot = (typeof SFX_SLOTS)[number];
 export type AudioCue = SfxSlot | "attack" | "enemy-start" | "enemy-march" | "enemy-response" | "enemy-end";
@@ -120,6 +129,7 @@ export type Sound = AudioCue;
 export type SfxCategory = "ui" | "combat" | "strategic";
 
 export const BGM_CROSSFADE_SECONDS = 1.2;
+export const BGM_MIN_DWELL_MS = 20_000;
 export const BGM_INITIAL_FADE_SECONDS = 0.4;
 export const SFX_MAX_POLYPHONY = 6;
 export const SFX_PITCH_VARIATION = 0.04;
@@ -147,6 +157,14 @@ export const SFX_THROTTLE_MS: Readonly<Record<AudioCue, number>> = {
   "enemy-march": 160,
   "enemy-response": 160,
   "enemy-end": 200,
+  "result-positive": 360,
+  "result-negative": 360,
+  "decision-request": 360,
+  "battle-victory": 360,
+  "battle-defeat": 360,
+  "city-captured": 360,
+  "city-lost": 360,
+
 };
 
 const SFX_CATEGORY_COOLDOWN_MS: Readonly<Record<SfxCategory, number>> = {
@@ -178,6 +196,14 @@ const SFX_LEGACY_FILES: Readonly<Record<SfxSlot, string>> = {
   "status-buff": "confirm.mp3",
   event: "event.mp3",
   diplomacy: "confirm.mp3",
+  "result-positive": "sfx/result-positive.mp3",
+  "result-negative": "sfx/result-negative.mp3",
+  "decision-request": "sfx/decision-request.mp3",
+  "battle-victory": "sfx/battle-victory.mp3",
+  "battle-defeat": "sfx/battle-defeat.mp3",
+  "city-captured": "sfx/city-captured.mp3",
+  "city-lost": "sfx/city-lost.mp3",
+
 };
 
 /** Maps legacy music mode aliases onto the canonical 8-slot BGM set. */
@@ -207,8 +233,8 @@ export function resolveSfxSlot(cue: AudioCue): SfxSlot {
 /** Classifies each SFX slot for polyphony limits, speed throttling, and pitch jitter. */
 export function sfxCategory(slot: SfxSlot): SfxCategory {
   if (slot === "select" || slot === "confirm" || slot === "reject") return "ui";
-  if (slot === "event" || slot === "diplomacy") return "strategic";
-  return "combat";
+  if (slot === "move" || slot.startsWith("attack-") || slot.startsWith("status-")) return "combat";
+  return "strategic";
 }
 
 /** Computes minimum per-cue cooldown adjusted for high-speed automatic turns (x4/x8). */
@@ -296,7 +322,7 @@ export function selectBgmSlot(context: BgmSelectionContext): BgmSlot {
       ? "battle-siege"
       : "battle-field";
   }
-  if (viewMode === "diplomacy" || state.pendingDecision != null) return "diplomacy";
+  if (viewMode === "diplomacy") return "diplomacy";
 
   const playerCities = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId);
   if (playerCities.length <= 1) return "strategy-tension";
@@ -609,6 +635,8 @@ const battleMusic = localMusic["./audio-local/echoes_of_lumen-battle-cinematic-h
 const nonBattleMusic = localMusic["./audio-local/nastelbom-asian-asian-china-chinese-music-452940.mp3"];
 
 interface PlayingTrack {
+  readonly startedAt: number;
+  readonly offset: number;
   readonly mode: BgmSlot;
   readonly source: AudioBufferSourceNode;
   readonly gain: GainNode;
@@ -624,6 +652,8 @@ export class CampaignAudio {
   private readonly lastCategoryPlayedAt = new Map<SfxCategory, number>();
   private readonly activeCategoryVoices = new Map<SfxCategory, number>();
   private readonly fadingTracks = new Set<PlayingTrack>();
+  private readonly musicOffsets = new Map<BgmSlot, number>();
+  private musicTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly listeners = new Set<() => void>();
   private activeVoices = 0;
   private current: PlayingTrack | null = null;
@@ -765,8 +795,8 @@ export class CampaignAudio {
 
   public setSettings(settings: PresentationSettings): void {
     this.settings = settings;
-    if (this.effectsOutput !== null) this.effectsOutput.gain.value = settings.effects ? settings.effectsVolume : 0;
-    if (this.musicOutput !== null) this.musicOutput.gain.value = settings.music ? settings.musicVolume : 0;
+    if (this.effectsOutput !== null) this.effectsOutput.gain.value = settings.effects && !settings.muted ? settings.effectsVolume : 0;
+    if (this.musicOutput !== null) this.musicOutput.gain.value = settings.music && !settings.muted ? settings.musicVolume : 0;
     this.refreshMusic();
   }
 
@@ -787,7 +817,18 @@ export class CampaignAudio {
         this.musicOutput = context.createGain();
         this.effectsOutput = context.createGain();
         this.musicOutput.connect(context.destination);
-        this.effectsOutput.connect(context.destination);
+        if (typeof context.createDynamicsCompressor === "function") {
+          const limiter = context.createDynamicsCompressor();
+          limiter.threshold.value = -12;
+          limiter.knee.value = 0;
+          limiter.ratio.value = 20;
+          limiter.attack.value = 0.003;
+          limiter.release.value = 0.15;
+          this.effectsOutput.connect(limiter);
+          limiter.connect(context.destination);
+        } else {
+          this.effectsOutput.connect(context.destination);
+        }
         this.setSettings(this.settings);
       }
       const ready = this.context.state === "running" ? Promise.resolve() : this.context.resume();
@@ -812,7 +853,7 @@ export class CampaignAudio {
     const context = this.context;
     const output = this.effectsOutput;
     if (context === null || output === null || (typeof document !== "undefined" && document.hidden)
-      || !this.settings.effects || this.settings.effectsVolume === 0) return;
+      || this.settings.muted || !this.settings.effects || this.settings.effectsVolume === 0) return;
     const timestamp = this.now();
     if (!canPlaySound(sound, timestamp, this.lastPlayedAt, {
       speed: this.settings.speed,
@@ -829,7 +870,7 @@ export class CampaignAudio {
 
     void this.sfxBuffer(context, sound).then(({ buffer }) => {
       if (this.context !== context || context.state !== "running" || (typeof document !== "undefined" && document.hidden)
-        || !this.settings.effects) return;
+        || this.settings.muted || !this.settings.effects) return;
       if (this.activeVoices >= SFX_MAX_POLYPHONY || (this.activeCategoryVoices.get(category) ?? 0) >= SFX_CATEGORY_POLYPHONY[category]) {
         return;
       }
@@ -874,17 +915,28 @@ export class CampaignAudio {
   }
 
   private refreshMusic(): void {
+    clearTimeout(this.musicTimer);
+    this.musicTimer = undefined;
     const context = this.context;
     const output = this.musicOutput;
     const mode = this.mode;
     const hidden = typeof document !== "undefined" && document.hidden;
     if (context === null || output === null || context.state !== "running" || hidden
-      || !this.settings.music || this.settings.musicVolume === 0 || this.current?.mode === mode
+      || this.settings.muted || !this.settings.music || this.settings.musicVolume === 0 || this.current?.mode === mode
       || this.loading === mode || this.ended === mode) return;
+    const current = this.current;
+    if (current !== null && current.mode !== "title" && current.source.loop
+      && mode !== "title" && mode !== "victory" && mode !== "defeat") {
+      const wait = BGM_MIN_DWELL_MS - (context.currentTime - current.startedAt) * 1_000;
+      if (wait > 0) {
+        this.musicTimer = setTimeout(() => this.refreshMusic(), wait);
+        return;
+      }
+    }
     this.loading = mode;
     void this.bgmBuffer(context, mode).then(({ buffer, candidate }) => {
       const stillHidden = typeof document !== "undefined" && document.hidden;
-      if (this.context !== context || this.mode !== mode || this.current?.mode === mode || !this.settings.music || stillHidden) return;
+      if (this.context !== context || this.mode !== mode || this.current?.mode === mode || !this.settings.music || this.settings.muted || stillHidden) return;
       const previous = this.current;
       const fadeSeconds = previous !== null ? BGM_CROSSFADE_SECONDS : BGM_INITIAL_FADE_SECONDS;
       const source = context.createBufferSource();
@@ -904,7 +956,8 @@ export class CampaignAudio {
         author: candidate.author,
         license: candidate.license,
       };
-      const playing: PlayingTrack = { mode, source, gain, snapshot };
+      const offset = source.loop ? (this.musicOffsets.get(mode) ?? 0) : 0;
+      const playing: PlayingTrack = { mode, source, gain, snapshot, startedAt: now, offset };
       this.current = playing;
       this.publishSnapshot(snapshot);
       source.onended = () => {
@@ -916,8 +969,12 @@ export class CampaignAudio {
           this.ended = mode;
         }
       };
-      source.start();
+      source.start(0, offset);
       if (previous !== null) {
+        const duration = previous.source.buffer?.duration ?? 0;
+        if (previous.source.loop && duration > 0) {
+          this.musicOffsets.set(previous.mode, (previous.offset + now - previous.startedAt) % duration);
+        }
         this.fadeOutTrack(previous, now, fadeSeconds);
       }
     }).catch(() => undefined).finally(() => {
@@ -926,6 +983,9 @@ export class CampaignAudio {
   }
 
   public stop(): void {
+    clearTimeout(this.musicTimer);
+    this.musicTimer = undefined;
+    this.musicOffsets.clear();
     const context = this.context;
     this.context = null;
     if (context !== null && context.state !== "closed") void context.close().catch(() => undefined);
@@ -1047,7 +1107,7 @@ export function commandSound(command: GameCommand, events?: readonly DomainEvent
 }
 
 /** Derives fine-grained SFX cues from committed domain events (battle attacks, tactics, diplomacy, campaign events). */
-export function extractEventSfxCues(events: readonly DomainEvent[]): readonly SfxSlot[] {
+export function extractEventSfxCues(events: readonly DomainEvent[], player?: FactionId): readonly SfxSlot[] {
   const cues: SfxSlot[] = [];
   const pushUnique = (slot: SfxSlot) => {
     if (!cues.includes(slot)) cues.push(slot);
@@ -1059,11 +1119,11 @@ export function extractEventSfxCues(events: readonly DomainEvent[]): readonly Sf
         break;
       case "battleTacticResolved":
         if (event.tactic === "fire") {
-          pushUnique(event.success ? "attack-fire" : "reject");
+          pushUnique(event.success ? "attack-fire" : "result-negative");
         } else if (event.tactic === "confuse") {
-          pushUnique(event.success ? "status-debuff" : "reject");
+          pushUnique(event.success ? "status-debuff" : "result-negative");
         } else {
-          pushUnique(event.success ? "status-buff" : "reject");
+          pushUnique(event.success ? "status-buff" : "result-negative");
         }
         break;
       case "battleUnitMoved":
@@ -1075,16 +1135,33 @@ export function extractEventSfxCues(events: readonly DomainEvent[]): readonly Sf
         pushUnique("diplomacy");
         break;
       case "diplomacyFailed":
-        pushUnique("reject");
+        if (player === undefined || player === event.factionId) pushUnique("result-negative");
+        break;
+      case "advisorDecisionProposed":
+        pushUnique("decision-request");
+        break;
+      case "battleResolved":
+        if (player === event.winnerFactionId && event.cause !== "timeLimit") pushUnique("battle-victory");
+        if (player === event.loserFactionId && event.cause !== "timeLimit") pushUnique("battle-defeat");
+        break;
+      case "cityCaptured":
+        if (player === event.newFactionId) pushUnique("city-captured");
+        if (player === event.previousFactionId) pushUnique("city-lost");
         break;
       case "generalFateResolved":
-        if (event.fate === "captured") pushUnique("event");
+        if (event.fate === "captured") {
+          if (player === event.winnerFactionId) pushUnique("result-positive");
+          if (player === event.factionId) pushUnique("result-negative");
+        }
         break;
       case "prisonerResolved":
-        pushUnique(event.success ? "confirm" : "reject");
+        pushUnique(event.success ? "result-positive" : "result-negative");
+        break;
+      case "factionEliminated":
+        pushUnique(player === event.factionId ? "result-negative" : "event");
         break;
       case "eventTriggered":
-      case "factionEliminated":
+      case "quarterlyBriefed":
         pushUnique("event");
         break;
       default:

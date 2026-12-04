@@ -881,7 +881,6 @@ export function App() {
     if (opponentsShown) {
       setTurnBeat({ factionId: undefined, group: "strategy", label: "다른 세력 차례를 준비합니다",
         duration: 0, cityIds: [], generalIds: [], sound: null });
-      audio.play("enemy-start");
     }
     const actions = advanceBrowserCommand(session, command, options);
     let step = actions.next();
@@ -971,11 +970,10 @@ export function App() {
           if (boundary.automatic) {
             if (!opponentsShown) {
               opponentsShown = true;
-              audio.play("enemy-start");
             }
             const beat = describeTurnBeat(boundary.command, before, boundary.events);
             setTurnBeat(beat);
-            const eventCues = extractEventSfxCues(boundary.events);
+            const eventCues = extractEventSfxCues(boundary.events, before.playerFactionId);
             if (beat.sound !== null) {
               const key = `${beat.group}:${beat.factionId}:${beat.sound}`;
               if (!cues.has(key)) {
@@ -984,7 +982,7 @@ export function App() {
               }
             } else {
               for (const cue of eventCues) {
-                if (cue === "diplomacy" || cue === "event") {
+                if (cue === "diplomacy" || cue === "event" || cue === "decision-request" || cue === "result-negative") {
                   const key = `${beat.group}:${beat.factionId}:${cue}`;
                   if (!cues.has(key)) {
                     cues.add(key);
@@ -1007,9 +1005,10 @@ export function App() {
               await pacer.wait(delay, () => settingsRef.current);
             }
           } else if (boundary.command.type !== "endTurn" && boundary.outcome.ok) {
-            const eventCues = extractEventSfxCues(boundary.events);
-            const primaryCue = eventCues[0] ?? commandSound(boundary.command, boundary.events);
-            audio.play(primaryCue);
+            const eventCues = extractEventSfxCues(boundary.events, before.playerFactionId);
+            const primaryCue = eventCues.find((cue) => cue === "decision-request")
+              ?? eventCues[0] ?? commandSound(boundary.command, boundary.events);
+            if (playerBattleSummary === null || fx !== null) audio.play(primaryCue);
             if (primaryCue !== "event" && eventCues.includes("event") && !cues.has("event")) {
               cues.add("event");
               audio.play("event");
@@ -1022,6 +1021,10 @@ export function App() {
             }
           }
           if (playerBattleSummary !== null) {
+            const resultCues = extractEventSfxCues(boundary.events, before.playerFactionId);
+            const closingCue = resultCues.find((cue) => cue === "city-captured" || cue === "city-lost")
+              ?? resultCues.find((cue) => cue === "battle-victory" || cue === "battle-defeat");
+            if (closingCue !== undefined) audio.play(closingCue);
             setAutoPlaying(false);
             setPendingBattleSummary({
               summary: playerBattleSummary,
@@ -1030,8 +1033,7 @@ export function App() {
             });
             break;
           }
-          if (current.state.phase === "event"
-            && boundary.events.some((event) => event.type === "eventTriggered") && !cues.has("event")) {
+          if (boundary.events.some((event) => event.type === "eventTriggered" || event.type === "quarterlyBriefed") && !cues.has("event")) {
             cues.add("event");
             audio.play("event");
           }
@@ -1040,9 +1042,6 @@ export function App() {
         showCommittedProgress();
         const error = step.done ? step.value : null;
         if (error !== null) audio.play("reject");
-        else if (opponentsShown && !cues.has("event") && current.state.phase !== "ended" && !step.done) {
-          // Battle summary modal paused mid-month; skip enemy-end cue until month closes.
-        } else if (opponentsShown && !cues.has("event") && current.state.phase !== "ended") audio.play("enemy-end");
         showResult(current, events, error);
       } finally {
         setTurnBeat(null);
@@ -1445,7 +1444,7 @@ export function App() {
       onSave={(slot, name, revision) => void writeManualSlot(slot, name, revision)}
       onLoad={(slot, revision) => void openManualSlot(slot, revision)} />
       {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
-      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
+      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onPreview={() => { audio.unlock(); audio.play("decision-request"); }} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
     </>;
   }
 
@@ -1488,6 +1487,10 @@ export function App() {
           <button type="button" className="quiet-button small" onClick={() => setHelpOpen(true)} data-testid="open-campaign-help">도움말</button>
           <button type="button" className="quiet-button small" aria-label="음향과 연출 설정" onClick={() => setPresentationOpen(true)} data-testid="open-game-settings">설정</button>
           <button ref={newGameButton} className="quiet-button" type="button" onClick={showCampaignTitle} disabled={isLoading || isApplying} data-testid="open-title">타이틀·저장</button>
+          <button type="button" className="quiet-button small" aria-pressed={settings.muted === true}
+            data-testid="audio-mute" onClick={() => changeSettings({ ...settings, muted: !settings.muted })}>
+            {settings.muted ? "음소거 해제" : "음소거"}
+          </button>
           <SpeedPicker value={settings.speed} onChange={(speed) => changeSettings({ ...settings, speed })} testId="hud-speed-slider" compact />
           {advisorRunning && <button className="quiet-button small auto-play-button" type="button"
             onClick={() => setAutoPlaying((playing) => !playing)} aria-keyshortcuts="Space" aria-pressed={autoPlaying}
@@ -1841,7 +1844,7 @@ export function App() {
         </div>
       )}
       {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
-      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
+      {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onPreview={() => { audio.unlock(); audio.play("decision-request"); }} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
     </div>
   );
 }

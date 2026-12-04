@@ -21,4 +21,5 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run validate:data
+      - run: python3 scripts/normalize-sfx.py
       - run: npm run build:web

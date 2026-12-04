@@ -138,18 +138,32 @@ EFFECTS = {
     "enemy-end":[(0,.29,57,.17,"bell"),(.07,.34,62,.18,"bell")],
 }
 
+SEMANTIC_EFFECTS = {
+    "result-positive": [(0, .30, 67, .27, "pluck"), (.13, .30, 74, .25, "bell")],
+    "result-negative": [(0, .24, 55, .26, "pluck"), (.15, .31, 49, .24, "pluck")],
+    "decision-request": [(0, .27, 69, .25, "bell"), (.17, .34, 69, .23, "bell"), (.33, .39, 76, .22, "bell")],
+    "battle-victory": [(0, .23, 55, .27, "drum"), (.07, .34, 67, .27, "pluck"), (.22, .37, 71, .25, "pluck"), (.36, .44, 74, .25, "bell")],
+    "battle-defeat": [(0, .31, 48, .27, "drum"), (.12, .38, 65, .24, "pluck"), (.31, .47, 53, .23, "bell")],
+    "city-captured": [(0, .30, 60, .25, "bell"), (.42, .54, 72, .29, "bell"), (.45, .49, 76, .17, "pluck")],
+    "city-lost": [(0, .34, 60, .29, "bell"), (.44, .47, 48, .28, "bell"), (.5, .44, 55, .17, "pluck")],
+}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--masters", type=Path, required=True)
+    parser.add_argument("--semantic-effects-only", action="store_true")
     paths = parser.parse_args()
     for directory in (paths.assets, paths.masters):
         directory.mkdir(parents=True, exist_ok=True)
-    for name in THEMES:
-        theme(name).export(name, paths.masters, paths.assets)
-    for name in ("victory", "defeat"):
-        ending(name == "victory").export(name, paths.masters, paths.assets)
-    for name, notes in EFFECTS.items():
+    if not paths.semantic_effects_only:
+        for name in THEMES:
+            theme(name).export(name, paths.masters, paths.assets)
+        for name in ("victory", "defeat"):
+            ending(name == "victory").export(name, paths.masters, paths.assets)
+    effects = SEMANTIC_EFFECTS if paths.semantic_effects_only else {**EFFECTS, **SEMANTIC_EFFECTS}
+    for name, notes in effects.items():
         score = Score(max(offset + length for offset, length, *_ in notes) + .08)
         for note in notes:
             score.play(*note)
