@@ -1,6 +1,7 @@
 import { absoluteMonth } from "./calendar.js";
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { advisorActive, canAskAdvisorDecision, decisiveBattle, requiresMarchApproval } from "./advisor-court.js";
+import { courtDiplomacyPriority, courtDirectiveAllows, courtDirectiveFor, courtMarchCaution } from "./court-directive.js";
 import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
 import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
@@ -263,7 +264,9 @@ function nextCourtOrder(
     }
     return null;
   }
-  const legal = listLegalCommands(state, player, siegeRules);
+  const directive = courtDirectiveFor(state, player);
+  const available = listLegalCommands(state, player, siegeRules);
+  const legal = directive === undefined ? available : available.filter((order) => courtDirectiveAllows(state, order));
   const ask = canAskAdvisorDecision(state) && progress.defensePolicy === "player";
   const decisionProfile = factionDecisionProfile(state, player, balanceConfig);
   const ownCityCount = Object.values(state.cities).filter((city) => city.factionId === player).length;
@@ -294,7 +297,8 @@ function nextCourtOrder(
         if (best === undefined || best.targetCityId === progress.proposedMarchTarget) return [];
         const target = state.cities[best.targetCityId]!;
         const capitalBonus = state.factions[target.factionId]?.capitalCityId === target.id ? 0.5 : 0;
-        const score = best.troops / Math.max(1_000, target.troops) + capitalBonus;
+        const focusBonus = directive?.rivalFactionId === target.factionId ? 0.45 : 0;
+        const score = best.troops / Math.max(1_000, target.troops) + capitalBonus + focusBonus;
         return [{ item: best, score }];
       }).sort((a, b) => b.score - a.score || a.item.targetCityId.localeCompare(b.item.targetCityId));
       const selected = marchCandidates.length === 0
@@ -343,7 +347,8 @@ function nextCourtOrder(
     if (order === undefined) continue;
     const askAboutMarch = progress.defensePolicy === "player" && requiresMarchApproval(state, order);
     const command: GameCommand = major && (ask || askAboutMarch)
-      ? { type: "proposeAdvisorDecision", order, ...(alternative === undefined ? {} : { alternative }) } : order;
+      ? { type: "proposeAdvisorDecision", order, ...(alternative === undefined ? {} : { alternative }) }
+      : directive === undefined ? order : { type: "executeAdvisorOrder", order };
     return {
       command,
       progress: {
@@ -820,6 +825,8 @@ function selectMarch(
     return target !== undefined && hostile(state, factionId, target.factionId) ? [target.troops] : [];
   }));
   const delegated = state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId && advisorActive(state);
+  const directive = delegated ? courtDirectiveFor(state, factionId) : undefined;
+  const caution = courtMarchCaution(directive);
   const troopsByFaction = styled ? Object.values(state.cities).reduce<Record<string, number>>((totals, item) => {
     totals[item.factionId] = (totals[item.factionId] ?? 0) + item.troops;
     return totals;
@@ -881,7 +888,8 @@ function selectMarch(
     const localSupport = safeRear && (troopsByFaction[factionId] ?? 0) >= 1.75 * (troopsByFaction[target.factionId] ?? Infinity);
     const weakTargetRelief = target.troops <= 5_000 ? 0.02 * decisionProfile.tacticalSkill : 0;
     // A single monotonic threshold formula for every intellect band; no depth-specific exception.
-    const threshold = Math.max(0.535, (localSupport ? balanceConfig.baseMarchThreshold - 0.025 : balanceConfig.baseMarchThreshold) - weakTargetRelief + styleOffset);
+    const threshold = Math.max(0.515, Math.max(0.535,
+      (localSupport ? balanceConfig.baseMarchThreshold - 0.025 : balanceConfig.baseMarchThreshold) - weakTargetRelief + styleOffset) + caution);
 
     // Symmetric estimation error causes lower-intellect advisors to both blunder into premature sieges and miss clean openings.
     const noiseDraw = nextUnitFloat(decisionRng(state, factionId, `march-eval-${cityId}-${command.targetCityId}`)).value;
@@ -897,7 +905,7 @@ function selectMarch(
       + (isCapital ? 18 * decisionProfile.tacticalSkill : 0)
       + (!target.isSupplied ? 10 * decisionProfile.tacticalSkill : 0)
       + supportCount * 6
-      + command.troops / 2_000;
+      + command.troops / 2_000 + (directive?.rivalFactionId === target.factionId ? 12 : 0);
     return [{ item: command, score }];
   }).sort((left, right) => right.score - left.score
     || right.item.troops - left.item.troops
@@ -942,6 +950,7 @@ function chooseAiDiplomacyAction(
     const hegemon = identifyHegemon(state, factionId);
     const expansion = state.campaignRules.aiPressure === true;
     const isCourtPlayer = state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId;
+    const directive = isCourtPlayer && advisorActive(state) ? courtDirectiveFor(state, factionId) : undefined;
     const activeAllyCount = state.diplomacy.filter((relation) =>
       relation.status === "allied" && (relation.factionA === factionId || relation.factionB === factionId)).length;
     const activeTruceCount = state.diplomacy.filter((relation) =>
@@ -952,16 +961,17 @@ function chooseAiDiplomacyAction(
     const capitalTroops = capitalId ? (state.cities[capitalId]?.troops ?? 0) : 0;
     const candidates: ScoredCandidate<FactionActionCommand>[] = [];
 
-    if (isCourtPlayer && advisorActive(state)
+    if (isCourtPlayer && advisorActive(state) && directive?.objective !== "preserve" && directive?.objective !== "isolate"
       && (enemies.length === 0
         || own.length >= 22
         || (own.length >= Math.floor(cities.length * 0.35) && enemies.length <= 1))) {
       const ratioRequired = decisionProfile.lookaheadDepth >= 3 ? 0.85 : decisionProfile.lookaheadDepth >= 2 ? 1.00 : 1.35;
-      const open = legal.find((command): command is Extract<FactionActionCommand, { type: "declareHostility" | "breakAlliance" }> =>
+      const openings = legal.filter((command): command is Extract<AdvisorDecisionOrder, { type: "declareHostility" | "breakAlliance" }> =>
         (command.type === "declareHostility" || command.type === "breakAlliance") && borders.has(command.targetFactionId)
         && strength >= troopCount(command.targetFactionId) * ratioRequired
         && (enemies.length === 0 || own.length >= 20 || command.type === "declareHostility"));
-      if (open !== undefined) return open;
+      const focus = openings.find((command) => command.targetFactionId === directive?.rivalFactionId);
+      if (focus !== undefined || openings[0] !== undefined) return focus ?? openings[0]!;
     }
 
     for (const command of legal) {
@@ -1067,8 +1077,13 @@ function chooseAiDiplomacyAction(
     }
 
     if (candidates.length === 0) return null;
-    candidates.sort((left, right) => right.score - left.score);
-    return selectBoundedCandidate(state, factionId, "diplomacy", candidates, balanceConfig);
+    const prioritized = directive === undefined ? candidates : candidates.map((candidate) => ({
+      ...candidate,
+      score: candidate.score + (candidate.item.type === "negotiate" || candidate.item.type === "declareHostility" || candidate.item.type === "breakAlliance"
+        ? courtDiplomacyPriority(directive, candidate.item) : 0),
+    }));
+    prioritized.sort((left, right) => right.score - left.score);
+    return selectBoundedCandidate(state, factionId, "diplomacy", prioritized, balanceConfig);
   }
   const ownTroops = Object.values(state.cities).filter((city) => city.factionId === factionId).reduce((sum, city) => sum + city.troops, 0);
   const playerTroops = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).reduce((sum, city) => sum + city.troops, 0);

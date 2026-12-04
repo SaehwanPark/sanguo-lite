@@ -219,6 +219,8 @@ function generalRecruitmentUnavailableReason(state: GameState, city: City | unde
 function labelForCommand(command: GameCommand): string {
   switch (command.type) {
     case "assignAdvisor": return "책사 임명";
+    case "setCourtDirective": return "국정 방침 변경";
+    case "executeAdvisorOrder": return `책사 · ${labelForCommand(command.order)}`;
     case "dismissAdvisor": return "책사 해임";
     case "advisorDecision": return "국운 결재";
     case "proposeAdvisorDecision": return "국운 결재 요청";
@@ -260,6 +262,7 @@ function labelForCommand(command: GameCommand): string {
 
 const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     advisorChanged: "책사 변경",
+    courtDirectiveChanged: "국정 방침",
     advisorDecisionProposed: "국운 결재 요청",
     advisorDecisionResolved: "국운 결재",
     quarterlyBriefed: "분기 보고",

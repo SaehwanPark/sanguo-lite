@@ -7,6 +7,7 @@ import {
 import { advisorProfile, cityFrontPressure, planStrategyPolicy, projectStrategyMonth, strategyAdvisor } from "./game.js";
 import { trainingDamageMultiplier } from "./city-actions.js";
 import { cityAdministrativeEfficiency, monthlyIncomeForCity } from "./economy.js";
+import { courtDirectiveFor } from "./court-directive.js";
 import { strategyPolicies, type CityId, type FactionId, type GameState, type StrategyPolicy } from "./model.js";
 
 /** Resolves the role-separated decision profile for a faction from state and balance config. */
@@ -72,7 +73,11 @@ function assess(
   const styled = state.campaignRules.advisorStyles !== undefined;
   const realm = state.campaignRules.strategy === "realm";
   const profile = advisorProfile(state, factionId);
-  let score = (12 * Math.sqrt(faction.gold) + 4 * Math.sqrt(faction.food)) * profile.economy;
+  const objective = faction.activeAdvisorId == null ? undefined : courtDirectiveFor(state, factionId)?.objective;
+  const economyWeight = objective === "build" ? 1.8 : objective === "isolate" ? 1.25 : 1;
+  const trainingWeight = objective === "expand" ? 1.45 : 1;
+  const reservesWeight = objective === "preserve" ? 1.55 : objective === "build" ? 0.7 : 1;
+  let score = (12 * Math.sqrt(faction.gold) + 4 * Math.sqrt(faction.food)) * profile.economy * economyWeight;
   let cityId: CityId | null = null;
   let troopShortage = 0;
   let netFoodFlow = 0;
@@ -89,8 +94,8 @@ function assess(
     netFoodFlow += income.food - Math.ceil(city.troops / 10);
     const development = (city.development + city.commerce + city.irrigation) * (city.isSupplied ? 4 : 2) * efficiency;
     score += styled
-      ? development * profile.economy + effectiveTroops * 0.035 * profile.training
-        + (Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28) * profile.reserves
+      ? development * profile.economy * economyWeight + effectiveTroops * 0.035 * profile.training * trainingWeight
+        + (Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28) * profile.reserves * reservesWeight
       : development + effectiveTroops * 0.035 + Math.min(enemy, effectiveTroops) * 0.23 - shortage * 0.28;
     if (depth >= 2 && enemy > 0) {
       if (effectiveTroops < enemy * 0.85) exposedFronts += 1;

@@ -177,6 +177,7 @@ export function projectChronicle(replay: ReplayDocument) {
           if (event.factionA === player || event.factionB === player) entries.push(entry(2));
           break;
         case "eventChoiceResolved":
+        case "courtDirectiveChanged":
           entries.push(entry(2));
           break;
         case "advisorDecisionResolved":

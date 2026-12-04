@@ -287,7 +287,8 @@ export function* advanceBrowserCommand(
   options: { readonly manualPlayerDefense?: boolean } = {},
 ): Generator<BrowserCommandBoundary, string | null> {
   if (session.state.phase === "ended") return "캠페인이 종료되어 더 이상 명령을 실행할 수 없습니다.";
-  if (command?.type === "aiAction" || command?.type === "delegatedAction" || command?.type === "proposeAdvisorDecision" || command?.type === "delegateRemaining") return "자동 행동은 턴 종료 정책이 생성합니다.";
+  if (command?.type === "aiAction" || command?.type === "delegatedAction" || command?.type === "proposeAdvisorDecision"
+    || command?.type === "delegateRemaining" || command?.type === "executeAdvisorOrder") return "자동 행동은 턴 종료 정책이 생성합니다.";
 
   let current = session;
   const monthClosing = current.state.phase === "strategy"

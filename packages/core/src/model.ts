@@ -49,6 +49,18 @@ export interface GeneralStats {
   readonly charisma: number;
 }
 
+export const courtObjectives = ["discretion", "expand", "build", "preserve", "isolate"] as const;
+export type CourtObjective = typeof courtObjectives[number];
+export const courtRiskLevels = ["standard", "cautious", "bold"] as const;
+
+export interface CourtDirective {
+  readonly version: 1;
+  readonly objective: CourtObjective;
+  readonly risk: typeof courtRiskLevels[number];
+  readonly rivalFactionId?: FactionId;
+  readonly protectedFactionId?: FactionId;
+}
+
 export interface Faction {
   readonly id: FactionId;
   readonly name: string;
@@ -60,6 +72,7 @@ export interface Faction {
   readonly delegatedCityIds: readonly CityId[];
   readonly approvedStrategyMonth?: number;
   readonly activeAdvisorId?: GeneralId | null;
+  readonly courtDirective?: CourtDirective;
   readonly advisorCooldownTurns?: number;
   readonly lastAdvisorDecisionMonth?: number;
   readonly keyRetainerIds?: readonly GeneralId[];
@@ -422,6 +435,8 @@ export type GameCommand =
   | StrategyPolicyCommand
   | { readonly type: "assignAdvisor"; readonly generalId: GeneralId }
   | { readonly type: "dismissAdvisor" }
+  | { readonly type: "setCourtDirective"; readonly directive: CourtDirective | null }
+  | { readonly type: "executeAdvisorOrder"; readonly order: AdvisorDecisionOrder }
   | { readonly type: "advisorDecision"; readonly choice: "approve" | "alternative" | "decline" | "release" | "invite" }
   | { readonly type: "proposeAdvisorDecision"; readonly order: AdvisorDecisionOrder; readonly alternative?: AdvisorDecisionOrder }
   | { readonly type: "delegateRemaining"; readonly policy: StrategyPolicy }
@@ -479,6 +494,8 @@ export type FactionActionCommand =
 
 export type DomainError =
   | { readonly code: "advisor-unavailable" }
+  | { readonly code: "invalid-court-directive" }
+  | { readonly code: "court-directive-prohibits-order" }
   | { readonly code: "advisor-cooldown"; readonly remaining: number }
   | { readonly code: "decision-pending" }
   | { readonly code: "decision-unavailable" }
@@ -540,6 +557,7 @@ export type DomainError =
 
 export type DomainEvent =
   | { readonly type: "advisorChanged"; readonly factionId: FactionId; readonly generalId: GeneralId | null }
+  | { readonly type: "courtDirectiveChanged"; readonly factionId: FactionId; readonly directive: CourtDirective | null }
   | { readonly type: "advisorDecisionProposed"; readonly factionId: FactionId; readonly decision: PendingDecision }
   | { readonly type: "advisorDecisionResolved"; readonly factionId: FactionId; readonly choice: Extract<GameCommand, { type: "advisorDecision" }>["choice"] }
   | { readonly type: "quarterlyBriefed"; readonly factionId: FactionId; readonly briefing: QuarterlyBriefing }

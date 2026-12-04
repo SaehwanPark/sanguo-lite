@@ -11,6 +11,7 @@ import { absoluteMonth } from "./calendar.js";
 export { isPlayerInvolvedBattleSummary, summarizeBattleEnd } from "./battle-summary.js";
 import { ADVISOR_BALANCE_CONFIG, advisorBalanceConfigForReplay, resolveDecisionProfile, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, requiresMarchApproval, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
+import { courtDirectiveAllows, validCourtDirective } from "./court-directive.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining,  resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier } from "./city-actions.js";
 import { analyzeEnvelopment, coordinateKey, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
@@ -140,6 +141,10 @@ export function listLegalCommands(state: GameState, factionId: FactionId, siegeR
     return listBattleCommands(state, factionId);
   }
   const legal = listCommandsForFaction(state, factionId, false, siegeRules);
+  if (factionId === state.playerFactionId && factionId === state.activeFactionId && state.campaignRules.advisorCourt !== undefined) {
+    // The fixed choices illustrate the command; clients can also provide a rival and a protection target.
+    legal.push({ type: "setCourtDirective", directive: null });
+  }
   if (factionId === state.playerFactionId && factionId === state.activeFactionId && canApproveStrategyPolicy(state, factionId)) {
     for (const policy of strategyPolicies) {
       if (planStrategyPolicy(state, factionId, policy).commands.length > 0) legal.push({ type: "approveStrategyPolicy", policy });
@@ -764,6 +769,26 @@ function applyCommand(
       return changeAdvisor(state, command.generalId, rng, prisonerLoyaltyRules);
     case "dismissAdvisor":
       return changeAdvisor(state, null, rng, prisonerLoyaltyRules);
+    case "setCourtDirective": {
+      const player = state.playerFactionId;
+      if (state.phase !== "strategy" || state.activeFactionId !== player || state.campaignRules.advisorCourt === undefined) {
+        return reject({ code: "advisor-unavailable" });
+      }
+      if (!validCourtDirective(state, command.directive)) return reject({ code: "invalid-court-directive" });
+      const { courtDirective: _old, ...faction } = state.factions[player]!;
+      const directive = command.directive;
+      return {
+        ok: true, nextRng: rng,
+        nextState: { ...state, factions: { ...state.factions, [player]: directive === null ? faction : { ...faction, courtDirective: directive } } },
+        events: [{ type: "courtDirectiveChanged", factionId: player, directive }],
+      };
+    }
+    case "executeAdvisorOrder":
+      if (!advisorActive(state) || state.activeFactionId !== state.playerFactionId || state.phase !== "strategy") {
+        return reject({ code: "advisor-unavailable" });
+      }
+      if (!courtDirectiveAllows(state, command.order)) return reject({ code: "court-directive-prohibits-order" });
+      return applyCommand(state, command.order, rng, rules);
     case "proposeAdvisorDecision":
       return proposeAdvisorDecision(state, command.order, command.alternative, rng, rules.legacyNestedRules ? LEGACY_DECISION_RULES : rules);
     case "advisorDecision":
@@ -871,6 +896,7 @@ function proposeAdvisorDecision(
 ): StepGameResult {
   if (state.phase !== "strategy" || state.activeFactionId !== state.playerFactionId || !advisorActive(state)
     || (!canAskAdvisorDecision(state) && !requiresMarchApproval(state, order))
+    || !courtDirectiveAllows(state, order) || (alternative !== undefined && !courtDirectiveAllows(state, alternative))
     || !applyCommand(state, order, rng, rules).ok || (alternative !== undefined && !applyCommand(state, alternative, rng, rules).ok)) {
     return reject({ code: "decision-unavailable" });
   }
@@ -896,6 +922,7 @@ function resolveAdvisorDecision(
     if (choice === "decline") return { ok: true, nextState, nextRng: rng, events: [event] };
     const order = choice === "approve" ? decision.order : choice === "alternative" ? decision.alternative : undefined;
     if (order === undefined) return reject({ code: "decision-unavailable" });
+    if (!courtDirectiveAllows(nextState, order)) return reject({ code: "court-directive-prohibits-order" });
     const result = applyCommand(nextState, order, rng, rules);
     return result.ok ? { ...result, events: [event, ...result.events] } : result;
   }
