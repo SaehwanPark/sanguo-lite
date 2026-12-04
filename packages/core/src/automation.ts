@@ -2,6 +2,7 @@ import { absoluteMonth } from "./calendar.js";
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { advisorActive, canAskAdvisorDecision, decisiveBattle, requiresMarchApproval } from "./advisor-court.js";
 import { courtDiplomacyPriority, courtDirectiveAllows, courtDirectiveFor, courtMarchCaution } from "./court-directive.js";
+import { recaptureTarget } from "./recapture-memory.js";
 import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
 import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
@@ -268,6 +269,7 @@ function nextCourtOrder(
     return null;
   }
   const directive = courtDirectiveFor(state, player);
+  const rememberedCityId = recaptureTarget(state)?.cityId;
   const available = listLegalCommands(state, player, siegeRules);
   const legal = directive === undefined ? available : available.filter((order) => courtDirectiveAllows(state, order));
   const ask = canAskAdvisorDecision(state) && progress.defensePolicy === "player";
@@ -309,7 +311,7 @@ function nextCourtOrder(
         const target = state.cities[best.targetCityId]!;
         const capitalBonus = state.factions[target.factionId]?.capitalCityId === target.id ? 0.5 : 0;
         const focusBonus = directive?.rivalFactionId === target.factionId ? 0.45 : 0;
-        const score = best.troops / Math.max(1_000, target.troops) + capitalBonus + focusBonus;
+        const score = best.troops / Math.max(1_000, target.troops) + capitalBonus + focusBonus + (target.id === rememberedCityId ? 0.3 : 0);
         return [{ item: best, score }];
       }).sort((a, b) => b.score - a.score || a.item.targetCityId.localeCompare(b.item.targetCityId));
       const selected = marchCandidates.length === 0
@@ -879,6 +881,7 @@ function selectMarch(
   }));
   const delegated = state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId && advisorActive(state);
   const directive = delegated ? courtDirectiveFor(state, factionId) : undefined;
+  const rememberedCityId = delegated ? recaptureTarget(state)?.cityId : undefined;
   const caution = courtMarchCaution(directive);
   const troopsByFaction = styled ? Object.values(state.cities).reduce<Record<string, number>>((totals, item) => {
     totals[item.factionId] = (totals[item.factionId] ?? 0) + item.troops;
@@ -958,7 +961,8 @@ function selectMarch(
       + (isCapital ? 18 * decisionProfile.tacticalSkill : 0)
       + (!target.isSupplied ? 10 * decisionProfile.tacticalSkill : 0)
       + supportCount * 6
-      + command.troops / 2_000 + (directive?.rivalFactionId === target.factionId ? 12 : 0);
+      + command.troops / 2_000 + (directive?.rivalFactionId === target.factionId ? 12 : 0)
+      + (target.id === rememberedCityId ? 8 : 0);
     return [{ item: command, score }];
   }).sort((left, right) => right.score - left.score
     || right.item.troops - left.item.troops

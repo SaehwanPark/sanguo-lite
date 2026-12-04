@@ -48,6 +48,7 @@ export interface ReplayDocument {
   readonly nestedCommandRulesVersion?: 1;
   readonly supplyEconomyRulesVersion?: 1;
   readonly strategicDecisionsRulesVersion?: 1;
+  readonly recaptureMemoryRulesVersion?: 1;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];
@@ -67,6 +68,7 @@ export function replayBalanceConfig(replay: Pick<ReplayDocument, "advisorBalance
 
 export function replayStepOptions(replay: ReplayDocument): StepGameOptions {
   return {
+    recaptureMemory: replay.recaptureMemoryRulesVersion === 1,
     diplomacyRetryCooldown: replay.diplomacyRetryRulesVersion === 1,
     prisonerLoyaltyRules: replay.prisonerLoyaltyRulesVersion === 1,
     battleObjectiveRules: replay.battleObjectiveRulesVersion === 1,

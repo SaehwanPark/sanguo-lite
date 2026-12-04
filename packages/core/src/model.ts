@@ -408,6 +408,7 @@ export interface AdvisorQuarter {
 }
 
 export interface GameState {
+  readonly recaptureMemory?: { readonly cityId: CityId; readonly lostAtMonth: number };
   readonly supplyEconomyRulesVersion?: 1;
   readonly difficulty?: CampaignDifficulty;
   readonly scenarioId: ScenarioId;
