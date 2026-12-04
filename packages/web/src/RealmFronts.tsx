@@ -37,13 +37,13 @@ export function RealmFronts({ state, replay, selected, onCity, onApply, busy, au
   return <div className="realm-fronts" data-testid="realm-fronts">
     <div className="front-controls">
       <label>도시 상태 <select value={filter} onChange={(event) => setFilter(event.currentTarget.value as Filter)} data-testid="front-filter">
-        <option value="all">전체</option><option value="front">적 접경</option><option value="isolated">미보급</option><option value="delegated">위임</option>
+        <option value="all">전체</option><option value="front">적 접경</option><option value="isolated">보급 끊김</option><option value="delegated">위임</option>
       </select></label>
       {!autoPlay && <>
         <button className="quiet-button small" type="button" disabled={!canEdit || shown.length === 0} onClick={() => setChecked(shown.map(({ city }) => city.id))}>표시 도시 선택</button>
         <button className="quiet-button small" type="button" disabled={checked.length === 0} onClick={() => setChecked([])}>선택 해제</button>
         <label>위임 정책 <select value={policy ?? ""} onChange={(event) => setPolicy((event.currentTarget.value || null) as DelegationPolicy | null)} data-testid="bulk-policy">
-          <option value="">직접 조종</option><option value="economy">경제</option><option value="military">군사</option><option value="balanced">균형</option>
+          <option value="">직접 조종</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">균형</option>
         </select></label>
         <button className="turn-button" type="button" disabled={!canEdit || targets.length === 0} data-testid="bulk-delegate"
           onClick={() => onApply({ type: "setCitiesDelegation", cityIds: targets, policy })}>{targets.length}곳 적용</button>
@@ -51,12 +51,12 @@ export function RealmFronts({ state, replay, selected, onCity, onApply, busy, au
     </div>
     <p className="muted-note">본거지 {capital == null ? "—" : state.cities[capital]?.name} · 표시 {shown.length} / 보유 {own.length}곳</p>
     <div className="front-rows">
-      {shown.map(({ city, front }) => <div className="front-row" key={city.id} data-testid={`front-${city.id}`}>
+      {shown.map(({ city, front }) => <div className="front-row" data-state={autoPlay ? "delegated" : "manual"} key={city.id} data-testid={`front-${city.id}`}>
         {!autoPlay && <input type="checkbox" aria-label={`${city.name} 선택`} checked={checked.includes(city.id)} disabled={!canEdit} onChange={(event) => {
           setChecked(event.currentTarget.checked ? [...checked, city.id] : checked.filter((id) => id !== city.id));
         }} />}
         <button className="quiet-button small" type="button" aria-pressed={selected === city.id} onClick={() => onCity(city.id)}>{city.name}</button>
-        <span>{front ? "적 접경" : "후방"} · {city.isSupplied ? "보급" : "미보급"}</span>
+        <span>{front ? "적 접경" : "후방"} · {city.isSupplied ? "보급 연결" : "보급 끊김"}</span>
         <span>{city.troops.toLocaleString("ko-KR")}명 · {city.delegationPolicy === null ? "직접 조종" : "책사 위임"}</span>
       </div>)}
     </div>

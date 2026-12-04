@@ -93,7 +93,7 @@ test("city events use a single stable draw, skip scripted choices, and bind effe
   assert.deepEqual(repeat.nextRng, month.nextRng);
 
   const pending = month.nextState;
-  assert.match(summarizeEventChoice(pending, event.choices[0]), /糧 −450.*金 \+300/);
+  assert.match(summarizeEventChoice(pending, event.choices[0]), /군량 −450.*금 \+300/);
   const factionId = pending.playerFactionId;
   const poor = { ...pending, factions: { ...pending.factions, [factionId]: { ...pending.factions[factionId], gold: 0, food: 0 } } };
   const sell = { type: "chooseEvent", choiceId: "sell_grain" };
@@ -106,5 +106,5 @@ test("city events use a single stable draw, skip scripted choices, and bind effe
   assert.equal(chosen.nextState.phase, "strategy");
   assert.equal(chosen.nextState.events.includes(event), false);
   assert.deepEqual(chosen.nextRng, month.nextRng);
-  assert.match(summarizeDomainEvent(chosen.events[0], chosen.nextState, pending), /진류.*糧 −450.*金 \+300/);
+  assert.match(summarizeDomainEvent(chosen.events[0], chosen.nextState, pending), /진류.*군량 −450.*금 \+300/);
 });
