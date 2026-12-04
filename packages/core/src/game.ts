@@ -1,5 +1,5 @@
 import { ADVISOR_BALANCE_CONFIG, advisorBalanceConfigForReplay, resolveDecisionProfile, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
-import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
+import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, requiresMarchApproval, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining, recruitMoraleCost, recruitTraining, resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier, trainingGain } from "./city-actions.js";
 import { analyzeEnvelopment, coordinateKey, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
@@ -59,20 +59,20 @@ import { assessStrategyPolicies } from "./strategy.js";
 import { recruitmentTerms, strategyPolicies } from "./model.js";
 import { isAppearanceDue } from "./state.js";
 
-const DEVELOPMENT_COST = 100;
+export const DEVELOPMENT_COST = 100;
 const MAX_DEVELOPMENT = 100;
 const MAX_CITY_TROOPS = CITY_GARRISON_CAP;
 const MAX_TRANSPORT_TROOPS = 20_000;
 const TROOP_RECRUITMENT_COUNTS = [1_000, 2_000, 3_000, 4_000, 5_000] as const;
 const GOLD_PER_TROOP = 1;
 const FOOD_PER_TROOP = 2;
-const GENERAL_SEARCH_COST = 50;
+export const GENERAL_SEARCH_COST = 50;
 const GENERAL_RECRUITMENT_COST = 300;
 export const recruitmentOffers = {
   standard: { gold: GENERAL_RECRUITMENT_COST, chanceBonus: 0, loyalty: 70 },
   honors: { gold: 600, chanceBonus: 12, loyalty: 80 },
 } as const;
-const DIPLOMACY_COST = 200;
+export const DIPLOMACY_COST = 200;
 const TRUCE_DURATION_MONTHS = 6;
 const DIPLOMACY_RETRY_COOLDOWN_MONTHS = 3;
 export const REWARD_GENERAL_GOLD = 200;
@@ -320,11 +320,13 @@ export function estimateMarchFoodCost(
   sourceCityId: CityId,
   targetCityId: CityId,
   troops: number,
+  simulationModelingRules = true,
 ): number {
   if (state.campaignRules.strategy !== "realm") return 0;
   const sourceCity = state.cities[sourceCityId];
   const factionId = sourceCity?.factionId ?? state.activeFactionId;
   const baseFood = Math.ceil(troops / (state.campaignRules.tactics === undefined ? 5 : 10));
+  if (!simulationModelingRules) return baseFood;
   const excessHops = sourceCity === undefined ? 0 : expeditionSupplyExcessHops(state, factionId, sourceCityId);
   const carryoverMonths = activeCarryoverMonths(state, factionId, targetCityId);
   const { foodPenaltyPerExcessHop, carryoverFoodPenaltyPerMonth } = MODELING_CONFIG.combat.expeditionSupply;
@@ -912,7 +914,8 @@ function changeAdvisor(state: GameState, generalId: GeneralId | null, rng: RngSt
 function proposeAdvisorDecision(
   state: GameState, order: AdvisorDecisionOrder, alternative: AdvisorDecisionOrder | undefined, rng: RngState, rules: RuleSet,
 ): StepGameResult {
-  if (state.phase !== "strategy" || state.activeFactionId !== state.playerFactionId || !canAskAdvisorDecision(state)
+  if (state.phase !== "strategy" || state.activeFactionId !== state.playerFactionId || !advisorActive(state)
+    || (!canAskAdvisorDecision(state) && !requiresMarchApproval(state, order))
     || !applyCommand(state, order, rng, rules).ok || (alternative !== undefined && !applyCommand(state, alternative, rng, rules).ok)) {
     return reject({ code: "decision-unavailable" });
   }
@@ -2014,9 +2017,7 @@ function march(
   const tactics = state.campaignRules.tactics;
   const excessHops = simulationModelingRules ? expeditionSupplyExcessHops(state, faction.id, sourceCityId) : 0;
   const carryoverMonths = simulationModelingRules ? activeCarryoverMonths(state, faction.id, targetCityId) : 0;
-  const foodCost = simulationModelingRules
-    ? estimateMarchFoodCost(state, sourceCityId, targetCityId, troops)
-    : (realm ? Math.ceil(troops / (tactics === undefined ? 5 : 10)) : 0);
+  const foodCost = estimateMarchFoodCost(state, sourceCityId, targetCityId, troops, simulationModelingRules);
   const carryoverMoralePenalty = carryoverMonths * MODELING_CONFIG.combat.expeditionSupply.carryoverMoralePenaltyPerMonth;
   const attackerInitialMorale = simulationModelingRules ? Math.max(1, sourceCity.morale - carryoverMoralePenalty) : sourceCity.morale;
   const defenderInitialMorale = !simulationModelingRules

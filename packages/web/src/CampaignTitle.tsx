@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { ADVISOR_BALANCE_CONFIG } from "../../core/src/advisor-balance-config.js";
 import { campaignDifficulties, type CampaignDifficulty, type FactionId } from "../../core/src/model.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
-import { campaignCatalog, campaignChoices, campaignName, playableFactions } from "./campaigns.js";
+import { campaignCatalog, campaignChoices, campaignName, defaultCampaign, playableFactions, recommendedFaction } from "./campaigns.js";
 import { manualSaveSlotIds, type ManualSaveSlotId, type ManualSaveSummary } from "./session.js";
 
 export const difficultyLabels: Record<CampaignDifficulty, string> = { easy: "쉬움", normal: "보통", hard: "어려움" };
@@ -54,6 +54,10 @@ export function CampaignTitle(props: CampaignTitleProps) {
   const [slotName, setSlotName] = useState("");
   const { campaign, factionId, busy } = props;
   const selectedBriefing = campaign.briefings.find((item) => item.factionId === factionId);
+  const citiesById = new Map(campaign.scenario.cities.map((city) => [city.id, city]));
+  const neighbors = new Set(campaign.scenario.cities.filter((city) => city.factionId === factionId)
+    .flatMap((city) => city.adjacentCityIds.map((id) => citiesById.get(id)?.factionId)));
+  const borderFactions = campaign.scenario.factions.filter((faction) => faction.id !== factionId && neighbors.has(faction.id));
   return <main className="campaign-title" aria-busy={busy} data-testid="campaign-title">
     <header className="title-header">
       <div><p className="eyebrow">후한 말 · 월간 턴제 전략</p><h1>삼국지 <span>라이트</span></h1></div>
@@ -71,6 +75,7 @@ export function CampaignTitle(props: CampaignTitleProps) {
     <div className="title-grid">
       <section className="panel title-panel" aria-labelledby="campaign-choice-title">
         <h2 id="campaign-choice-title">시나리오</h2>
+        <p className="muted-note" data-testid="first-campaign-recommendation">첫 판 추천 · {campaignName(defaultCampaign)} · {defaultCampaign.scenario.factions.find(({ id }) => id === recommendedFaction(defaultCampaign))?.name} · 보통</p>
         <div className="title-campaigns">
           {campaignChoices.map((choice) => <button key={choice.scenario.id} type="button" className="title-campaign" aria-pressed={choice === campaign}
             disabled={busy} onClick={() => props.onCampaign(choice)} data-testid={`choose-${choice.scenario.id}`}>
@@ -95,7 +100,7 @@ export function CampaignTitle(props: CampaignTitleProps) {
         </div>
         {selectedBriefing !== undefined && <dl className="title-briefing" data-testid="ruler-briefing">
           <dt>첫 목표</dt><dd>{selectedBriefing.goal}</dd>
-          <dt>위협</dt><dd>{selectedBriefing.threat}</dd>
+          {borderFactions.length > 0 && <><dt>인접 세력</dt><dd>{borderFactions.map(({ name }) => name).join(" · ")}</dd></>}
           <dt>추천 명령</dt><dd>{selectedBriefing.suggestion}</dd>
         </dl>}
         {campaign.scenario.campaignRules.strategyBriefing === "lookahead" && <fieldset className="title-difficulty">
@@ -135,9 +140,9 @@ export function CampaignTitle(props: CampaignTitleProps) {
         </div>
         {pending !== null && <div className="title-slot-confirm" data-testid="manual-slot-confirm">
           {pending.kind === "save"
-            ? <><label>저장 이름 <input aria-label="저장 이름" maxLength={35} value={slotName}
+            ? <><p>슬롯 {pending.slot}{pending.record === undefined ? "" : ` · ${pending.record.name}`}</p><label>저장 이름 <input aria-label="저장 이름" maxLength={35} value={slotName}
               onInput={(event) => setSlotName(event.currentTarget.value)} /></label>
-              {pending.record !== undefined && <p>{pending.record.name} · {slotDescription(pending.record)}에 덮어씁니다.</p>}
+              {pending.record !== undefined && <p>{slotDescription(pending.record)}의 저장을 덮어씁니다.</p>}
             </>
             : <p>{pending.record.name} · {slotDescription(pending.record)}에서 이어갑니다. 현재 자동 저장을 이 시점으로 교체합니다.</p>}
           <button className="quiet-button small" type="button" onClick={() => setPending(null)}>취소</button>

@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { DIPLOMACY_COST, estimateMarchFoodCost, previewGeneralRecruitment, previewNegotiation } from "../../core/src/game.js";
+import { estimateMarchStrength } from "../../core/src/automation.js";
+import { assessStrategyPolicies } from "../../core/src/strategy.js";
+import type { StepGameOptions } from "../../core/src/game.js";
 import { strategistEligible } from "../../core/src/advisor-court.js";
 import type { AdvisorDecisionOrder, AdvisorStyle, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
-import { advisorStyleLabels, strategyPolicyLabels } from "./advice.js";
+import { advisorStyleLabels, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
 
 const number = new Intl.NumberFormat("ko-KR");
 const intents = { reinforce: "접경 병력과 보급을 보강하겠습니다.", develop: "내정과 병력 훈련에 힘쓰겠습니다.", expand: "우세한 전선에서 다음 거점을 확보하겠습니다." };
@@ -136,19 +140,60 @@ export function AdvisorDelegationCard({
   );
 }
 
-function describeOrder(state: GameState, order: AdvisorDecisionOrder): string {
+export function describeAdvisorDecision(current: GameState, order: AdvisorDecisionOrder, rules: StepGameOptions = {}) {
+  const state = { ...current, pendingDecision: null };
+  const targetName = "targetFactionId" in order ? state.factions[order.targetFactionId]?.name ?? "상대 세력" : "";
   switch (order.type) {
-    case "march": return `${state.cities[order.sourceCityId]?.name} → ${state.cities[order.targetCityId]?.name} · ${number.format(order.troops)}명 출진`;
-    case "negotiate": return `${state.factions[order.targetFactionId]?.name}에 ${order.objective === "alliance" ? "동맹" : "휴전"} 제안 · 금 200`;
-    case "breakAlliance": return `${state.factions[order.targetFactionId]?.name}과 동맹 해제 · 금 200`;
-    case "declareHostility": return `${state.factions[order.targetFactionId]?.name}에 선전포고 · 금 200`;
-    case "recruitGeneral": return `${state.generals[order.generalId]?.name} 등용 · ${order.offer?.terms === "honors" ? "후한 예우 · 금 600" : "기본 초빙 · 금 300"}`;
-    case "approveStrategyPolicy": return strategyPolicyLabels[order.policy];
+    case "march": {
+      const source = state.cities[order.sourceCityId];
+      const target = state.cities[order.targetCityId];
+      const estimate = estimateMarchStrength(state, order);
+      return {
+        order: `${source?.name} → ${target?.name} · ${number.format(order.troops)}명 출진`,
+        reason: `적 주둔 병력 ${number.format(target?.troops ?? 0)}명${estimate === null ? "" : ` · 병력·훈련·사기를 반영한 양군 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`}`,
+        approved: `군량 ${number.format(estimateMarchFoodCost(state, order.sourceCityId, order.targetCityId, order.troops, rules.simulationModelingRules !== false))}을 써서 출진합니다.`,
+            declined: "제안한 도시에 출진하지 않고 다음 명령을 검토합니다.",
+      };
+    }
+    case "negotiate": {
+      const preview = previewNegotiation(state, order.targetFactionId, order.objective, rules.simulationModelingRules !== false);
+      return {
+        order: `${targetName}에 ${order.objective === "alliance" ? "동맹" : "휴전"} 제안 · 금 ${DIPLOMACY_COST}`,
+        reason: preview.available ? [preview.reasonTags?.join(" · "), `성공 가능성 ${preview.successChance}%`].filter(Boolean).join(" · ") : "현재 교섭 조건을 확인하세요.",
+        approved: order.objective === "alliance" ? "금을 쓰고 동맹을 제안합니다."
+          : `금을 쓰고 ${preview.available && preview.durationMonths !== null ? `${preview.durationMonths}개월 ` : ""}휴전을 제안합니다.`,
+        declined: "금과 이번 달 외교 행동을 보존합니다.",
+      };
+    }
+    case "breakAlliance": return {
+      order: `${targetName}과 동맹 해제 · 금 ${DIPLOMACY_COST}`, reason: "동맹을 해제하면 해당 세력과 교전할 수 있습니다.",
+      approved: "상대와 적대 관계가 됩니다.", declined: "현재 동맹을 유지합니다.",
+    };
+    case "declareHostility": return {
+      order: `${targetName}에 선전포고 · 금 ${DIPLOMACY_COST}`, reason: "적대 관계가 되어야 상대 도시로 출진할 수 있습니다.",
+      approved: "상대와 적대 관계가 됩니다.", declined: "현재 관계를 유지하고 금을 보존합니다.",
+    };
+    case "recruitGeneral": {
+      const preview = previewGeneralRecruitment(state, order);
+      return {
+        order: `${state.generals[order.generalId]?.name} 등용${preview.ok ? ` · 금 ${preview.terms.gold}` : ""}`,
+        reason: preview.ok ? `${preview.recruiter.name}이 교섭합니다 · 성공 가능성 ${preview.successChance}%` : "장수와 초빙 조건을 확인하세요.",
+        approved: "초빙을 시도합니다. 성공하면 아군 장수가 됩니다.", declined: "초빙을 건너뛰고 금을 보존합니다.",
+      };
+    }
+    case "approveStrategyPolicy": {
+      const assessment = assessStrategyPolicies(state, state.playerFactionId, rules.advisorBalanceConfig).find(({ policy }) => policy === order.policy);
+      return {
+        order: strategyPolicyLabels[order.policy],
+        reason: assessment === undefined ? "위임 도시의 내정·군비를 조정하는 지침입니다." : describeStrategyForecast(state, assessment),
+        approved: "책사가 선택한 지침으로 위임 도시의 행동력을 씁니다.", declined: "이 지침에 따른 도시 명령을 이번 달 건너뜁니다.",
+      };
+    }
   }
 }
 
-export function AdvisorDecisionDialog({ state, decision, disabled, apply }: {
-  state: GameState; decision: PendingDecision; disabled: boolean; apply: (command: GameCommand) => void;
+export function AdvisorDecisionDialog({ state, decision, disabled, apply, rules }: {
+  state: GameState; decision: PendingDecision; disabled: boolean; apply: (command: GameCommand) => void; rules: StepGameOptions;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -156,6 +201,9 @@ export function AdvisorDecisionDialog({ state, decision, disabled, apply }: {
     element?.showModal();
     return () => element?.close();
   }, []);
+  const preview = decision.kind === "strategy" ? describeAdvisorDecision(state, decision.order, rules.legacyNestedRules ? {} : rules) : null;
+  const alternative = decision.kind === "strategy" && decision.alternative !== undefined
+    ? describeAdvisorDecision(state, decision.alternative, rules.legacyNestedRules ? {} : rules) : null;
   const action = (choice: Extract<GameCommand, { type: "advisorDecision" }>["choice"], label: string) =>
     <button className={choice === "approve" || choice === "invite" ? "turn-button" : "quiet-button"} type="button"
       disabled={disabled} data-testid={`advisor-decision-${choice}`} data-state={disabled ? "waiting" : "ready"}
@@ -168,9 +216,14 @@ export function AdvisorDecisionDialog({ state, decision, disabled, apply }: {
       <p>{state.cities[decision.cityId]?.name}에서 {decision.generalIds.map((id) => state.generals[id]?.name).join(", ")}을 확보했습니다.</p>
       <p>옛 세력에 대한 충성도가 55 이하인 장수는 등용 제안을 받아들입니다.</p>
       <div className="replace-actions">{action("invite", "등용 제안")}{action("release", "석방")}</div>
-    </> : <>
-      <p>{describeOrder(state, decision.order)}</p>
-      {decision.alternative !== undefined && <p>다른 선택 · {describeOrder(state, decision.alternative)}</p>}
+    </> : preview !== null && <>
+      <section data-testid="advisor-decision-preview">
+        <strong>{preview.order}</strong><p>{preview.reason}</p>
+        <dl><dt>승인</dt><dd>{preview.approved}</dd><dt>보류</dt><dd>{preview.declined}</dd></dl>
+      </section>
+      {alternative !== null && <section data-testid="advisor-decision-alternative-preview">
+        <strong>다른 선택 · {alternative.order}</strong><p>{alternative.reason}</p><p>{alternative.approved}</p>
+      </section>}
       <div className="replace-actions">{action("approve", "승인")}
         {decision.alternative !== undefined && action("alternative", "다른 선택 승인")}
         {action("decline", "보류")}</div>

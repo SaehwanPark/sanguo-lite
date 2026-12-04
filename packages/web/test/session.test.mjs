@@ -548,3 +548,21 @@ test("manual formation can retreat with the quoted losses or delegate the remain
   assert.equal(automated.session.state.battle, null);
   await auditBrowserReplay(automated.session.replay);
 });
+
+test("interactive court asks about a major march even after using the quarter's discretionary decision", async () => {
+  const { scenario: realm, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const browser = await createBrowserSession(realm, source, 809, "fac_cao");
+  const options = { manualPlayerDefense: true };
+  const first = applyBrowserCommand(browser, { type: "endTurn" }, options);
+  assert.equal(first.ok, true);
+  assert.equal(first.session.state.pendingDecision?.order?.type, "negotiate");
+  const second = applyBrowserCommand(first.session, { type: "advisorDecision", choice: "approve" }, options);
+  assert.equal(second.ok, true);
+  const proposed = second.session.state.pendingDecision?.order;
+  assert.equal(proposed?.type, "march");
+  assert.ok(proposed.troops >= 12_000 || Object.values(second.session.state.factions).some((faction) => faction.capitalCityId === proposed.targetCityId));
+  const declined = applyBrowserCommand(second.session, { type: "advisorDecision", choice: "decline" }, options);
+  assert.equal(declined.ok, true);
+  assert.notEqual(declined.session.state.pendingDecision?.order?.targetCityId, proposed.targetCityId);
+  await auditBrowserReplay(declined.session.replay);
+});

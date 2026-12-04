@@ -1,5 +1,5 @@
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
-import { advisorActive, canAskAdvisorDecision, decisiveBattle } from "./advisor-court.js";
+import { advisorActive, canAskAdvisorDecision, decisiveBattle, requiresMarchApproval } from "./advisor-court.js";
 import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
 import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
@@ -98,6 +98,7 @@ export interface MonthProgress {
   readonly marches?: number;
   readonly battleCommands: number;
   readonly advisorStage?: number;
+  readonly proposedMarchTarget?: CityId;
   readonly delegateRemaining?: true;
 }
 
@@ -298,7 +299,7 @@ function nextCourtOrder(
       const cities = Object.values(state.cities).filter((city) => city.factionId === player && city.delegationPolicy !== null);
       const marchCandidates = cities.flatMap((city) => {
         const best = selectMarch(state, player, city.id, legal, balanceConfig);
-        if (best === undefined) return [];
+        if (best === undefined || best.targetCityId === progress.proposedMarchTarget) return [];
         const target = state.cities[best.targetCityId]!;
         const capitalBonus = state.factions[target.factionId]?.capitalCityId === target.id ? 0.5 : 0;
         const score = best.troops / Math.max(1_000, target.troops) + capitalBonus;
@@ -310,8 +311,7 @@ function nextCourtOrder(
       if (selected !== undefined) {
         const planned = flankOrders(state, selected);
         if (planned.type === "march") order = planned;
-        const target = state.cities[selected.targetCityId]!;
-        major = selected.troops >= 12_000 || state.factions[target.factionId]?.capitalCityId === target.id;
+        major = requiresMarchApproval(state, selected);
         if (playerMarches + 1 < playerMarchLimit) {
           stayInStage = true;
           nextMarches = playerMarches + 1;
@@ -349,7 +349,8 @@ function nextCourtOrder(
       }
     }
     if (order === undefined) continue;
-    const command: GameCommand = major && ask
+    const askAboutMarch = progress.defensePolicy === "player" && requiresMarchApproval(state, order);
+    const command: GameCommand = major && (ask || askAboutMarch)
       ? { type: "proposeAdvisorDecision", order, ...(alternative === undefined ? {} : { alternative }) } : order;
     return {
       command,
@@ -357,6 +358,7 @@ function nextCourtOrder(
         ...progress,
         advisorStage: stayInStage ? stage : stage + 1,
         marches: stayInStage ? nextMarches : 0,
+        ...(askAboutMarch && order.type === "march" ? { proposedMarchTarget: order.targetCityId } : {}),
         battleCommands: 0,
       },
     };
@@ -797,6 +799,17 @@ function chooseAiCityAction(
     : selectBoundedCandidate(state, factionId, `city-${cityId}`, improvementCandidates, balanceConfig);
 }
 
+/** Returns the deterministic force estimates used when the advisor evaluates a march. */
+export function estimateMarchStrength(state: GameState, order: Extract<AdvisorDecisionOrder, { type: "march" }>) {
+  const city = state.cities[order.sourceCityId];
+  const target = state.cities[order.targetCityId];
+  const general = state.generals[order.generalId];
+  if (city === undefined || target === undefined || general === undefined) return null;
+  const attack = order.troops * trainingDamageMultiplier(city.training) * (city.morale + 100) * (general.stats.might + 100);
+  const defense = Math.max(1, target.troops) * trainingDamageMultiplier(target.training) * (target.morale + 100) * 195;
+  return { attack, defense };
+}
+
 function selectMarch(
   state: GameState,
   factionId: FactionId,
@@ -862,13 +875,11 @@ function selectMarch(
         ? [{ item: command, score: command.troops }]
         : [];
     }
-    const general = state.generals[command.generalId]!;
     const wingFactor = command.troops >= 4_000 && availableWingCount > 0
       ? 1 + 0.04 * availableWingCount * decisionProfile.tacticalSkill
       : 1;
     const unsuppliedBonus = target.isSupplied ? 1 : 1 + 0.12 * decisionProfile.tacticalSkill;
-    const attack = command.troops * trainingDamageMultiplier(city.training) * (city.morale + 100) * (general.stats.might + 100);
-    const defense = Math.max(1, target.troops) * trainingDamageMultiplier(target.training) * (target.morale + 100) * 195;
+    const { attack, defense } = estimateMarchStrength(state, command)!;
     const rawRatio = attack / (attack + defense);
     // Common safety filter blocks suicidal attacks even at low intellect.
     if (rawRatio < 0.415) return [];

@@ -388,7 +388,8 @@ test("court interruptions preserve their pending order and resume deterministica
   assert.deepEqual(restored.monthProgress, browser.monthProgress);
   browser = restored;
   apply({ type: "advisorDecision", choice: "decline" });
-  assert.equal(browser.state.pendingDecision, null);
+  assert.equal(browser.state.pendingDecision?.kind, "strategy");
+  assert.equal(browser.state.pendingDecision?.order?.type, "march");
   assert.equal(manager.auditReplay(manager.exportReplay(sessionId, "compact").value.json).value.matches, true);
 });
 

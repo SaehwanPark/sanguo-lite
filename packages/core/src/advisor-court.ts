@@ -1,5 +1,5 @@
 import { trainingDamageMultiplier } from "./city-actions.js";
-import type { AdvisorQuarter, BattleState, FactionId, GameState, GeneralId, StepGameResult } from "./model.js";
+import type { AdvisorDecisionOrder, AdvisorQuarter, BattleState, FactionId, GameState, GeneralId, StepGameResult } from "./model.js";
 
 export function advisorActive(state: GameState): boolean {
   const advisor = state.factions[state.playerFactionId]?.activeAdvisorId;
@@ -25,6 +25,12 @@ export function setCourtAdvisor(state: GameState, generalId: GeneralId | null, c
 
 export function canAskAdvisorDecision(state: GameState): boolean {
   return advisorActive(state) && state.year * 12 + state.month - (state.factions[state.playerFactionId]?.lastAdvisorDecisionMonth ?? 0) >= 3;
+}
+
+export function requiresMarchApproval(state: GameState, order: AdvisorDecisionOrder): boolean {
+  if (order.type !== "march") return false;
+  const target = state.cities[order.targetCityId];
+  return order.troops >= 12_000 || (target !== undefined && state.factions[target.factionId]?.capitalCityId === target.id);
 }
 
 export function decisiveBattle(state: GameState, battle: BattleState): boolean {

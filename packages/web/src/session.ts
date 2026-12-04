@@ -706,6 +706,7 @@ function isMonthProgress(value: unknown): value is MonthProgress {
       && progress.remainingCities.every((id) => typeof id === "string")))
     && typeof progress.marched === "boolean"
     && (progress.marches === undefined || [0, 1, 2].includes(progress.marches))
+    && (progress.proposedMarchTarget === undefined || typeof progress.proposedMarchTarget === "string")
     && (progress.advisorStage === undefined || [0, 1, 2, 3, 4].includes(progress.advisorStage))
     && (progress.delegateRemaining === undefined || progress.delegateRemaining === true)
     && Number.isInteger(progress.battleCommands) && progress.battleCommands! >= 0 && progress.battleCommands! <= 100;
