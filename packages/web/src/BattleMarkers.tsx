@@ -77,9 +77,11 @@ export function CombatEffectOverlay({
       aria-hidden="true"
     >
       {effect.kind === "melee" && (
-        <g transform={`translate(${to.x} ${to.y})`} className="combat-slash-burst">
-          <circle r="24" className="combat-flash-ring" />
-          <path d="M-24 -20 L22 18 M-18 22 L20 -18" className="combat-slash-stroke" />
+        <g transform={`translate(${to.x} ${to.y})`}>
+          <g className="combat-slash-burst">
+            <circle r="24" className="combat-flash-ring" />
+            <path d="M-24 -20 L22 18 M-18 22 L20 -18" className="combat-slash-stroke" />
+          </g>
         </g>
       )}
       {effect.kind === "ranged" && (
@@ -88,17 +90,21 @@ export function CombatEffectOverlay({
           <g className="combat-arrow-flight" style={flightStyle}>
             <path d="M-14 0 L12 0 M6 -5 L14 0 L6 5" className="combat-arrow-shaft" />
           </g>
-          <g transform={`translate(${to.x} ${to.y})`} className="combat-impact-spark">
+          <g transform={`translate(${to.x} ${to.y})`}>
+          <g className="combat-impact-spark">
             <circle r="18" className="combat-flash-ring" />
             <path d="M-12 -12 L12 12 M-12 12 L12 -12 M0 -16 L0 16 M-16 0 L16 0" className="combat-spark-lines" />
+          </g>
           </g>
         </>
       )}
       {effect.kind === "fire" && (
-        <g transform={`translate(${to.x} ${to.y})`} className="combat-fire-burst">
-          <circle r="38" className="combat-fire-glow" />
-          <circle r="26" className="combat-fire-wave" />
-          <path d="M-3 18C-16 15-18 2-9-8c0 7 4 7 4 7 4-7 2-15 8-20 2 9 14 14 12 25 0 6-4 9-9 11 4-7 0-9-4-12 2 5-1 7-5 13Z" className="combat-fire-flame" />
+        <g transform={`translate(${to.x} ${to.y})`}>
+          <g className="combat-fire-burst">
+            <circle r="38" className="combat-fire-glow" />
+            <circle r="26" className="combat-fire-wave" />
+            <path d="M-3 18C-16 15-18 2-9-8c0 7 4 7 4 7 4-7 2-15 8-20 2 9 14 14 12 25 0 6-4 9-9 11 4-7 0-9-4-12 2 5-1 7-5 13Z" className="combat-fire-flame" />
+          </g>
         </g>
       )}
       <text

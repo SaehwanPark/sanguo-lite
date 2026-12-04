@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   estimateBattleFireCasualties,
   estimateBattleTacticSuccessChance,
+  estimateFormationRetreat,
   listLegalCommands,
   stepGame,
 } from "../../../dist/packages/core/src/game.js";
@@ -518,4 +519,32 @@ test("browser restoration and MCP audit preserve both recorded decision rules ve
     assert.deepEqual(restored?.state, state);
     await auditBrowserReplay(document);
   }
+});
+
+test("manual formation can retreat with the quoted losses or delegate the remaining battle", async () => {
+  const { scenario: realm, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  let browser = await createBrowserSession(realm, source, 809, "fac_cao");
+  browser = apply(browser, { type: "dismissAdvisor" }).session;
+  browser = apply(browser, {
+    type: "march", sourceCityId: "city_beihai", targetCityId: "city_pingyuan",
+    generalId: "gen_zangba", troops: 5_000,
+  }).session;
+  assert.equal(stepGame(browser.state, { type: "delegateBattle" }, browser.rng).ok, false);
+  browser = apply(browser, { type: "setBattleControl", control: "manual" }).session;
+  assert.equal(listLegalCommands(browser.state, "fac_cao").some(({ type }) => type === "delegateBattle"), true);
+
+  const expected = estimateFormationRetreat(browser.state, "fac_cao");
+  const retreated = apply(browser, { type: "retreatBattle" });
+  const retreat = retreated.events.find((event) => event.type === "battleRetreated");
+  assert.deepEqual(
+    { destinationCityId: retreat.destinationCityId, survivors: retreat.survivors, casualties: retreat.casualties },
+    expected,
+  );
+
+  const automated = apply(browser, { type: "delegateBattle" });
+  assert.ok(automated.events.some((event) => event.type === "battleDelegated"));
+  assert.ok(automated.events.some((event) => event.type === "battleResolved"));
+  assert.ok(automated.automaticCommands.length > 0);
+  assert.equal(automated.session.state.battle, null);
+  await auditBrowserReplay(automated.session.replay);
 });

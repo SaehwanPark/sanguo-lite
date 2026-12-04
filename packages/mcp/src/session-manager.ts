@@ -212,7 +212,7 @@ export class GameSessionManager {
       if (session.state.phase !== "battle" && session.state.pendingDecision == null) return continued;
       return { ok: true, value: { ...applied, state: session.state } };
     }
-    const autoSelected = command.type === "setBattleControl" && command.control === "automatic";
+    const autoSelected = command.type === "delegateBattle" || (command.type === "setBattleControl" && command.control === "automatic");
     if (!applied.outcome.ok || (!autoSelected && !options.playerBattleAutomation && session.monthProgress?.defensePolicy !== "player")) {
       return { ok: true, value: applied };
     }
@@ -473,6 +473,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("proposeAdvisorDecision"), order: decisionOrderSchema, alternative: decisionOrderSchema.optional() }),
   z.object({ type: z.literal("delegateRemaining"), policy: z.enum(strategyPolicies) }),
   approvalCommandSchema,
+  z.object({ type: z.literal("delegateBattle") }),
   z.object({ type: z.literal("setBattleControl"), control: z.enum(["manual", "automatic"]), defenders: z.array(z.string().min(1)).min(1).max(3).optional() }),
   z.object({ type: z.literal("shootBattleUnit"), attackerGeneralId: z.string().min(1), targetGeneralId: z.string().min(1) }),
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),

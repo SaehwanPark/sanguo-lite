@@ -424,6 +424,7 @@ export type GameCommand =
   | { readonly type: "advisorDecision"; readonly choice: "approve" | "alternative" | "decline" | "release" | "invite" }
   | { readonly type: "proposeAdvisorDecision"; readonly order: AdvisorDecisionOrder; readonly alternative?: AdvisorDecisionOrder }
   | { readonly type: "delegateRemaining"; readonly policy: StrategyPolicy }
+  | { readonly type: "delegateBattle" }
   | { readonly type: "setBattleControl"; readonly control: BattleControl; readonly defenders?: readonly GeneralId[] }
   | { readonly type: "shootBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
   | { readonly type: "setCitiesDelegation"; readonly cityIds: readonly CityId[]; readonly policy: DelegationPolicy | null }
@@ -543,6 +544,7 @@ export type DomainEvent =
   | { readonly type: "quarterlyBriefed"; readonly factionId: FactionId; readonly briefing: QuarterlyBriefing }
   | { readonly type: "troopsTrained"; readonly cityId: CityId; readonly factionId: FactionId; readonly previousTraining: number; readonly newTraining: number; readonly goldSpent: number }
   | { readonly type: "strategyPolicyApproved"; readonly factionId: FactionId; readonly policy: StrategyPolicy; readonly actionCount: number; readonly orders?: readonly FactionActionCommand[] }
+  | { readonly type: "battleDelegated"; readonly battleId: BattleId; readonly factionId: FactionId }
   | { readonly type: "battleDeploymentConfirmed"; readonly battleId: BattleId; readonly control: BattleControl }
   | { readonly type: "generalMoved"; readonly factionId: FactionId; readonly generalId: GeneralId; readonly sourceCityId: CityId; readonly targetCityId: CityId }
   | { readonly type: "hostilityDeclared"; readonly factionId: FactionId; readonly targetFactionId: FactionId }

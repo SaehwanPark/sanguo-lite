@@ -72,7 +72,7 @@ test("event previews and history show the same clamped player effect", async () 
   const event = session.state.events.find((candidate) => candidate.id === session.state.pendingEventId);
 
   assert.ok(event);
-  assert.equal(summarizeEventChoice(session.state, event.choices[0]), "조조군 · 金 −200 (5,090 → 4,890)");
+  assert.equal(summarizeEventChoice(session.state, event.choices[0]), "조조군 · 금 −200 (5,090 → 4,890)");
   assert.equal(summarizeEventChoice(session.state, event.choices[1]), "장료 · 충성 +4 (96 → 100 · 상한)");
 
   const before = session.state;
@@ -101,16 +101,16 @@ test("diplomacy history names both factions, costs, relation changes, and truce 
   session = negotiated.session;
   const success = negotiated.events.find((event) => event.type === "diplomacySucceeded");
   assert.ok(success);
-  assert.match(summarizeDomainEvent(success, session.state, beforeNegotiation), /조조군 · 원소군과 휴전 성립 · 200년 7월부터 출진 가능 · 金 −200/);
+  assert.match(summarizeDomainEvent(success, session.state, beforeNegotiation), /조조군 · 원소군과 휴전 성립 · 200년 7월부터 출진 가능 · 금 −200/);
 
   const failed = {
     type: "diplomacyFailed", factionId: "fac_yuan", targetFactionId: "fac_cao", objective: "truce",
     roll: 90, successChance: 65, goldSpent: 200,
   };
-  assert.match(summarizeDomainEvent(failed, session.state, beforeNegotiation), /원소군 · 조조군의 휴전 제안 거절 · 金 −200/);
+  assert.match(summarizeDomainEvent(failed, session.state, beforeNegotiation), /원소군 · 조조군의 휴전 제안 거절 · 금 −200/);
 
   const cancelled = { type: "allianceCancelled", factionId: "fac_cao", targetFactionId: "fac_yuan", goldSpent: 200 };
-  assert.match(summarizeDomainEvent(cancelled, session.state, beforeNegotiation), /조조군 · 원소군과 동맹 해제 · 적대 관계 복귀 · 金 −200/);
+  assert.match(summarizeDomainEvent(cancelled, session.state, beforeNegotiation), /조조군 · 원소군과 동맹 해제 · 적대 관계 복귀 · 금 −200/);
 
   const expired = { type: "truceExpired", factionA: "fac_cao", factionB: "fac_yuan", month: 2407 };
   const expirationEntry = { commandIndex: 0, event: expired };

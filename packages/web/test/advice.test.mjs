@@ -29,7 +29,7 @@ test("the strategist is the most intelligent own officer and advice uses legal c
 });
 
 test("battle advice does not suggest moving or attacking with an unavailable unit", () => {
-  const unit = { generalId: "gen_cao_ren", morale: 32 };
+  const unit = { generalId: "gen_caoren", morale: 32 };
   const state = { ...initial, battle: { units: { [unit.generalId]: unit } } };
   const rally = { type: "useBattleTactic", generalId: unit.generalId, tactic: "rally" };
   assert.equal(tacticalAdvice(state, unit.generalId, undefined, [], 99), null);
@@ -42,7 +42,7 @@ test("battle advice does not suggest moving or attacking with an unavailable uni
 
 test("attack advice finds a legal detour to the objective and keeps the unit there", () => {
   const objective = { q: 2, r: 0 };
-  const actor = "gen_cao_ren";
+  const actor = "gen_caoren";
   const enemy = "gen_gaolan";
   const unit = { generalId: actor, factionId: "fac_cao", troops: 5_000, morale: 60, position: { q: 0, r: 0 } };
   const defender = { generalId: enemy, factionId: "fac_yuan", troops: 5_000, morale: 60, position: { q: 0, r: 2 } };
@@ -59,9 +59,17 @@ test("attack advice finds a legal detour to the objective and keeps the unit the
   const move = (q, r) => ({ type: "moveBattleUnit", generalId: actor, destination: { q, r } });
   const shot = { type: "shootBattleUnit", attackerGeneralId: actor, targetGeneralId: enemy };
   const state = { ...initial, battle };
-  const advice = tacticalAdvice(state, actor, enemy, [move(0, 1), shot], 90);
+  const advice = tacticalAdvice(state, actor, enemy, [move(0, 1)], 90);
   assert.deepEqual(advice.command, move(0, 1));
   assert.match(advice.action, /점령 목표/);
+
+  const nearby = { ...defender, generalId: "gen_yuantan", position: { q: 0, r: 1 } };
+  const adjacentBattle = { ...battle, units: { ...battle.units, [nearby.generalId]: nearby } };
+  const melee = { type: "attackBattleUnit", attackerGeneralId: actor, targetGeneralId: nearby.generalId };
+  const combat = tacticalAdvice({ ...state, battle: adjacentBattle }, actor, enemy, [move(0, 1), melee], 69);
+  assert.deepEqual(combat.command, melee);
+  assert.match(combat.action, /근접 공격/);
+  assert.deepEqual(tacticalAdvice(state, actor, enemy, [move(0, 1), shot], 90).command, shot);
 
   const wait = { type: "waitBattleUnit", generalId: actor };
   const atObjective = { ...state, battle: { ...battle, units: { ...battle.units, [actor]: { ...unit, position: objective } } } };

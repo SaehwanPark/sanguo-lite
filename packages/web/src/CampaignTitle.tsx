@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { ADVISOR_BALANCE_CONFIG } from "../../core/src/advisor-balance-config.js";
 import { campaignDifficulties, type CampaignDifficulty, type FactionId } from "../../core/src/model.js";
 import type { CampaignAsset } from "../../data/src/catalog.js";
 import { campaignCatalog, campaignChoices, campaignName, playableFactions } from "./campaigns.js";
@@ -6,11 +7,13 @@ import { manualSaveSlotIds, type ManualSaveSlotId, type ManualSaveSummary } from
 
 export const difficultyLabels: Record<CampaignDifficulty, string> = { easy: "쉬움", normal: "보통", hard: "어려움" };
 
-const difficultyDetails: Record<CampaignDifficulty, string> = {
-  easy: "AI 시작 자원·병력 −10%, 1개월 탐색",
-  normal: "시작 자원·병력과 탐색 규칙을 동일하게 적용",
-  hard: "AI 시작 자원·병력 +10%, AI 탐색 1개월 추가",
-};
+function describeDifficulty(difficulty: CampaignDifficulty): string {
+  const { aiResourceScale } = ADVISOR_BALANCE_CONFIG;
+  const resourceChange = Math.round((aiResourceScale[difficulty] - 1) * 100);
+  const signedChange = `${resourceChange > 0 ? "+" : ""}${resourceChange}%`;
+  const depth = difficulty === "easy" ? 1 : 2;
+  return `상대 시작 자원·병력 ${signedChange} · 상대 책사 수읽기 ${depth}개월`;
+}
 
 interface CampaignTitleProps {
   readonly campaign: CampaignAsset;
@@ -102,7 +105,7 @@ export function CampaignTitle(props: CampaignTitleProps) {
               aria-pressed={props.difficulty === difficulty} disabled={busy} onClick={() => props.onDifficulty(difficulty)}
               data-testid={`difficulty-${difficulty}`}>{difficultyLabels[difficulty]}</button>)}
           </div>
-          <p className="muted-note" data-testid="difficulty-description">{difficultyDetails[props.difficulty]}</p>
+          <p className="muted-note" data-testid="difficulty-description">{describeDifficulty(props.difficulty)}</p>
         </fieldset>}
         <div className="title-start">
           <label className="seed-field"><span>시드</span><input type="number" min={0} max={4_294_967_295} value={props.seed} disabled={busy}

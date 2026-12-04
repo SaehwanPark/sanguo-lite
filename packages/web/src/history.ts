@@ -1,7 +1,8 @@
 import { timeLimitDefenseLabel } from "./battle-rules-copy.js";
+import { battleTerrainName } from "./BattleMarkers.js";
 import { strategyPolicyLabels } from "./advice.js";
 import { eventCostError } from "../../core/src/game.js";
-import type { DomainEvent, EventChoice, EventEffect, GameState } from "../../core/src/model.js";
+import type { DomainEvent, EventChoice, EventEffect, FactionId, GameState } from "../../core/src/model.js";
 import type { ReplayDocument, ReplayEvent } from "../../core/src/replay.js";
 
 export interface ReplayEventDate {
@@ -18,6 +19,8 @@ export interface MonthOutcomeSummary {
   readonly foodIncome: number;
   readonly maintenance: number;
   readonly outcome: string;
+  readonly otherFactionBattles: number;
+  readonly otherFactionOrders: number;
 }
 
 function absoluteMonthDate(absoluteMonth: number): ReplayEventDate {
@@ -49,7 +52,7 @@ function eventTarget(effect: EventEffect, state: GameState): EventTarget {
     const id = effect.factionId;
     const resource = effect.type === "adjustFactionGold" ? "gold" : "food";
     return { key: `${id}:${resource}`, targetName: state.factions[id]?.name ?? "세력",
-      resourceName: resource === "gold" ? "金" : "糧", upperBound: null, read: (snapshot) => snapshot.factions[id]?.[resource] };
+      resourceName: resource === "gold" ? "금" : "군량", upperBound: null, read: (snapshot) => snapshot.factions[id]?.[resource] };
   }
   if (effect.type === "adjustGeneralLoyalty") {
     const id = effect.generalId;
@@ -102,20 +105,46 @@ export function summarizeEventChoice(state: GameState, choice: EventChoice, stat
   return summaries.length === 0 ? "자원과 수치 변화 없음" : summaries.join(" · ");
 }
 
-export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent): ReplayEventDate | undefined {
+export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent, index = replay.domainEvents.indexOf(entry)): ReplayEventDate | undefined {
   if (entry.event.type === "truceExpired") return absoluteMonthDate(entry.event.month);
   if (entry.event.type === "turnAdvanced") {
     return { year: entry.event.year, month: entry.event.month };
   }
-  const eventIndex = replay.domainEvents.indexOf(entry);
-  const sameCommandAdvance = replay.domainEvents.findIndex((candidate) =>
-    candidate.commandIndex === entry.commandIndex && candidate.event.type === "turnAdvanced");
-  if (sameCommandAdvance >= 0 && eventIndex >= 0 && eventIndex < sameCommandAdvance) {
-    const advance = replay.domainEvents[sameCommandAdvance]!.event;
-    if (advance.type === "turnAdvanced") return { year: advance.previousYear, month: advance.previousMonth };
+  for (let nextIndex = index + 1; index >= 0 && nextIndex < replay.domainEvents.length; nextIndex += 1) {
+    const next = replay.domainEvents[nextIndex]!;
+    if (next.commandIndex !== entry.commandIndex) break;
+    if (next.event.type === "turnAdvanced") return { year: next.event.previousYear, month: next.event.previousMonth };
   }
   const state = replay.snapshots[entry.commandIndex + 1]?.state;
   return state === undefined ? undefined : { year: state.year, month: state.month };
+}
+
+function involvesFaction(event: DomainEvent, factionId: FactionId, before?: GameState, after?: GameState): boolean {
+  if (event.type === "campaignEnded" || event.type === "turnAdvanced") return true;
+  if ("battleId" in event && [before?.battle, after?.battle].some((battle) => battle?.id === event.battleId
+    && (battle.attackerFactionId === factionId || battle.defenderFactionId === factionId))) return true;
+  if ("factionId" in event && event.factionId === factionId) return true;
+  if ("targetFactionId" in event && event.targetFactionId === factionId) return true;
+  if ("attackerFactionId" in event && (event.attackerFactionId === factionId || event.defenderFactionId === factionId)) return true;
+  if ("winnerFactionId" in event && event.winnerFactionId === factionId) return true;
+  if (event.type === "battleResolved" && event.loserFactionId === factionId) return true;
+  if ("newFactionId" in event && (event.newFactionId === factionId || event.previousFactionId === factionId)) return true;
+  if ("factionA" in event && (event.factionA === factionId || event.factionB === factionId)) return true;
+  return "cityId" in event && event.cityId != null
+    && (before?.cities[event.cityId]?.factionId === factionId || after?.cities[event.cityId]?.factionId === factionId);
+}
+
+export function recentCampaignHistory(replay: ReplayDocument | undefined, factionId?: FactionId) {
+  if (replay === undefined) return [];
+  const history = [];
+  for (let index = replay.domainEvents.length - 1; index >= 0 && history.length < 12; index -= 1) {
+    const entry = replay.domainEvents[index]!;
+    const before = replay.snapshots[entry.commandIndex]?.state;
+    const after = replay.snapshots[entry.commandIndex + 1]?.state;
+    if (factionId !== undefined && !involvesFaction(entry.event, factionId, before, after)) continue;
+    history.push({ ...entry, sequence: index + 1, before, after, date: replayEventDate(replay, entry, index) });
+  }
+  return history;
 }
 
 const battleReasons = {
@@ -146,6 +175,7 @@ export function summarizeDomainEvent(
   if (event.type === "hostilityDeclared") return `${factionName(event.factionId)}이 ${factionName(event.targetFactionId)}에 선전포고했습니다.`;
   if (event.type === "capitalRelocated") return `${factionName(event.factionId)} 본거지 · ${cityName(event.previousCityId)} → ${cityName(event.cityId)}`;
   if (event.type === "factionEliminated") return `${factionName(event.factionId)} 멸망 · 마지막 도시 ${cityName(event.cityId)}`;
+  if (event.type === "battleDelegated") return "남은 전투를 책사에게 위임했습니다.";
   if (event.type === "battleDeploymentConfirmed") return event.control === "automatic" ? "전투 자동 해결" : "직접 지휘 편성 확정";
   if (event.type === "turnAdvanced") return `${event.year}년 ${event.month}월로 진행`;
   if (event.type === "monthlySettlement") {
@@ -154,7 +184,7 @@ export function summarizeDomainEvent(
     const foodChange = factionBefore === undefined || factionAfter === undefined
       ? event.foodIncome - event.maintenance
       : factionAfter.food - factionBefore.food;
-    return `${factionName(event.factionId)} · 金 ${signed(event.goldIncome)} · 糧 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)} · 유지비 ${signed(-event.maintenance)})`;
+    return `${factionName(event.factionId)} · 금 ${signed(event.goldIncome)} · 군량 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)} · 유지비 ${signed(-event.maintenance)})`;
   }
   if (event.type === "battleStarted") {
     return `${factionName(event.attackerFactionId)} · ${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)} · ${formatNumber(event.attackerTroops)} vs ${formatNumber(event.defenderTroops)}명`;
@@ -191,7 +221,7 @@ export function summarizeDomainEvent(
   }
   if (event.type === "diplomacyFailed") {
     const objective = event.objective === "truce" ? "휴전" : "동맹";
-    return `${factionName(event.factionId)} · ${factionName(event.targetFactionId)}의 ${objective} 제안 거절 · 金 ${signed(-event.goldSpent)}`;
+    return `${factionName(event.factionId)} · ${factionName(event.targetFactionId)}의 ${objective} 제안 거절 · 금 ${signed(-event.goldSpent)}`;
   }
   if (event.type === "diplomacySucceeded") {
     const targetName = factionName(event.targetFactionId);
@@ -199,15 +229,23 @@ export function summarizeDomainEvent(
     const effect = event.objective === "truce" && event.expiresAtMonth !== null
       ? ` · ${formatAbsoluteMonth(event.expiresAtMonth)}부터 출진 가능`
       : "";
-    return `${factionName(event.factionId)} · ${targetName}과 ${objective} 성립${effect} · 金 ${signed(-event.goldSpent)}`;
+    return `${factionName(event.factionId)} · ${targetName}과 ${objective} 성립${effect} · 금 ${signed(-event.goldSpent)}`;
   }
   if (event.type === "allianceCancelled") {
-    return `${factionName(event.factionId)} · ${factionName(event.targetFactionId)}과 동맹 해제 · 적대 관계 복귀 · 金 ${signed(-event.goldSpent)}`;
+    return `${factionName(event.factionId)} · ${factionName(event.targetFactionId)}과 동맹 해제 · 적대 관계 복귀 · 금 ${signed(-event.goldSpent)}`;
   }
   if (event.type === "truceExpired") {
     return `${factionName(event.factionA)} · ${factionName(event.factionB)} 휴전 만료 · 적대 관계 복귀`;
   }
-  if (event.type === "battleUnitMoved") return `${generalName(event.generalId)} · ${event.from.q},${event.from.r} → ${event.to.q},${event.to.r}`;
+  if (event.type === "battleUnitMoved") {
+    const battle = stateAfter?.battle?.id === event.battleId ? stateAfter.battle : stateBefore?.battle;
+    const samePosition = ({ q, r }: typeof event.to) => q === event.to.q && r === event.to.r;
+    const objective = battle?.formation?.objectives?.find(samePosition);
+    const terrain = battle?.tiles.find(({ position }) => samePosition(position))?.terrain;
+    const destination = objective === undefined ? (terrain === undefined ? "전장" : battleTerrainName(terrain, battle?.formation?.stronghold !== undefined))
+      : objective.isVictoryObjective ? "본성" : "전술 거점";
+    return `${generalName(event.generalId)} 이동 · 도착 ${destination}`;
+  }
   if (event.type === "battleUnitWaited") return `${generalName(event.generalId)} · 이번 라운드 행동을 넘김`;
   if (event.type === "generalAppeared") return `${cityName(event.cityId)} · ${generalName(event.generalId)}이(가) 나타났습니다.`;
   if ((event.type === "generalRecruited" || event.type === "generalRecruitmentFailed") && event.envoyId !== undefined) {
@@ -301,6 +339,10 @@ export function latestMonthOutcome(replay: ReplayDocument): MonthOutcomeSummary 
     foodIncome: settlement.event.foodIncome,
     maintenance: settlement.event.maintenance,
     outcome: outcomeParts.length === 0 ? "전투·영토 변화 없음" : outcomeParts.slice(0, 2).join(" · "),
+    otherFactionBattles: monthEvents.filter(({ event }) => event.type === "battleResolved"
+      && event.winnerFactionId !== playerFaction.id && event.loserFactionId !== playerFaction.id).length,
+    otherFactionOrders: replay.commands.slice(firstCommandIndex + 1, currentAdvance.commandIndex + 1)
+      .filter(({ command, outcome }) => command.type === "aiAction" && outcome.ok).length,
   };
 }
 

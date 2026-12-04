@@ -558,6 +558,7 @@ function listBattleCommands(state: GameState, factionId: FactionId): GameCommand
   if (factionId === battle.attackerFactionId || (battle.formation !== undefined && retreatCity(state, battle) !== undefined)) {
     commands.push({ type: "retreatBattle" });
   }
+  if (canDelegateBattle(state, factionId)) commands.push({ type: "delegateBattle" });
   commands.push({ type: "endBattleTurn" });
   return commands;
 }
@@ -803,6 +804,8 @@ function applyCommand(
         : approveStrategyPolicy(state, command.policy, rng, true, rules);
     case "approveStrategyPolicy":
       return approveStrategyPolicy(state, command.policy, rng, false, rules);
+    case "delegateBattle":
+      return delegateBattle(state, rng);
     case "setBattleControl":
       return setBattleControl(state, command.control, command.defenders, rng);
     case "shootBattleUnit":
@@ -2193,6 +2196,25 @@ function layoutTiles(layout: BattlefieldLayout): BattleState["tiles"] {
     const position = { q: index % 7, r: Math.floor(index / 7) };
     return { position, terrain: terrain.get(coordinateKey(position)) ?? "plain" };
   });
+}
+
+function canDelegateBattle(state: GameState, factionId: FactionId): boolean {
+  return state.phase === "battle" && factionId === state.playerFactionId
+    && state.battle?.activeFactionId === factionId && state.battle.formation?.control === "manual"
+    && (state.battle.attackerFactionId === factionId || state.battle.defenderFactionId === factionId);
+}
+
+function delegateBattle(state: GameState, rng: RngState): StepGameResult {
+  const battle = state.battle;
+  if (battle === null || battle.formation === undefined || !canDelegateBattle(state, state.playerFactionId)) {
+    return reject({ code: "invalid-formation" });
+  }
+  return {
+    ok: true,
+    nextRng: rng,
+    nextState: { ...state, battle: { ...battle, formation: { ...battle.formation, control: "automatic" } } },
+    events: [{ type: "battleDelegated", battleId: battle.id, factionId: state.playerFactionId }],
+  };
 }
 
 function setBattleControl(
