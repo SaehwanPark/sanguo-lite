@@ -1461,7 +1461,7 @@ export function extractDomesticTurnSteps(
 ): readonly DomesticTurnStep[] {
   const actorMode: DomesticTurnActorMode = command.type === "aiAction"
     ? "ai"
-    : command.type === "approveStrategyPolicy" || command.type === "delegateRemaining" || command.type === "delegatedAction"
+    : command.type === "approveStrategyPolicy" || command.type === "delegateRemaining" || command.type === "delegatedAction" || command.type === "executeAdvisorOrder"
       ? "advisor"
       : "manual";
   const raw = events.flatMap((event) => {

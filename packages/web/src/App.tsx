@@ -219,6 +219,8 @@ function generalRecruitmentUnavailableReason(state: GameState, city: City | unde
 function labelForCommand(command: GameCommand): string {
   switch (command.type) {
     case "assignAdvisor": return "책사 임명";
+    case "setCourtDirective": return "국정 방침 변경";
+    case "executeAdvisorOrder": return `책사 · ${labelForCommand(command.order)}`;
     case "dismissAdvisor": return "책사 해임";
     case "advisorDecision": return "국운 결재";
     case "proposeAdvisorDecision": return "국운 결재 요청";
@@ -260,6 +262,7 @@ function labelForCommand(command: GameCommand): string {
 
 const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     advisorChanged: "책사 변경",
+    courtDirectiveChanged: "국정 방침",
     advisorDecisionProposed: "국운 결재 요청",
     advisorDecisionResolved: "국운 결재",
     quarterlyBriefed: "분기 보고",
@@ -1067,7 +1070,7 @@ export function App() {
         changeSettings({ ...settingsRef.current, speed: stepTurnSpeed(settingsRef.current.speed, 1) });
         return;
       }
-      if (autoControlsAvailable && event.code === "Space" && !target?.closest("button, [role=button]")) {
+      if (autoControlsAvailable && event.code === "Space" && !target?.closest("button, summary, [role=button]")) {
         event.preventDefault();
         setAutoPlaying((playing) => !playing);
       }
@@ -1516,7 +1519,7 @@ export function App() {
         </section>
 
         <aside className="context-panel panel" aria-label="명령과 선택 정보" data-testid="context-panel">
-          {courtEnabled && displayedState?.phase === "strategy" && <AdvisorCourt state={state!} disabled={monthClosePending || isApplying || advisorDecision != null || saveStatus.kind === "conflict"} apply={apply} candidateRef={advisorCandidateRef} />}
+          {courtEnabled && displayedState?.phase === "strategy" && <AdvisorCourt state={state!} disabled={monthClosePending || isApplying || advisorDecision != null || saveStatus.kind === "conflict"} advancing={autoPlaying} apply={apply} candidateRef={advisorCandidateRef} />}
           {!courtEnabled && pageMode === "game" && displayedState?.phase === "strategy" && displayedState.campaignRules.strategyBriefing !== undefined
             && !monthClosePending && <StrategyBriefing key={`${displayedState.scenarioId}:${displayedState.playerFactionId}:${displayedState.year}:${displayedState.month}`} state={displayedState} disabled={isApplying || saveStatus.kind === "conflict"} apply={apply} recruits={availableRecruits} onRecruit={openRecruitment} />}
           {pageMode === "audit" && activeReplay !== null

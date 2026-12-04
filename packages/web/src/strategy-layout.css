@@ -313,7 +313,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .empty-inline { color: #82908e; font-size: var(--text-small); }
 
 .history-panel { display: flex; flex-direction: column; min-width: 0; padding: 11px 16px; overflow: hidden; }
-.history-heading { display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 42px; }
+.history-heading { display: grid; flex: 0 0 auto; grid-template-columns: max-content minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 42px; }
 .history-heading.has-month-outcome { grid-template-columns: max-content minmax(185px, .75fr) minmax(0, 1fr) auto; }
 .history-heading.has-frontline-risk { grid-template-columns: max-content minmax(0, 1fr) minmax(160px, .55fr) auto; }
 .history-heading.has-month-outcome.has-frontline-risk { grid-template-columns: max-content minmax(185px, .75fr) minmax(0, 1fr) minmax(160px, .55fr) auto; }

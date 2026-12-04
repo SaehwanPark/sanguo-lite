@@ -1,6 +1,6 @@
 import { formatNumber } from "./format-number.js";
 import type { StrategyAssessment } from "../../core/src/strategy.js";
-import type { AdvisorStyle, City, GameCommand, GameState, GeneralId, StrategyPolicy } from "../../core/src/model.js";
+import type { AdvisorStyle, City, CourtDirective, CourtObjective, GameCommand, GameState, GeneralId, StrategyPolicy } from "../../core/src/model.js";
 import { coordinateKey, findBattleObjectiveMove } from "../../core/src/battle-map.js";
 import {
   DEVELOPMENT_COST, estimateBattleAttackCasualties, estimateBattleTacticSuccessChance, estimateCityImprovementIncomeChange, strategyAdvisor,
@@ -15,6 +15,22 @@ export interface Advice {
 export const strategyPolicyLabels: Record<StrategyPolicy, string> = {
   stabilize: "내정 안정", arm: "군비 확충", muster: "전선 집결",
 };
+
+export const courtObjectiveLabels: Record<CourtObjective, string> = {
+  discretion: "책사 재량", expand: "영토 확장", build: "국력 양성", preserve: "영토 보전", isolate: "외교적 고립",
+};
+
+export const courtRiskLabels: Record<CourtDirective["risk"], string> = {
+  standard: "표준", cautious: "보수적", bold: "적극적",
+};
+
+export function describeCourtDirective(state: GameState | undefined, directive: CourtDirective | null | undefined): string {
+  if (directive == null) return "책사 재량";
+  return [courtObjectiveLabels[directive.objective], courtRiskLabels[directive.risk],
+    ...(directive.rivalFactionId === undefined ? [] : [`${state?.factions[directive.rivalFactionId]?.name ?? directive.rivalFactionId} 견제`]),
+    ...(directive.protectedFactionId === undefined ? [] : [`${state?.factions[directive.protectedFactionId]?.name ?? directive.protectedFactionId} 공격 금지`]),
+  ].join(" · ");
+}
 
 export const advisorStyleLabels: Record<AdvisorStyle, string> = {
   offensive: "패도·속전", domestic: "왕도·내실", defensive: "정병·수성", diplomatic: "종횡·모략", balanced: "균형·실리",

@@ -11,6 +11,7 @@ import { absoluteMonth } from "./calendar.js";
 export { isPlayerInvolvedBattleSummary, summarizeBattleEnd } from "./battle-summary.js";
 import { ADVISOR_BALANCE_CONFIG, advisorBalanceConfigForReplay, resolveDecisionProfile, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, requiresMarchApproval, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
+import { courtDirectiveAllows, courtDirectiveFor, validCourtDirective } from "./court-directive.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining,  resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier } from "./city-actions.js";
 import { analyzeEnvelopment, coordinateKey, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
@@ -140,6 +141,10 @@ export function listLegalCommands(state: GameState, factionId: FactionId, siegeR
     return listBattleCommands(state, factionId);
   }
   const legal = listCommandsForFaction(state, factionId, false, siegeRules);
+  if (factionId === state.playerFactionId && factionId === state.activeFactionId && state.campaignRules.advisorCourt !== undefined) {
+    // The fixed choices illustrate the command; clients can also provide a rival and a protection target.
+    legal.push({ type: "setCourtDirective", directive: null });
+  }
   if (factionId === state.playerFactionId && factionId === state.activeFactionId && canApproveStrategyPolicy(state, factionId)) {
     for (const policy of strategyPolicies) {
       if (planStrategyPolicy(state, factionId, policy).commands.length > 0) legal.push({ type: "approveStrategyPolicy", policy });
@@ -764,6 +769,26 @@ function applyCommand(
       return changeAdvisor(state, command.generalId, rng, prisonerLoyaltyRules);
     case "dismissAdvisor":
       return changeAdvisor(state, null, rng, prisonerLoyaltyRules);
+    case "setCourtDirective": {
+      const player = state.playerFactionId;
+      if (state.phase !== "strategy" || state.activeFactionId !== player || state.campaignRules.advisorCourt === undefined) {
+        return reject({ code: "advisor-unavailable" });
+      }
+      if (!validCourtDirective(state, command.directive)) return reject({ code: "invalid-court-directive" });
+      const { courtDirective: _old, ...faction } = state.factions[player]!;
+      const directive = command.directive;
+      return {
+        ok: true, nextRng: rng,
+        nextState: { ...state, factions: { ...state.factions, [player]: directive === null ? faction : { ...faction, courtDirective: directive } } },
+        events: [{ type: "courtDirectiveChanged", factionId: player, directive }],
+      };
+    }
+    case "executeAdvisorOrder":
+      if (!advisorActive(state) || state.activeFactionId !== state.playerFactionId || state.phase !== "strategy") {
+        return reject({ code: "advisor-unavailable" });
+      }
+      if (!courtDirectiveAllows(state, command.order)) return reject({ code: "court-directive-prohibits-order" });
+      return applyCommand(state, command.order, rng, rules);
     case "proposeAdvisorDecision":
       return proposeAdvisorDecision(state, command.order, command.alternative, rng, rules.legacyNestedRules ? LEGACY_DECISION_RULES : rules);
     case "advisorDecision":
@@ -871,6 +896,7 @@ function proposeAdvisorDecision(
 ): StepGameResult {
   if (state.phase !== "strategy" || state.activeFactionId !== state.playerFactionId || !advisorActive(state)
     || (!canAskAdvisorDecision(state) && !requiresMarchApproval(state, order))
+    || !courtDirectiveAllows(state, order) || (alternative !== undefined && !courtDirectiveAllows(state, alternative))
     || !applyCommand(state, order, rng, rules).ok || (alternative !== undefined && !applyCommand(state, alternative, rng, rules).ok)) {
     return reject({ code: "decision-unavailable" });
   }
@@ -896,6 +922,7 @@ function resolveAdvisorDecision(
     if (choice === "decline") return { ok: true, nextState, nextRng: rng, events: [event] };
     const order = choice === "approve" ? decision.order : choice === "alternative" ? decision.alternative : undefined;
     if (order === undefined) return reject({ code: "decision-unavailable" });
+    if (!courtDirectiveAllows(nextState, order)) return reject({ code: "court-directive-prohibits-order" });
     const result = applyCommand(nextState, order, rng, rules);
     return result.ok ? { ...result, events: [event, ...result.events] } : result;
   }
@@ -2898,6 +2925,13 @@ function greedyCityAction(
   const ownCities = Object.values(state.cities).filter((owned) => owned.factionId === city.factionId);
   const crisis = supplyEconomy && pressure > city.troops * supply.emergencyPressureRatio
     && (city.id === faction.capitalCityId || ownCities.length <= supply.emergencyCityCount);
+  const directive = advisorActive(state) ? courtDirectiveFor(state, city.factionId) : undefined;
+  const objective = directive?.objective;
+  const focus = directive?.rivalFactionId;
+  const onFocusedFront = focus !== undefined && city.adjacentCityIds.some((id) => state.cities[id]?.factionId === focus);
+  const investmentWeight = !crisis && objective === "build" ? 1.28 : 1;
+  const trainingWeight = objective === "expand" ? 1.15 : 1;
+  const reserveWeight = (objective === "preserve" && pressure > 0 ? 1.14 : 1) * (onFocusedFront ? 1.12 : 1);
   const recruitCap = crisis ? supply.emergencyGarrisonCap : isApCourtAi
     ? (state.difficulty === "easy" ? 5_500 : state.difficulty === "normal" ? (supplyEconomy ? supply.normalAiGarrisonCap : 9_500) : 13_500)
     : (pressure > 0 && policy === "arm" ? 17_500 : 15_500);
@@ -2917,7 +2951,7 @@ function greedyCityAction(
         const marginalFactor = Math.pow(Math.max(0, 1 - city[stat] / 100), gamma) * efficiency;
         offer(
           { type: investments[stat], cityId: city.id },
-          (62 + 46 * marginalFactor) * profile.economy * (policy === "stabilize" ? 1.12 : 1),
+          (62 + 46 * marginalFactor) * profile.economy * (policy === "stabilize" ? 1.12 : 1) * investmentWeight,
         );
       }
     }
@@ -2925,7 +2959,7 @@ function greedyCityAction(
   if (city.training !== undefined && city.training < 100 && city.troops > 0 && faction.gold >= trainingCost) {
     const frontline = Math.min(1, pressure / Math.max(1, city.troops));
     offer({ type: "trainTroops", cityId: city.id },
-      (78 + (100 - city.training) * 0.25 + frontline * 16) * profile.training * (policy === "arm" ? 1.1 : 1));
+      (78 + (100 - city.training) * 0.25 + frontline * 16) * profile.training * (policy === "arm" ? 1.1 : 1) * trainingWeight);
   }
   const count = city.morale < 35
     ? undefined
@@ -2937,7 +2971,7 @@ function greedyCityAction(
   if (count !== undefined) {
     const moralePenalty = Math.max(0, (55 - city.morale) * 0.4);
     offer({ type: "recruitTroops", cityId: city.id, count },
-      (86 + (crisis ? supply.emergencyRecruitScoreBonus : 0) + 55 * Math.max(0, desired - city.troops) / desired - moralePenalty) * profile.reserves * (policy === "stabilize" ? 0.85 : 1.12));
+      (86 + (crisis ? supply.emergencyRecruitScoreBonus : 0) + 55 * Math.max(0, desired - city.troops) / desired - moralePenalty) * profile.reserves * (policy === "stabilize" ? 0.85 : 1.12) * reserveWeight);
   }
   const minRelayThreshold = !isApCourtAi && city.actionPoints !== undefined ? 5_000 : 7_000;
   const minInteriorReserve = !isApCourtAi && city.actionPoints !== undefined ? 2_000 : 4_000;
@@ -2957,7 +2991,8 @@ function greedyCityAction(
       const limit = city.troops >= 10_000 ? (city.actionPoints! >= 3 ? 6_000 : 4_000) : (city.actionPoints! >= 3 ? 4_000 : 3_000);
       const troops = Math.floor(Math.min(limit, city.troops - minInteriorReserve, shortage) / 1_000) * 1_000;
       if (troops >= 1_000) {
-        const relayScale = targetPressure > 0 ? 1 : 0.92;
+        const relayScale = (targetPressure > 0 ? 1 : 0.92)
+          * (focus !== undefined && target.adjacentCityIds.some((neighbor) => state.cities[neighbor]?.factionId === focus) ? 1.12 : 1);
         offer({ type: "transportTroops", sourceCityId: city.id, targetCityId: id, count: troops },
           (124 + troops / 200) * profile.reserves * relayScale);
       }

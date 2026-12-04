@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { listLegalCommands, stepGame } from "../../../dist/packages/core/src/game.js";
+import { compactReplay } from "../../../dist/packages/core/src/replay.js";
+import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
+import { GameSessionManager, loadScenarioCatalog } from "../../../dist/packages/mcp/src/session-manager.js";
+import { applyBrowserCommand, createBrowserSession, restoreBrowserSession } from "../../../dist/packages/web/src/session.js";
+
+const catalog = await readCampaignCatalog();
+const manager = new GameSessionManager(await loadScenarioCatalog());
+const guandu = catalog.get("scen_guandu_realm_200");
+const player = "fac_cao";
+const protection = { version: 1, objective: "preserve", risk: "cautious", rivalFactionId: "fac_yuan", protectedFactionId: "fac_yuan" };
+const setDirective = (directive) => ({ type: "setCourtDirective", directive });
+
+test("protection is persistent and checks automatic execution and both decision choices", async () => {
+  const starting = await createBrowserSession(guandu.scenario, guandu.source, 809, player);
+  const configured = applyBrowserCommand(starting, setDirective(protection));
+  assert.equal(configured.ok, true, configured.error);
+  assert.deepEqual(configured.session.rng, starting.rng);
+  assert.equal(configured.events.at(-1).type, "courtDirectiveChanged");
+  const { state, rng } = configured.session;
+  const march = listLegalCommands(state, player).find((command) =>
+    command.type === "march" && state.cities[command.targetCityId].factionId === "fac_yuan");
+  assert.ok(march);
+  const negotiate = listLegalCommands(state, player).find((command) => command.type === "negotiate");
+  assert.ok(negotiate);
+  assert.deepEqual(stepGame(state, { type: "executeAdvisorOrder", order: march }, rng),
+    { ok: false, error: { code: "court-directive-prohibits-order" } });
+  assert.equal(stepGame(state, { type: "proposeAdvisorDecision", order: march }, rng).ok, false);
+  assert.equal(stepGame(state, { type: "proposeAdvisorDecision", order: negotiate, alternative: march }, rng).ok, false);
+  const stale = { ...state, pendingDecision: { kind: "strategy", order: negotiate, alternative: march } };
+  assert.deepEqual(stepGame(stale, { type: "advisorDecision", choice: "alternative" }, rng),
+    { ok: false, error: { code: "court-directive-prohibits-order" } });
+  assert.equal(stepGame(stale, { type: "advisorDecision", choice: "decline" }, rng).nextState.pendingDecision, null);
+  assert.equal(stepGame(state, march, rng).ok, true);
+  assert.equal(stepGame(state, setDirective({ ...protection, protectedFactionId: player }), rng).ok, false);
+  const replacement = listLegalCommands(state, player).find((command) =>
+    command.type === "assignAdvisor" && command.generalId !== state.factions[player].activeAdvisorId);
+  assert.ok(replacement);
+  const changed = applyBrowserCommand(configured.session, replacement);
+  assert.equal(changed.ok, true, changed.error);
+  const manual = applyBrowserCommand(changed.session, { type: "dismissAdvisor" });
+  assert.equal(manual.ok, true, manual.error);
+  assert.deepEqual(manual.session.state.factions[player].courtDirective, protection);
+  const replay = compactReplay(manual.session.replay);
+  const restored = await restoreBrowserSession(guandu.scenario, guandu.source, replay);
+  assert.deepEqual(restored?.state, manual.session.state);
+  const audit = manager.auditReplay(JSON.stringify(replay));
+  assert.ok(audit.ok && audit.value.matches);
+});
+
+function playFourMonths(scenario, faction, seed, directive) {
+  const created = manager.createSession(scenario, seed, faction);
+  assert.equal(created.ok, true, created.error);
+  const { sessionId, state: initial } = created.value;
+  assert.equal(manager.applyCommand(sessionId, setDirective(directive)).value.outcome.ok, true);
+  for (let attempts = 0; attempts < 12;) {
+    const current = manager.getGameState(sessionId).value;
+    if ((current.year - initial.year) * 12 + current.month - initial.month >= 4) break;
+    if (current.phase === "event") {
+      assert.equal(manager.applyCommand(sessionId, listLegalCommands(current, faction)[0]).ok, true);
+    } else {
+      const result = manager.advanceTurns(sessionId, 1);
+      assert.equal(result.ok, true, result.error);
+    }
+    attempts += 1;
+  }
+  const state = manager.getGameState(sessionId).value;
+  assert.equal((state.year - initial.year) * 12 + state.month - initial.month, 4);
+  const replay = manager.exportReplay(sessionId).value.replay;
+  const audit = manager.auditReplay(JSON.stringify(compactReplay(replay)));
+  assert.ok(audit.ok && audit.value.matches);
+  const events = replay.domainEvents.map(({ event }) => event);
+  const playerMarches = events.filter((event) => event.type === "battleStarted" && event.attackerFactionId === faction);
+  return { state, events, playerMarches };
+}
+
+test("same-seed court plans differ by objective in large and small factions", () => {
+  const expand = { version: 1, objective: "expand", risk: "bold", rivalFactionId: "fac_yuan" };
+  const expanded = playFourMonths(guandu.scenario.id, player, 809, expand);
+  const protectedRealm = playFourMonths(guandu.scenario.id, player, 809, protection);
+  assert.ok(expanded.playerMarches.some(({ defenderFactionId }) => defenderFactionId === "fac_yuan"));
+  assert.ok(protectedRealm.playerMarches.every(({ defenderFactionId }) => defenderFactionId !== "fac_yuan"));
+  const review = protectedRealm.state.quarterlyBriefing.directiveReview;
+  assert.deepEqual(review.directive, protection);
+  assert.equal(review.delegatedMonths, 3);
+  assert.ok(review.starting.rivalFrontTroops > 0);
+  assert.notEqual(review.starting.troops, review.observed.troops);
+  const redCliffs = "scen_red_cliffs_realm_208";
+  const weakPlayer = "fac_liu_bei";
+  const weakExpansion = playFourMonths(redCliffs, weakPlayer, 815, { ...expand, rivalFactionId: "fac_cao" });
+  const weakDevelopment = playFourMonths(redCliffs, weakPlayer, 815, { version: 1, objective: "build", risk: "cautious", rivalFactionId: "fac_cao" });
+  assert.notEqual(weakExpansion.state.factions[weakPlayer].food, weakDevelopment.state.factions[weakPlayer].food);
+});
