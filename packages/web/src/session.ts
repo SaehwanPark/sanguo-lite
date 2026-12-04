@@ -166,9 +166,10 @@ export async function createBrowserSession(
   },
   difficulty?: CampaignDifficulty,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  supplyEconomy = true,
 ): Promise<BrowserGameSession> {
   const scenarioDigest = await digestScenario(scenarioSource);
-  const state = createInitialState(scenario, playerFactionId, difficulty, balanceConfig);
+  const state = createInitialState(scenario, playerFactionId, difficulty, balanceConfig, supplyEconomy);
   const rng = createRng(seed);
   const replay: ReplayDocument = {
     formatVersion: 1,
@@ -183,6 +184,7 @@ export async function createBrowserSession(
     simulationModelingRulesVersion: 2,
     advisorBalanceRulesVersion: 4,
     nestedCommandRulesVersion: 1,
+    ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
     commands: [],
     domainEvents: [],
     snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -204,7 +206,7 @@ export async function restoreBrowserSession(
     const compact = persistence.formatVersion === 2 || replay.formatVersion === 2;
     if (!isReplayDocument(replay, compact) || replay.scenarioId !== scenario.id) return null;
     const balanceConfig = replayBalanceConfig(replay);
-    const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence, replay.difficulty, balanceConfig);
+    const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence, replay.difficulty, balanceConfig, replay.supplyEconomyRulesVersion === 1);
     const scenarioMatches = replay.scenarioDigest === base.replay.scenarioDigest;
     const initial = scenarioMatches ? base.replay.snapshots[0]! : replay.snapshots[0];
     if (!isSnapshot(initial) || initial.afterCommandCount !== 0 || initial.state.scenarioId !== replay.scenarioId
@@ -882,6 +884,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.simulationModelingRulesVersion === undefined || replay.simulationModelingRulesVersion === 1 || replay.simulationModelingRulesVersion === 2)
     && (replay.advisorBalanceRulesVersion === undefined || replay.advisorBalanceRulesVersion === 1 || replay.advisorBalanceRulesVersion === 2 || replay.advisorBalanceRulesVersion === 3 || replay.advisorBalanceRulesVersion === 4)
     && (replay.nestedCommandRulesVersion === undefined || replay.nestedCommandRulesVersion === 1)
+    && (replay.supplyEconomyRulesVersion === undefined || replay.supplyEconomyRulesVersion === 1)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)

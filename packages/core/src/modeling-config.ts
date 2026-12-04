@@ -68,6 +68,16 @@ export const MODELING_CONFIG = {
       expeditionMultiplier: 1.5,
       maxTotalMultiplier: 2.2,
     },
+    supplyEconomy: {
+      suppliedCityStorage: 10_000,
+      isolatedCityStorage: 3_000,
+      garrisonMultiplier: 2.05,
+      emergencyGarrisonCap: 21_000,
+      emergencyRecruitScoreBonus: 80,
+      emergencyPressureRatio: 1.25,
+      emergencyCityCount: 3,
+      normalAiGarrisonCap: 11_500,
+    },
     lossOfStrengthGradient: {
       freeHops: 2,
       penaltyPerExcessHop: 0.05,

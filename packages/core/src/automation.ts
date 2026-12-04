@@ -2,6 +2,7 @@ import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-bal
 import { advisorActive, canAskAdvisorDecision, decisiveBattle, requiresMarchApproval } from "./advisor-court.js";
 import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
 import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
+import { MODELING_CONFIG } from "./modeling-config.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { analyzeEnvelopment, coordinateKey, findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
@@ -1008,6 +1009,19 @@ function chooseAiDiplomacyAction(
       } else if (command.type === "negotiate" && command.objective === "truce") {
         if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "truce")) continue;
         if (expansion && (state.factions[factionId]!.truceReviewAfter ?? 0) > state.year * 12 + state.month) continue;
+        const supply = MODELING_CONFIG.economy.supplyEconomy;
+        if (state.supplyEconomyRulesVersion === 1 && own.length <= supply.emergencyCityCount
+          && activeTruceCount === 0 && capitalId != null && enemies.includes(command.targetFactionId)) {
+          const directThreat = state.cities[capitalId]?.adjacentCityIds.some((id) => {
+            const neighbor = state.cities[id];
+            return neighbor?.factionId === command.targetFactionId && neighbor.troops > capitalTroops * supply.emergencyPressureRatio;
+          });
+          const chance = directThreat ? (estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "truce") ?? 0) : 0;
+          if (chance >= 55) {
+            candidates.push({ item: command, score: 104 + (chance - 55) / 10 });
+            continue;
+          }
+        }
         // Low-intellect court advisors fail to execute proactive diplomatic survival/relief treaties,
         // while expanding major powers stop renewing self-handicapping truces once consolidated.
         if (isCourtPlayer && (decisionProfile.lookaheadDepth < 2 || factionGold < 1_000 || capitalTroops < 7_000
