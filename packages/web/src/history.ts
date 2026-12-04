@@ -207,7 +207,11 @@ export function summarizeDomainEvent(
     return `${factionName(event.factionId)} · ${battle === undefined ? "전장" : cityName(battle.targetCityId)} 퇴각${returnRoute} · ${formatNumber(event.survivors)}명 생존 · ${formatNumber(event.casualties)}명 손실`;
   }
   if (event.type === "battleResolved") {
-    return `${factionName(event.winnerFactionId)} 승리 · ${cityName(event.targetCityId)} · ${battleReasons[event.cause]}로 종료`;
+    const battle = stateBefore?.battle;
+    const casualties = battle?.id === event.battleId && event.attackerSurvivors !== undefined && event.defenderSurvivors !== undefined
+      ? ` · 공격군 손실 ${formatNumber(Math.max(0, battle.initialAttackerTroops - event.attackerSurvivors))}명 · 수비군 손실 ${formatNumber(Math.max(0, battle.initialDefenderTroops - event.defenderSurvivors))}명`
+      : "";
+    return `${factionName(event.winnerFactionId)} 승리 · ${cityName(event.targetCityId)} · ${battleReasons[event.cause]}로 종료${casualties}`;
   }
   if (event.type === "cityCaptured") {
     return `${cityName(event.cityId)} · ${factionName(event.previousFactionId)} → ${factionName(event.newFactionId)} · 생존 병력 ${formatNumber(event.survivingTroops)}명`;

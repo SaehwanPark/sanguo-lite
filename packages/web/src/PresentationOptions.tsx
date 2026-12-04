@@ -119,6 +119,14 @@ export function PresentationOptions({ settings, activeTrack = null, onChange, on
       </small>}
     </div>
     <SpeedPicker value={settings.speed} onChange={(speed) => onChange({ ...settings, speed })} />
+    <label className="compact-select"><span>자동 전투 관전</span>
+      <select value={settings.battleWatch ?? "adaptive"} data-testid="battle-watch"
+        onChange={(event) => onChange({ ...settings, battleWatch: event.currentTarget.value as NonNullable<typeof settings.battleWatch> })}>
+        <option value="adaptive">중요도별</option>
+        <option value="summary">결과 중심</option>
+        <option value="full">상세 관전</option>
+      </select>
+    </label>
     <label><input type="checkbox" checked={settings.reducedMotion} onChange={(event) => onChange({ ...settings, reducedMotion: event.currentTarget.checked })}
       data-testid="reduced-motion" /> 움직임 줄이기</label>
     <label><input type="checkbox" checked={settings.pauseOnQuarterlyBriefing}
