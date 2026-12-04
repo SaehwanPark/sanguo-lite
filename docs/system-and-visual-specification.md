@@ -424,7 +424,7 @@ M11은 공세와 병력 변화가 있는 명령의 확정 이후에만 의도적
 
 ## 5. MCP 테스트 및 시각 검증 규격
 
-에이전트가 이 절의 검증을 수행한다. 실행 결과는 병합과 마일스톤 완료의 근거로 사용하고, 사람이 나중에 직접 확인할 항목에는 재현 자료를 남긴다. 절차는 [AI 검증과 비동기 감사](../.agents/skills/sanguo-slice-workflow/SKILL.md#ai-검증과-비동기-감사)에 따른다.
+에이전트가 이 절의 검증을 수행한다. 실행 결과는 병합과 마일스톤 완료의 근거로 사용하고, 사람이 나중에 직접 확인할 항목에는 재현 자료를 남긴다. 절차는 [에이전트 안내](../AGENTS.md)에 따른다.
 
 ### 5.1 MCP 도구 인터페이스
 `packages/mcp`는 공식 [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)의 Node.js stdio 서버를 사용한다. MCP 호스트가 `npm run mcp`를 실행하고, JSON-RPC 요청은 stdout/stdin으로 주고받는다. 로깅은 stderr로만 보낸다.

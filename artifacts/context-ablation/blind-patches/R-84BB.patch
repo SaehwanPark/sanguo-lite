@@ -1,0 +1,567 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index <sha>..<sha> 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,6 +4,10 @@
+ 
+ ## [Unreleased]
+ 
++## [1.34.0]
++
++- 새 책사 전역에서 최근 잃은 도시를 최대 12개월 동안 탈환 검토 대상으로 표시한다. 책사는 해당 도시를 출진 후보에서 우선 검토하고 결재에 사유를 표시한다.
++
+ ## [1.33.0]
+ 
+ - 자동 전투를 중요도별, 결과 중심, 상세 관전 중 선택할 수 있다. 작은 교전은 전황 기록과 월 결산에서 확인하고 주요 전투는 계속 관전하거나 지휘할 수 있다.
+diff --git a/README.md b/README.md
+index <sha>..<sha> 100644
+--- a/README.md
++++ b/README.md
+@@ -40,6 +40,8 @@
+ 
+ 책사 패널의 **국정 방침**에서 목표, 위험 감수, 견제 세력과 공격 금지 세력을 정할 수 있습니다. 방침은 책사를 교체하거나 직접 조종으로 전환해도 보존됩니다. 분기 보고에서 당시 방침과 영토·병력·금·군량의 변화를 확인하세요.
+ 
++새 책사 전역에서 도시를 잃으면 책사 패널에 가장 최근에 잃은 도시가 **탈환 검토 중**으로 표시됩니다. 책사는 가능한 출진 중 그 도시를 우선 검토하고 결재에 이유를 표시합니다. 공격 금지 방침은 계속 적용됩니다. 도시를 되찾거나 상실 후 12개월이 지나거나 전역이 끝나면 표시가 사라집니다.
++
+ **국운 결재**에서 실행 가능한 대안이 있으면 책사 추천과 함께 비교할 수 있습니다. 목표, 자원·행동 비용, 예상 집행 내용과 위험을 읽고 추천안이나 대안을 집행하거나 보류하세요.
+ 
+ 자동 전투의 관전 방식은 **설정 → 자동 전투 관전**에서 고릅니다. 중요도별은 아군 전체 병력 대비 큰 국지전의 주요 장면을 보여 주고 작은 전투는 기록으로 남깁니다. 결과 중심과 상세 관전도 선택할 수 있습니다.
+diff --git a/VERSION b/VERSION
+index <sha>..<sha> 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1 @@
+-1.33.0
++1.34.0
+diff --git a/docs/implementation/1.34.0.md b/docs/implementation/1.34.0.md
+new file mode 100644
+index <sha>..<sha>
+--- /dev/null
++++ b/docs/implementation/1.34.0.md
+@@ -0,0 +1,12 @@
++# 1.34.0 최근 상실 거점의 탈환 기억
++
++직전 기준점은 [1.33.0](1.33.0.md)이다. 구현 기준은 `<sha>`이다. 이슈 #125의 첫 구현 범위는 최근 상실 도시 한 곳의 기록, 책사 출진 우선순위, 결재 사유와 책사 패널 표시다. [시스템 및 시각 명세서](../system-and-visual-specification.md#책사-위임과-국운-결재)
++
++책사 전역은 커밋된 점령 사건에서 가장 최근에 잃은 도시와 직전 연월을 기록한다. 상실 후 12개월 경과, 탈환, 전역 종료를 반영한 전이에서 기억을 제거한다. 책사는 기존 공격 금지 방침과 출진 조건을 적용한 뒤 자동 출진 및 결재 후보에서 탈환을 우선 검토한다. `recaptureMemoryRulesVersion: 1` 표지로 신규 브라우저와 MCP 세션의 규칙을 고정한다. 표지가 없는 기록은 이어하기와 감사에서도 기존 규칙을 적용한다.
++
++## 검증
++
++- 타입 검사, 테스트 171개, 시나리오 데이터 검사와 웹 빌드를 통과했다.
++- 관도 대치 조조군 시드 809에서 낙양·진양 상실의 명령 경계와 상실 월을 확인했다. 같은 명령 열의 신규·구형 압축 기록에서 브라우저 복원과 MCP 감사의 상태·난수 및 사건 일치를 검증했다.
++- 출진 추천과 결재 사유, 공격 금지, 실제 탈환, 연도를 넘기는 12개월 만료, 마지막 도시 상실로 끝나는 전역을 계약 테스트로 확인했다.
++- 오프라인 격리로 GitHub 조회·이슈·PR·푸시, 구독 사용량 확인 및 브라우저 실행·시각 검증을 생략했다.
+diff --git a/docs/implementation/README.md b/docs/implementation/README.md
+index <sha>..<sha> 100644
+--- a/docs/implementation/README.md
++++ b/docs/implementation/README.md
+@@ -2,12 +2,13 @@
+ 
+ 이 디렉터리는 특정 Git 기준점에서 실제로 동작하는 게임과 외부 계약을 기록한다. [시스템 및 시각 명세서](../system-and-visual-specification.md)는 설계 의도와 검증 기준을 다루고, [변경 이력](../../CHANGELOG.md)은 사용자와 기여자에게 의미 있는 변경을 버전별로 요약한다.
+ 
+-현재 체크포인트는 [1.33.0](1.33.0.md)이다.
++현재 체크포인트는 [1.34.0](1.34.0.md)이다.
+ 
+ ## 체크포인트 목록
+ 
+ | 체크포인트 | 코드 기준 | 구현 명세 |
+ | --- | --- | --- |
++| 1.34.0 | `<sha>` | [최근 상실 거점의 탈환 기억](1.34.0.md) |
+ | 1.33.0 | `<sha>` | [자동 전투 관전과 결산 복원](1.33.0.md) |
+ | 1.32.0 | `<sha>` | [국운 결재의 전략적 대안](1.32.0.md) |
+ | 1.31.0 | `<sha>` | [군주의 국정 방침과 분기 관측](1.31.0.md) |
+diff --git a/docs/system-and-visual-specification.md b/docs/system-and-visual-specification.md
+index <sha>..<sha> 100644
+--- a/docs/system-and-visual-specification.md
++++ b/docs/system-and-visual-specification.md
+@@ -117,6 +117,8 @@ M6의 관도판은 IndexedDB 저장 형식 2를 사용한다. 세션에 최초 
+ - 일반 전략 결재는 3개월 간격을 둔다. 포로 처우, 선택형 사건, 수도 방어와 12,000명 이상 결전은 간격과 무관하게 기다린다. 같은 조건의 일반 전투는 자동 지휘한다.
+ - 도시 주둔 상한은 30,000명이다. 단일 도시 출진도 그 상한을 넘지 않는다. 책사 조정이 있는 `simulationModelingRulesVersion: 2` 전역은 인접 아군 도시의 여유 병력을 합쳐 최대 75,000명까지 집결 출진할 수 있다. 적과 맞닿은 도시는 인접 적 병력만큼 남기고 그 여유만 보내고, 후방 도시는 2,000명을 남긴다. 책사는 포위 위험과 잔류 병력, 훈련·사기·장수 능력을 반영한다. 쉬움의 책사 전역에서는 적의 평시 전선 보강 목표를 17,000명으로 두고 플레이어 보강 목표는 최대 29,000명으로 둔다.
+ - 3개월 결산마다 명령 수, 훈련 수, 징병·점령, 국력 변화와 다음 분기 의도를 남긴다. 국력은 도시·내정, 훈련을 반영한 병력, 금·군량으로 계산한다. 보고는 화면에서 갱신되며 선택 설정으로 자동 진행을 일시정지할 수 있다.
++- 탈환 기억을 켠 책사 전역에서 커밋된 `cityCaptured` 사건으로 플레이어가 도시를 잃으면 가장 최근 상실 도시 하나를 `GameState.recaptureMemory = { cityId, lostAtMonth }`에 저장한다. `lostAtMonth`는 명령 직전의 `absoluteMonth(year, month)`다. 상실 후 12개월 경과, 해당 도시의 탈환, 전역 종료를 반영한 상태 전이에서 기억을 삭제한다.
++- 책사는 위임 월 마감의 자동 출진과 결재 대상 모두에서 기존 출진 후보 중 기억에 해당하는 도시를 먼저 검토한다. 기존 출진 자격, 병력 평가, 비용, 전투 수치와 공격 금지 방침을 그대로 적용한다.
+ 
+ #### 국운 결재의 전략적 대안
+ 
+@@ -372,6 +374,7 @@ M10 전역은 장수 공용 정의 277개와 세 배치의 장수 132명씩을 
+ 
+ - **타이틀·설정·캠페인 선택** — 이어하기 가능 여부와 마지막 저장 정보를 읽을 수 있다. 새 캠페인은 시대, 전역 개요, 선택 가능한 군주를 보여 준다. 군주 선택 화면에서 영토 수, 첫 목표, 위협과 추천 명령을 비교한다. 기본은 관도 대치의 조조군이며 진행 시드(기본 `809`)는 자동으로 채워지고 변경할 수 있다. 화면에 보이는 토글·수치·명령명은 한국어를 기본으로 한다.
+ - **책사** — 초기 책사는 군주를 제외하고 소속 장수 중 지력이 가장 높은 인물(동률 시 장수 ID 순)로 배정되며, 후보가 없으면 기존 규칙에서는 군주가 조언하고 `advisorCourt` 전역에서는 군주 친정으로 시작한다(`advisorCourt`에서는 임명·교체·해임 가능). 내정·전술에서 지금 실행 가능한 행동을 추천한다. 지력 69 이하는 방향과 근거, 70~89는 비용과 사실을 포함하는 예상 범위, 90 이상은 규칙이 계산한 수치와 보급·사거리 등 관련 조건을 알려 준다. 모든 등급에서 조언은 읽기 전용이며 명령과 난수를 변경하지 않는다.
++- **탈환 검토** — 책사 패널의 `data-testid="recapture-memory"`에 기억이 유효한 도시를 표시한다. 해당 도시를 목표로 하는 출진 결재의 사유에 최근 상실을 표시한다.
+ - **첫 플레이** — 직할 도시의 첫 내정 안내와 출진·방어·국운 결재의 현재 화면 안내로 선택·비용·다음 행동을 설명한다. 상세 조작과 규칙은 타이틀과 상단 바의 **도움말**에서 언제든 열고 닫을 수 있다.
+ - **40도시 전략 지도** — SVG 지도에서 확대·이동·전역 보기, 세력 또는 권역에 따른 탐색, 도시 이름 검색을 제공한다. 전황 도시 목록에는 병력·보급·접경 여부·위임 상태를 표시하고 항목을 누르면 지도와 우측 패널을 함께 갱신한다. 20도시 이상을 소유한 상태에서 위험 도시를 필터로 모아 볼 수 있고, 후방 여러 곳에 같은 위임 설정을 적용할 수 있다. 소속·가용 상태는 색과 함께 텍스트 또는 기호로 표시한다.
+ - **전투와 회복** — 작전 확인의 편성과 잔류 병력, 전술 차례, 피해와 점령 결과를 계속 연결한다. 전투 중 근접(돌진·베기·피격 흔들림), 원거리(화살 궤적·착탄 스파크), 화공(화염 파동·열기 글로우) 공격 애니메이션과 떠오르는 피해량을 배속(`x1`~`x8`)에 반비례하는 길이로 재생한다. 플레이어 세력이 관련된 전투가 종료되거나 12라운드 경과로 다음 달로 이월되면 자동 진행을 멈추고 전투 결산 보고 모달(승패/이월 헤더, 양측 병력·사기 변화, 장수 도주·포획·전사 결과)을 표시하며, 포획한 포로가 있다면 모달 안에서 `[등용]`(예상 성공률 표시)·`[처형]`(향후 등용 페널티)·`[석방]`(원소속 복귀 또는 재야 전환 및 평판 회복)을 모두 처리한 뒤 `[확인]`(`Enter`/`Space`)을 눌러야 전략 맵으로 복귀한다(AI vs AI 전투는 비차단 로그로만 요약한다). 군주가 포획·전사되면 남은 도시·장수 유무에 따라 최고 매력 장수가 군주를 계승하거나 세력이 멸망한다. 전투에서 전략 화면으로 돌아갈 때 해당 도시를 선택한다. 저장 실패와 이벤트·방어로 중단된 월 마감은 재개 버튼과 다음 처리 내용을 보여 준다. 타이틀, 전략, 전술, 보고·사건에서 키보드만으로 핵심 조작을 완료하고 모달을 닫으면 원래 초점으로 돌아간다.
+@@ -441,6 +444,8 @@ M11은 공세와 병력 변화가 있는 명령의 확정 이후에만 의도적
+ 
+ 신규 기록은 `nestedCommandRulesVersion: 1`을 저장한다. 책사 결재의 제안 검증·승인과 위임 명령은 기록에 지정된 규칙을 적용한다. 표지가 없는 기록은 결재의 기존 기본 규칙과 퇴각 시 충성 처리 방식을 재현한다.
+ 
++신규 브라우저와 MCP 세션은 `recaptureMemoryRulesVersion: 1`을 저장한다. 브라우저 압축 복원과 MCP 감사는 이 표지로 `StepGameOptions.recaptureMemory`를 켜고 같은 상실 기억을 재현한다. 코어 호출의 기본값은 꺼짐이며, 표지가 없는 저장과 리플레이는 재생하거나 이어 할 때도 탈환 기억 없이 진행한다.
++
+ 리플레이는 시작 스냅샷(`afterCommandCount: 0`)과 각 명령 후 스냅샷을 저장한다. 거절된 명령도 결과와 변경 없는 스냅샷을 남겨 실패 위치를 재현할 수 있다. 시나리오 파일의 바이트 다이제스트가 현재 데이터와 다르면 재생을 거부하고 데이터 버전 불일치를 보고한다.
+ 
+ ### 5.2 시각 및 정적 정합성 검증
+diff --git a/package.json b/package.json
+index <sha>..<sha> 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "sanguo-lite",
+-  "version": "1.33.0",
++  "version": "1.34.0",
+   "private": true,
+   "type": "module",
+   "scripts": {
+diff --git a/packages/core/src/advisor-court.ts b/packages/core/src/advisor-court.ts
+index <sha>..<sha> 100644
+--- a/packages/core/src/advisor-court.ts
++++ b/packages/core/src/advisor-court.ts
+@@ -8,6 +8,14 @@ export function advisorActive(state: GameState): boolean {
+   return advisor != null && state.generals[advisor]?.factionId === state.playerFactionId;
+ }
+ 
++export function activeRecaptureMemory(state: GameState): GameState["recaptureMemory"] {
++  const memory = state.recaptureMemory;
++  if (memory === undefined || state.campaignRules.advisorCourt === undefined || state.phase === "ended") return undefined;
++  const city = state.cities[memory.cityId];
++  const age = absoluteMonth(state.year, state.month) - memory.lostAtMonth;
++  return city !== undefined && city.factionId !== state.playerFactionId && age >= 0 && age < 12 ? memory : undefined;
++}
++
+ export function strategistEligible(state: GameState, generalId: GeneralId, factionId: FactionId): boolean {
+   return state.generals[generalId]?.factionId === factionId && state.factions[factionId]?.rulerGeneralId !== generalId;
+ }
+@@ -73,7 +81,9 @@ function beginDirectiveReview(state: GameState, directive: CourtDirective): Cour
+   return { directive, sinceYear: state.year, sinceMonth: state.month, starting: directiveMetrics(state, directive), delegatedMonths: 0 };
+ }
+ 
+-export function recordCourtOutcome(before: GameState, result: StepGameResult, prisonerLoyaltyRules = true): StepGameResult {
++export function recordCourtOutcome(
++  before: GameState, result: StepGameResult, prisonerLoyaltyRules = true, recaptureMemoryEnabled = false,
++): StepGameResult {
+   if (!result.ok || before.campaignRules.advisorCourt === undefined) return result;
+   const player = before.playerFactionId;
+   let nextState = result.nextState;
+@@ -97,8 +107,17 @@ export function recordCourtOutcome(before: GameState, result: StepGameResult, pr
+   const advanced = events.some((event) => event.type === "turnAdvanced");
+   const old = before.advisorQuarter ?? newQuarter(before);
+   let { orders, trained, newTroops, citiesTaken } = old;
++  const lostAtMonth = absoluteMonth(before.year, before.month);
++  let memory = before.recaptureMemory;
+   for (const event of events) {
+-    if (event.type === "cityCaptured" && event.newFactionId === player) citiesTaken += 1;
++    if (event.type === "cityCaptured") {
++      if (event.newFactionId === player) {
++        citiesTaken += 1;
++        if (memory?.cityId === event.cityId) memory = undefined;
++      } else if (recaptureMemoryEnabled && event.previousFactionId === player) {
++        memory = { cityId: event.cityId, lostAtMonth };
++      }
++    }
+     if (!("factionId" in event) || event.factionId !== player) continue;
+     switch (event.type) {
+       case "troopsTrained":
+@@ -123,6 +142,11 @@ export function recordCourtOutcome(before: GameState, result: StepGameResult, pr
+         orders += 1;
+     }
+   }
++  if (memory !== undefined && memory !== nextState.recaptureMemory) nextState = { ...nextState, recaptureMemory: memory };
++  if (nextState.recaptureMemory !== undefined && (memory === undefined || activeRecaptureMemory(nextState) === undefined)) {
++    const { recaptureMemory: _discardMemory, ...rest } = nextState;
++    nextState = rest;
++  }
+   const months = old.months + Number(advanced);
+   const { directiveReview: oldReview, ...oldQuarter } = old;
+   const directiveChange = events.find((event) => event.type === "courtDirectiveChanged");
+diff --git a/packages/core/src/automation.ts b/packages/core/src/automation.ts
+index <sha>..<sha> 100644
+--- a/packages/core/src/automation.ts
++++ b/packages/core/src/automation.ts
+@@ -1,6 +1,6 @@
+ import { absoluteMonth } from "./calendar.js";
+ import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
+-import { advisorActive, canAskAdvisorDecision, decisiveBattle, requiresMarchApproval } from "./advisor-court.js";
++import { activeRecaptureMemory, advisorActive, canAskAdvisorDecision, decisiveBattle, requiresMarchApproval } from "./advisor-court.js";
+ import { courtDiplomacyPriority, courtDirectiveAllows, courtDirectiveFor, courtMarchCaution } from "./court-directive.js";
+ import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
+ import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
+@@ -302,9 +302,11 @@ function nextCourtOrder(
+         }
+       }
+     } else if (stage === 1) {
++      const rememberedCity = activeRecaptureMemory(state)?.cityId;
++      const recaptureTarget = rememberedCity === progress.proposedMarchTarget ? undefined : rememberedCity;
+       const cities = Object.values(state.cities).filter((city) => city.factionId === player && city.delegationPolicy !== null);
+       const marchCandidates = cities.flatMap((city) => {
+-        const best = selectMarch(state, player, city.id, legal, balanceConfig);
++        const best = selectMarch(state, player, city.id, legal, balanceConfig, recaptureTarget);
+         if (best === undefined || best.targetCityId === progress.proposedMarchTarget) return [];
+         const target = state.cities[best.targetCityId]!;
+         const capitalBonus = state.factions[target.factionId]?.capitalCityId === target.id ? 0.5 : 0;
+@@ -312,9 +314,11 @@ function nextCourtOrder(
+         const score = best.troops / Math.max(1_000, target.troops) + capitalBonus + focusBonus;
+         return [{ item: best, score }];
+       }).sort((a, b) => b.score - a.score || a.item.targetCityId.localeCompare(b.item.targetCityId));
+-      const selected = marchCandidates.length === 0
++      const recaptureCandidates = recaptureTarget === undefined ? [] : marchCandidates.filter(({ item }) => item.targetCityId === recaptureTarget);
++      const ranked = recaptureCandidates.length > 0 ? recaptureCandidates : marchCandidates;
++      const selected = ranked.length === 0
+         ? undefined
+-        : selectBoundedCandidate(state, player, `player-march-${playerMarches}`, marchCandidates, balanceConfig);
++        : selectBoundedCandidate(state, player, `player-march-${playerMarches}`, ranked, balanceConfig);
+       if (selected !== undefined) {
+         const planned = flankOrders(state, selected);
+         if (planned.type === "march") order = planned;
+@@ -866,6 +870,7 @@ function selectMarch(
+   cityId: CityId,
+   legal: readonly GameCommand[],
+   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
++  recaptureTarget?: CityId,
+ ) {
+   const city = state.cities[cityId]!;
+   const realm = state.campaignRules.strategy === "realm";
+@@ -965,10 +970,12 @@ function selectMarch(
+     || (realm ? state.generals[right.item.generalId]!.stats.might - state.generals[left.item.generalId]!.stats.might : 0)
+     || left.item.targetCityId.localeCompare(right.item.targetCityId));
+ 
+-  if (candidates.length === 0) return undefined;
+-  return candidates.length === 1 || !styled
+-    ? candidates[0]!.item
+-    : selectBoundedCandidate(state, factionId, `march-${cityId}`, candidates, balanceConfig);
++  const recaptureCandidates = recaptureTarget === undefined ? [] : candidates.filter(({ item }) => item.targetCityId === recaptureTarget);
++  const ranked = recaptureCandidates.length > 0 ? recaptureCandidates : candidates;
++  if (ranked.length === 0) return undefined;
++  return ranked.length === 1 || !styled
++    ? ranked[0]!.item
++    : selectBoundedCandidate(state, factionId, `march-${cityId}`, ranked, balanceConfig);
+ }
+ 
+ function cityStat(
+diff --git a/packages/core/src/game.ts b/packages/core/src/game.ts
+index <sha>..<sha> 100644
+--- a/packages/core/src/game.ts
++++ b/packages/core/src/game.ts
+@@ -706,6 +706,7 @@ export interface StepGameOptions {
+   /** Version-2 siege concentration. Omitted means on; legacy replays pass false. */
+   readonly siegeRules?: boolean;
+   readonly advisorBalanceConfig?: AdvisorBalanceConfig;
++  readonly recaptureMemory?: boolean;
+   /** Preserve nested command behavior for replays recorded before rule propagation was fixed. */
+   readonly legacyNestedRules?: boolean;
+ }
+@@ -720,6 +721,7 @@ function resolveRules(options: StepGameOptions): RuleSet {
+     simulationModelingRules: options.simulationModelingRules !== false,
+     siegeRules: options.siegeRules !== false,
+     advisorBalanceConfig: options.advisorBalanceConfig ?? ADVISOR_BALANCE_CONFIG,
++    recaptureMemory: options.recaptureMemory === true,
+     legacyNestedRules: options.legacyNestedRules === true,
+   };
+ }
+@@ -733,7 +735,7 @@ export function stepGame(
+   options: StepGameOptions = {},
+ ): StepGameResult {
+   const rules = resolveRules(options);
+-  return recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules);
++  return recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules, rules.recaptureMemory);
+ }
+ 
+ /** Returns the same rejection as execution without advancing the caller's state or random stream. */
+diff --git a/packages/core/src/model.ts b/packages/core/src/model.ts
+index <sha>..<sha> 100644
+--- a/packages/core/src/model.ts
++++ b/packages/core/src/model.ts
+@@ -428,6 +428,7 @@ export interface GameState {
+   readonly cityEvents?: CityEventTable;
+   readonly pendingEventId: EventId | null;
+   readonly pendingDecision?: PendingDecision | null;
++  readonly recaptureMemory?: { readonly cityId: CityId; readonly lostAtMonth: number };
+   readonly expeditionCarryover?: Readonly<Record<string, { readonly months: number; readonly lastMonthKey: number }>>;
+   readonly advisorQuarter?: AdvisorQuarter;
+   readonly quarterlyBriefing?: QuarterlyBriefing;
+diff --git a/packages/core/src/replay.ts b/packages/core/src/replay.ts
+index <sha>..<sha> 100644
+--- a/packages/core/src/replay.ts
++++ b/packages/core/src/replay.ts
+@@ -48,6 +48,7 @@ export interface ReplayDocument {
+   readonly nestedCommandRulesVersion?: 1;
+   readonly supplyEconomyRulesVersion?: 1;
+   readonly strategicDecisionsRulesVersion?: 1;
++  readonly recaptureMemoryRulesVersion?: 1;
+   readonly commands: readonly ReplayCommand[];
+   readonly domainEvents: readonly ReplayEvent[];
+   readonly snapshots: readonly ReplaySnapshot[];
+@@ -73,6 +74,7 @@ export function replayStepOptions(replay: ReplayDocument): StepGameOptions {
+     simulationModelingRules: modelingRulesActive(replay.simulationModelingRulesVersion),
+     siegeRules: siegeRulesActive(replay.simulationModelingRulesVersion),
+     advisorBalanceConfig: replayBalanceConfig(replay),
++    recaptureMemory: replay.recaptureMemoryRulesVersion === 1,
+     legacyNestedRules: replay.nestedCommandRulesVersion !== 1,
+   };
+ }
+diff --git a/packages/mcp/src/session-manager.ts b/packages/mcp/src/session-manager.ts
+index <sha>..<sha> 100644
+--- a/packages/mcp/src/session-manager.ts
++++ b/packages/mcp/src/session-manager.ts
+@@ -113,6 +113,7 @@ export class GameSessionManager {
+       advisorBalanceRulesVersion: 4,
+       nestedCommandRulesVersion: 1,
+       strategicDecisionsRulesVersion: 1,
++      recaptureMemoryRulesVersion: 1,
+       ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
+       commands: [],
+       domainEvents: [],
+@@ -536,6 +537,7 @@ const replaySchema = z.object({
+   nestedCommandRulesVersion: z.literal(1).optional(),
+   supplyEconomyRulesVersion: z.literal(1).optional(),
+   strategicDecisionsRulesVersion: z.literal(1).optional(),
++  recaptureMemoryRulesVersion: z.literal(1).optional(),
+   advisorBalanceRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+   commands: z.array(z.object({
+     index: z.number().int().nonnegative(),
+diff --git a/packages/web/src/AdvisorCourt.tsx b/packages/web/src/AdvisorCourt.tsx
+index <sha>..<sha> 100644
+--- a/packages/web/src/AdvisorCourt.tsx
++++ b/packages/web/src/AdvisorCourt.tsx
+@@ -3,7 +3,7 @@ import { DIPLOMACY_COST, estimateMarchFoodCost, planStrategyPolicy, previewGener
+ import { estimateMarchStrength } from "../../core/src/automation.js";
+ import { assessStrategyPolicies } from "../../core/src/strategy.js";
+ import type { StepGameOptions } from "../../core/src/game.js";
+-import { strategistEligible } from "../../core/src/advisor-court.js";
++import { activeRecaptureMemory, strategistEligible } from "../../core/src/advisor-court.js";
+ import type { AdvisorDecisionOrder, AdvisorStyle, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
+ import { advisorStyleLabels, describeCourtDirective, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
+ import { CourtDirectiveEditor } from "./CourtDirectiveEditor.js";
+@@ -33,6 +33,7 @@ export function AdvisorCourt({ state, disabled, advancing, apply, candidateRef }
+   const choice = eligible.find(({ id }) => id === selected) ?? eligible[0];
+   const quarter = state.quarterlyBriefing;
+   const cooldown = faction.advisorCooldownTurns ?? 0;
++  const recapture = activeRecaptureMemory(state);
+   return <section className="strategy-briefing advisor-court" data-testid="advisor-court" data-state={advisor === undefined ? "manual" : "delegated"}>
+     <div className="subsection-heading"><span>{advisor === undefined ? "직접 조종 (친정)" : `책사 위임 · ${advisor.name}`}</span>
+       {advisor !== undefined && <small>{advisorStyleLabels[advisor.advisorStyle ?? "balanced"]} · 지력 {advisor.stats.intellect}</small>}</div>
+@@ -52,6 +53,7 @@ export function AdvisorCourt({ state, disabled, advancing, apply, candidateRef }
+         disabled={disabled} onClick={() => apply({ type: "dismissAdvisor" })}>직접 조종으로 전환</button>}
+     </div>
+     {cooldown > 0 && <p className="muted-note">재임명까지 {cooldown}개월</p>}
++    {recapture !== undefined && <p className="muted-note" data-testid="recapture-memory">탈환 검토 중 · {state.cities[recapture.cityId]?.name}</p>}
+     <CourtDirectiveEditor state={state} applied={faction.courtDirective} disabled={disabled} advancing={advancing} apply={apply} />
+     <section className="quarterly-brief" aria-label="분기 보고" data-testid="quarterly-briefing" data-state={quarter === undefined ? "waiting" : "reported"} aria-live="polite">
+       {quarter === undefined ? <small>분기 보고는 3개월마다 갱신됩니다.</small> : <>
+@@ -173,7 +175,11 @@ export function describeAdvisorDecision(current: GameState, order: AdvisorDecisi
+       const committedFromSource = order.troops - (order.reinforcements?.reduce((sum, entry) => sum + entry.troops, 0) ?? 0);
+       return {
+         order: `${source?.name} → ${target?.name} · ${number.format(order.troops)}명 출진`,
+-        reason: `적 주둔 병력 ${number.format(target?.troops ?? 0)}명${estimate === null || intellect < 90 ? "" : ` · 관측 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`}`,
++        reason: [
++          activeRecaptureMemory(state)?.cityId === order.targetCityId ? `최근 상실한 ${target?.name}의 탈환을 우선 검토했습니다.` : "",
++          `적 주둔 병력 ${number.format(target?.troops ?? 0)}명`,
++          estimate === null || intellect < 90 ? "" : `관측 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`,
++        ].filter(Boolean).join(" · "),
+         cost: `군량 ${number.format(estimateMarchFoodCost(state, order.sourceCityId, order.targetCityId, order.troops, rules.simulationModelingRules !== false))} · 출진 도시 행동력`,
+         approved: `${target?.name ?? "상대 거점"}을 확보하기 위해 출진합니다.`,
+         risk: `${source?.name ?? "출진 도시"}에 주둔 ${number.format(Math.max(0, (source?.troops ?? 0) - committedFromSource))}명이 남습니다. 교전에서 병력을 잃을 수 있습니다.`,
+diff --git a/packages/web/src/session.ts b/packages/web/src/session.ts
+index <sha>..<sha> 100644
+--- a/packages/web/src/session.ts
++++ b/packages/web/src/session.ts
+@@ -186,6 +186,7 @@ export async function createBrowserSession(
+     advisorBalanceRulesVersion: 4,
+     nestedCommandRulesVersion: 1,
+     strategicDecisionsRulesVersion: 1,
++    recaptureMemoryRulesVersion: 1,
+     ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
+     commands: [],
+     domainEvents: [],
+@@ -886,6 +887,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
+     && (replay.nestedCommandRulesVersion === undefined || replay.nestedCommandRulesVersion === 1)
+     && (replay.supplyEconomyRulesVersion === undefined || replay.supplyEconomyRulesVersion === 1)
+     && (replay.strategicDecisionsRulesVersion === undefined || replay.strategicDecisionsRulesVersion === 1)
++    && (replay.recaptureMemoryRulesVersion === undefined || replay.recaptureMemoryRulesVersion === 1)
+     && Array.isArray(replay.commands)
+     && Array.isArray(replay.domainEvents)
+     && Array.isArray(replay.snapshots)
+diff --git a/packages/web/test/recapture-memory.test.mjs b/packages/web/test/recapture-memory.test.mjs
+new file mode 100644
+index <sha>..<sha>
+--- /dev/null
++++ b/packages/web/test/recapture-memory.test.mjs
+@@ -0,0 +1,146 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { beginMonthClose, nextMonthCommand } from "../../../dist/packages/core/src/automation.js";
++import { absoluteMonth } from "../../../dist/packages/core/src/calendar.js";
++import { listLegalCommands, stepGame, validateCommand } from "../../../dist/packages/core/src/game.js";
++import { compactReplay, replayStepOptions } from "../../../dist/packages/core/src/replay.js";
++import { createRng } from "../../../dist/packages/core/src/rng.js";
++import { createInitialState } from "../../../dist/packages/core/src/state.js";
++import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
++import { GameSessionManager, loadScenarioCatalog } from "../../../dist/packages/mcp/src/session-manager.js";
++import { describeAdvisorDecision } from "../../../dist/packages/web/src/AdvisorCourt.js";
++import { applyBrowserCommand, createBrowserSession, restoreBrowserSession } from "../../../dist/packages/web/src/session.js";
++
++const scenarioId = "scen_guandu_realm_200";
++const player = "fac_cao";
++const seed = 809;
++const { scenario, source } = (await readCampaignCatalog()).get(scenarioId);
++const rules = { recaptureMemory: true };
++
++function marchFixture() {
++  const initial = createInitialState(scenario, player);
++  const troops = { city_luoyang: 30_000, city_jinyang: 4_500, city_changan: 1_000, city_wan: 20_000, city_xiangyang: 600 };
++  const cities = Object.fromEntries(Object.entries(initial.cities).map(([id, city]) => [id, {
++    ...city,
++    troops: troops[id] ?? city.troops,
++    actedThisTurn: id !== "city_luoyang" && id !== "city_wan",
++  }]));
++  return { ...initial, cities, recaptureMemory: { cityId: "city_jinyang", lostAtMonth: absoluteMonth(initial.year, initial.month) } };
++}
++
++test("remembered targets outrank other eligible sorties in both monthly order paths", () => {
++  const state = marchFixture();
++  const { recaptureMemory, ...baseline } = state;
++  const choose = (position, defensePolicy) => nextMonthCommand(position, {
++    ...beginMonthClose("passive", defensePolicy), advisorStage: 1,
++  }).command;
++  const ordinary = choose(baseline, "automatic");
++  assert.equal(ordinary.targetCityId, "city_xiangyang");
++  assert.equal(describeAdvisorDecision(state, ordinary).reason.includes("탈환"), false);
++
++  const automatic = choose(state, "automatic");
++  assert.equal(automatic.type, "march");
++  assert.equal(automatic.targetCityId, recaptureMemory.cityId);
++  assert.equal(validateCommand(baseline, automatic), null);
++  const proposal = choose(state, "player");
++  assert.deepEqual(proposal, { type: "proposeAdvisorDecision", order: automatic });
++  assert.match(describeAdvisorDecision(state, proposal.order).reason, /진양의 탈환/);
++
++  const expired = { ...state, year: state.year + 1 };
++  assert.deepEqual(choose(expired, "automatic"), choose({ ...baseline, year: expired.year }, "automatic"));
++  assert.equal(describeAdvisorDecision(expired, proposal.order).reason.includes("탈환"), false);
++
++  const restricted = stepGame(state, { type: "setCourtDirective", directive: {
++    version: 1, objective: "expand", risk: "standard", protectedFactionId: "fac_yuan",
++  } }, createRng(seed), rules);
++  assert.ok(restricted.ok);
++  const protectedState = restricted.nextState;
++  assert.equal(choose(protectedState, "automatic").order.targetCityId, ordinary.targetCityId);
++  assert.equal(choose(protectedState, "player").order.targetCityId, ordinary.targetCityId);
++});
++
++test("memory survives an unresolved march, clears on recapture and expires at the twelfth month", () => {
++  const state = marchFixture();
++  const order = { type: "march", sourceCityId: "city_luoyang", targetCityId: "city_jinyang", generalId: "gen_xuhuang", troops: 20_000 };
++  let step = stepGame(state, order, createRng(seed), rules);
++  assert.ok(step.ok);
++  assert.deepEqual(step.nextState.recaptureMemory, state.recaptureMemory);
++  let progress = beginMonthClose("passive", "automatic");
++  for (let commands = 0; step.nextState.phase === "battle" && commands < 100; commands += 1) {
++    const next = nextMonthCommand(step.nextState, progress);
++    progress = next.progress;
++    step = stepGame(step.nextState, next.command, step.nextRng, rules);
++    assert.ok(step.ok);
++  }
++  assert.ok(step.events.some((event) => event.type === "cityCaptured" && event.newFactionId === player && event.cityId === order.targetCityId));
++  assert.equal(Object.hasOwn(step.nextState, "recaptureMemory"), false);
++
++  const november = { ...state, month: 11, cityEvents: undefined, events: [] };
++  const age11 = stepGame(november, { type: "endTurn" }, createRng(seed), rules);
++  assert.ok(age11.ok);
++  assert.deepEqual(age11.nextState.recaptureMemory, state.recaptureMemory);
++  const age12 = stepGame(age11.nextState, { type: "endTurn" }, age11.nextRng, rules);
++  assert.ok(age12.ok);
++  assert.equal(absoluteMonth(age12.nextState.year, age12.nextState.month) - state.recaptureMemory.lostAtMonth, 12);
++  assert.equal(Object.hasOwn(age12.nextState, "recaptureMemory"), false);
++});
++
++test("a capture that ends the campaign leaves no recapture memory", async () => {
++  const lastCity = "city_ye";
++  const losingFaction = "fac_yuan";
++  const endingScenario = {
++    ...scenario,
++    cities: scenario.cities.map((city) => city.id === lastCity
++      ? { ...city, troops: 100, morale: 1 }
++      : { ...city, factionId: player }),
++  };
++  const session = await createBrowserSession(endingScenario, JSON.stringify(endingScenario), 71, losingFaction);
++  const result = applyBrowserCommand(session, { type: "endTurn" });
++  assert.ok(result.ok, result.error);
++  assert.ok(result.events.some((event) => event.type === "cityCaptured" && event.previousFactionId === losingFaction));
++  assert.equal(result.session.state.phase, "ended");
++  assert.equal(Object.hasOwn(result.session.state, "recaptureMemory"), false);
++});
++
++test("compact restoration and MCP audit agree on recent losses, with absence of the header preserving old records", async () => {
++  const manager = new GameSessionManager(await loadScenarioCatalog());
++  const freshBrowser = await createBrowserSession(scenario, source, seed, player);
++  assert.equal(freshBrowser.replay.recaptureMemoryRulesVersion, 1);
++  assert.equal(Object.hasOwn(freshBrowser.state, "recaptureMemory"), false);
++  const { sessionId } = manager.createSession(scenarioId, seed, player).value;
++  for (let step = 0; step < 10; step += 1) {
++    const state = manager.getGameState(sessionId).value;
++    const result = state.phase === "event" ? manager.applyCommand(sessionId, listLegalCommands(state, player)[0])
++      : manager.advanceTurns(sessionId, 1);
++    assert.ok(result.ok, result.error);
++  }
++
++  const replay = manager.exportReplay(sessionId).value.replay;
++  assert.equal(replay.recaptureMemoryRulesVersion, 1);
++  const losses = replay.domainEvents.filter(({ event }) => event.type === "cityCaptured" && event.previousFactionId === player);
++  assert.ok(losses.length >= 2);
++  for (const { commandIndex, event } of losses) {
++    const { state, rng } = replay.snapshots[commandIndex];
++    const recorded = replay.snapshots[commandIndex + 1];
++    const { recaptureMemory: _old, ...before } = state;
++    const withoutOptIn = stepGame(before, replay.commands[commandIndex].command, rng);
++    assert.ok(withoutOptIn.ok);
++    const { recaptureMemory: _memory, ...withoutMemory } = recorded.state;
++    assert.deepEqual(withoutOptIn.nextState, withoutMemory);
++    assert.deepEqual(withoutOptIn.nextRng, recorded.rng);
++    assert.deepEqual(recorded.state.recaptureMemory, { cityId: event.cityId, lostAtMonth: absoluteMonth(state.year, state.month) });
++  }
++
++  const { recaptureMemoryRulesVersion: _version, ...oldHeader } = replay;
++  const legacy = { ...oldHeader, snapshots: oldHeader.snapshots.map(({ state: { recaptureMemory: _memory, ...state }, ...snapshot }) => ({ ...snapshot, state })) };
++  for (const recording of [replay, legacy]) {
++    const compact = compactReplay(recording);
++    const restored = await restoreBrowserSession(scenario, source, compact);
++    assert.deepEqual(restored?.replay, recording);
++    const audit = manager.auditReplay(JSON.stringify(compact));
++    assert.ok(audit.ok && audit.value.matches, JSON.stringify(audit));
++    assert.deepEqual(audit.value.finalState, restored.state);
++    assert.deepEqual(audit.value.finalRng, restored.rng);
++    assert.equal(replayStepOptions(restored.replay).recaptureMemory, recording === replay);
++  }
++});
+diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
+index <sha>..<sha> 100644
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "sanguo-lite"
+-version = "1.33.0"
++version = "1.34.0"
+ description = "A lightweight Three Kingdoms strategy game"
+ authors = ["Sanguo Lite contributors"]
+ edition = "2021"
+diff --git a/src-tauri/tauri.conf.json b/src-tauri/tauri.conf.json
+index <sha>..<sha> 100644
+--- a/src-tauri/tauri.conf.json
++++ b/src-tauri/tauri.conf.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://schema.tauri.app/config/2",
+   "productName": "삼국지 라이트",
+-  "version": "1.33.0",
++  "version": "1.34.0",
+   "identifier": "com.saehwanpark.sanguolite",
+   "build": {
+     "beforeDevCommand": "npm run dev",
+
+# lockfile version lines
+-  "version": "1.33.0",
++  "version": "1.34.0",
+-      "version": "1.33.0",
++      "version": "1.34.0",
+-version = "1.33.0"
++version = "1.34.0"
