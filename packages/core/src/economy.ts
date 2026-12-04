@@ -16,32 +16,31 @@ function factionSupplyOrigin(
   return preferred != null && ownedIds.has(preferred) ? preferred : [...ownedIds].sort()[0];
 }
 
-/** Computes shortest hop distance along owned cities from the faction's supply origin to city. */
-export function cityCapitalDistance(state: GameState, city: City): number {
-  const ownedCities = Object.values(state.cities)
-    .filter((candidate) => candidate.factionId === city.factionId)
-    .sort((left, right) => left.id.localeCompare(right.id));
-  const origin = factionSupplyOrigin(state, city.factionId, ownedCities);
-  if (origin === undefined) return Number.POSITIVE_INFINITY;
-  if (origin === city.id) return 0;
-
-  const ownedIds = new Set(ownedCities.map((candidate) => candidate.id));
+export function factionSupplyDistances(
+  state: GameState,
+  factionId: FactionId,
+  ownedCities: readonly City[] = Object.values(state.cities).filter((city) => city.factionId === factionId),
+): ReadonlyMap<CityId, number> {
+  const origin = factionSupplyOrigin(state, factionId, ownedCities);
+  if (origin === undefined) return new Map();
+  const ownedIds = new Set(ownedCities.map((city) => city.id));
   const distances = new Map<CityId, number>([[origin, 0]]);
-  const frontier: CityId[] = [origin];
-  while (frontier.length > 0) {
-    const currentId = frontier.shift()!;
-    const currentDistance = distances.get(currentId)!;
-    const currentCity = state.cities[currentId];
-    if (currentCity === undefined) continue;
-    for (const neighborId of currentCity.adjacentCityIds) {
-      if (!ownedIds.has(neighborId) || distances.has(neighborId)) continue;
-      const nextDistance = currentDistance + 1;
-      if (neighborId === city.id) return nextDistance;
-      distances.set(neighborId, nextDistance);
-      frontier.push(neighborId);
+  const frontier = [origin];
+  for (let index = 0; index < frontier.length; index += 1) {
+    const cityId = frontier[index]!;
+    const distance = distances.get(cityId)!;
+    for (const neighbor of state.cities[cityId]?.adjacentCityIds ?? []) {
+      if (!ownedIds.has(neighbor) || distances.has(neighbor)) continue;
+      distances.set(neighbor, distance + 1);
+      frontier.push(neighbor);
     }
   }
-  return Number.POSITIVE_INFINITY;
+  return distances;
+}
+
+/** Computes shortest hop distance along owned cities from the faction's supply origin to city. */
+export function cityCapitalDistance(state: GameState, city: City): number {
+  return factionSupplyDistances(state, city.factionId).get(city.id) ?? Number.POSITIVE_INFINITY;
 }
 
 /** Returns true when a governor or stationed key retainer mitigates remote administrative decay. */
@@ -73,9 +72,10 @@ export function cityAdministrativeEfficiency(
   state: GameState,
   city: City,
   simulationModelingRules = true,
+  distance?: number,
 ): number {
   if (!simulationModelingRules || !city.isSupplied) return 1;
-  const hops = cityCapitalDistance(state, city);
+  const hops = distance ?? cityCapitalDistance(state, city);
   const {
     freeHops,
     penaltyPerExcessHop,
@@ -135,7 +135,7 @@ export function settleMonthlyEconomy(
     const ownedCities = Object.values(cities)
       .filter((city) => city.factionId === faction.id)
       .sort((left, right) => left.id.localeCompare(right.id));
-    const supplied = suppliedCitiesForFaction({ ...state, cities }, faction.id, ownedCities);
+    const distances = factionSupplyDistances(state, faction.id, ownedCities);
     const aiIncomeScale = supportsDifficulty && faction.id !== state.playerFactionId
       ? balanceConfig.aiResourceScale[state.difficulty!]
       : 1;
@@ -144,13 +144,13 @@ export function settleMonthlyEconomy(
     let maintenance = 0;
     let totalTroops = 0;
     for (const city of ownedCities) {
-      const isSupplied = supplied.has(city.id);
+      const isSupplied = distances.has(city.id);
       if (city.isSupplied !== isSupplied) {
         events.push({ type: "citySupplyChanged", cityId: city.id, factionId: faction.id, isSupplied });
       }
       const suppliedCity = { ...city, isSupplied };
       cities[city.id] = suppliedCity;
-      const efficiency = cityAdministrativeEfficiency({ ...state, cities }, suppliedCity, simulationModelingRules);
+      const efficiency = cityAdministrativeEfficiency(state, suppliedCity, simulationModelingRules, distances.get(city.id));
       const income = monthlyIncomeForCity(suppliedCity, state.campaignRules.strategy === "realm", efficiency);
       goldIncome += income.gold;
       foodIncome += income.food;
@@ -164,7 +164,7 @@ export function settleMonthlyEconomy(
     const availableFood = faction.food + foodIncome;
     const netFood = Math.max(0, availableFood - maintenance);
     const capacity = supplyEconomy
-      ? supplied.size * storageForCity(true) + (ownedCities.length - supplied.size) * storageForCity(false)
+      ? distances.size * storageForCity(true) + (ownedCities.length - distances.size) * storageForCity(false)
       : Number.POSITIVE_INFINITY;
     const spoiledFood = Math.max(0, netFood - capacity);
     const foodShortage = Math.max(0, maintenance - availableFood);
@@ -196,22 +196,5 @@ export function suppliedCitiesForFaction(
   factionId: FactionId,
   ownedCities: readonly GameState["cities"][string][],
 ): Set<CityId> {
-  const ownedIds = new Set(ownedCities.map((city) => city.id));
-  if (ownedIds.size === 0) {
-    return new Set();
-  }
-  const origin = factionSupplyOrigin(state, factionId, ownedCities)!;
-  const supplied = new Set<CityId>([origin]);
-  const frontier = [origin];
-  while (frontier.length > 0) {
-    const city = state.cities[frontier.shift()!]!;
-    for (const neighborId of city.adjacentCityIds) {
-      if (!ownedIds.has(neighborId) || supplied.has(neighborId)) {
-        continue;
-      }
-      supplied.add(neighborId);
-      frontier.push(neighborId);
-    }
-  }
-  return supplied;
+  return new Set(factionSupplyDistances(state, factionId, ownedCities).keys());
 }

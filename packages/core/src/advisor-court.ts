@@ -1,3 +1,4 @@
+import { absoluteMonth } from "./calendar.js";
 import { trainingDamageMultiplier } from "./city-actions.js";
 import type { AdvisorDecisionOrder, AdvisorQuarter, BattleState, FactionId, GameState, GeneralId, StepGameResult } from "./model.js";
 
@@ -24,7 +25,7 @@ export function setCourtAdvisor(state: GameState, generalId: GeneralId | null, c
 }
 
 export function canAskAdvisorDecision(state: GameState): boolean {
-  return advisorActive(state) && state.year * 12 + state.month - (state.factions[state.playerFactionId]?.lastAdvisorDecisionMonth ?? 0) >= 3;
+  return advisorActive(state) && absoluteMonth(state.year, state.month) - (state.factions[state.playerFactionId]?.lastAdvisorDecisionMonth ?? 0) >= 3;
 }
 
 export function requiresMarchApproval(state: GameState, order: AdvisorDecisionOrder): boolean {

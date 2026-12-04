@@ -1,3 +1,4 @@
+import { absoluteMonth } from "./calendar.js";
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { advisorActive, canAskAdvisorDecision, decisiveBattle, requiresMarchApproval } from "./advisor-court.js";
 import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
@@ -1008,7 +1009,7 @@ function chooseAiDiplomacyAction(
         }
       } else if (command.type === "negotiate" && command.objective === "truce") {
         if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "truce")) continue;
-        if (expansion && (state.factions[factionId]!.truceReviewAfter ?? 0) > state.year * 12 + state.month) continue;
+        if (expansion && (state.factions[factionId]!.truceReviewAfter ?? 0) > absoluteMonth(state.year, state.month)) continue;
         const supply = MODELING_CONFIG.economy.supplyEconomy;
         if (state.supplyEconomyRulesVersion === 1 && own.length <= supply.emergencyCityCount
           && activeTruceCount === 0 && capitalId != null && enemies.includes(command.targetFactionId)) {
@@ -1096,7 +1097,7 @@ function diplomacyRetryOnCooldown(
   objective: DiplomacyObjective,
 ): boolean {
   const retryAfter = state.factions[factionId]?.diplomacyRetryAfter?.[targetFactionId]?.[objective];
-  return retryAfter !== undefined && retryAfter > state.year * 12 + state.month;
+  return retryAfter !== undefined && retryAfter > absoluteMonth(state.year, state.month);
 }
 
 function hostile(state: GameState, factionId: FactionId, other: FactionId): boolean {

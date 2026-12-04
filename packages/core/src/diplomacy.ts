@@ -1,4 +1,6 @@
-import type { City, DiplomacyRelation, Faction, FactionId, GameState } from "./model.js";
+import { relationBetween } from "./relations.js";
+import { clamp } from "./numbers.js";
+import type { City, Faction, FactionId, GameState } from "./model.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 
 export interface ThreatAssessment {
@@ -9,16 +11,6 @@ export interface ThreatAssessment {
   readonly offense: number;
   readonly intent: number;
   readonly isHegemon: boolean;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
-}
-
-function relationStatus(diplomacy: readonly DiplomacyRelation[], left: FactionId, right: FactionId) {
-  return diplomacy.find((relation) =>
-    (relation.factionA === left && relation.factionB === right)
-    || (relation.factionB === left && relation.factionA === right))?.status ?? "neutral";
 }
 
 /** Returns a faction's reputation score (0..100), defaulting to the neutral baseline (60). */
@@ -162,7 +154,7 @@ export function evaluateFactionThreat(
     ? clamp(frontlineTargetTroops / Math.max(1, (observerTroops + frontlineTargetTroops) * 0.65), 0, 1)
     : clamp(0.35 * power, 0, 1);
 
-  const status = relationStatus(state.diplomacy, observerFactionId, targetFactionId);
+  const status = relationBetween(state.diplomacy, observerFactionId, targetFactionId);
   const baseIntent = status === "hostile" ? 0.35 : status === "neutral" ? 0.15 : 0;
   const targetFaction = state.factions[targetFactionId];
   const aggressionBoost = Math.min(0.40, (targetFaction?.recentAggression ?? 0) * 0.12);

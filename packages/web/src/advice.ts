@@ -2,7 +2,7 @@ import type { StrategyAssessment } from "../../core/src/strategy.js";
 import type { AdvisorStyle, City, GameCommand, GameState, GeneralId, StrategyPolicy } from "../../core/src/model.js";
 import { coordinateKey, findBattleObjectiveMove } from "../../core/src/battle-map.js";
 import {
-  estimateBattleAttackCasualties, estimateBattleTacticSuccessChance, estimateCityImprovementIncomeChange, strategyAdvisor,
+  DEVELOPMENT_COST, estimateBattleAttackCasualties, estimateBattleTacticSuccessChance, estimateCityImprovementIncomeChange, strategyAdvisor,
 } from "../../core/src/game.js";
 
 export interface Advice {
@@ -64,7 +64,7 @@ export function cityAdvice(state: GameState, city: City, legal: readonly GameCom
     const resource = income.gold > 0 ? "금" : "군량";
     const action = stat === "commerce" ? "상업 확충" : stat === "irrigation" ? "치수 정비" : "도시 개발";
     let detail = `매달 들어오는 ${resource}을 늘립니다.`;
-    if (intellect >= 70) detail = `금 100 · 월 ${resource} 수입 +${estimateRange(quantity, quantity, intellect, "")}`;
+    if (intellect >= 70) detail = `금 ${DEVELOPMENT_COST} · 월 ${resource} 수입 +${estimateRange(quantity, quantity, intellect, "")}`;
     if (intellect >= 90) detail += city.isSupplied ? " · 보급 연결 기준" : " · 미보급 상태 기준";
     return { action: `${city.name} ${action}`, detail, command };
   }

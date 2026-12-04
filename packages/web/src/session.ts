@@ -1,3 +1,4 @@
+import { equalJson } from "../../core/src/equal-json.js";
 import {
   beginMonthClose,
   nextMonthCommand,
@@ -220,7 +221,7 @@ export async function restoreBrowserSession(
       if (entry.index !== index) return null;
       const result = stepGame(state, entry.command, rng, rules);
       const outcome: ReplayOutcome = result.ok ? { ok: true } : { ok: false, error: result.error };
-      if (!sameJson(outcome, entry.outcome)) return null;
+      if (!equalJson(outcome, entry.outcome)) return null;
       if (result.ok) {
         state = result.nextState;
         rng = result.nextRng;
@@ -228,8 +229,8 @@ export async function restoreBrowserSession(
       }
       snapshots.push({ afterCommandCount: index + 1, state, rng });
     }
-    if (!sameJson(domainEvents, replay.domainEvents) || !replay.snapshots.every((snapshot) =>
-      snapshot !== null && sameJson(snapshot, snapshots[snapshot.afterCommandCount]))) return null;
+    if (!equalJson(domainEvents, replay.domainEvents) || !replay.snapshots.every((snapshot) =>
+      snapshot !== null && equalJson(snapshot, snapshots[snapshot.afterCommandCount]))) return null;
     const denseReplay: ReplayDocument = { ...replay, formatVersion: 1, snapshots };
     const monthProgress = compact
       ? persistence.monthProgress ?? null
@@ -269,10 +270,6 @@ function validProgressForState(progress: MonthProgress, state: GameState): boole
   return (state.phase === "strategy" || state.phase === "battle")
     && progress.factionIndex <= Object.keys(state.factions).length - 1
     && (progress.remainingCities === null || progress.remainingCities.every((id) => state.cities[id] !== undefined));
-}
-
-function sameJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 export interface BrowserCommandBoundary {
