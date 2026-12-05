@@ -45,6 +45,11 @@ test("month outcome uses the prior month's settlement and event dates preserve s
   const stateAfterSettlement = session.replay.snapshots.at(-1).state;
   const legacySettlementSummary = summarizeDomainEvent(settlement.event, stateAfterSettlement);
   assert.doesNotMatch(legacySettlementSummary, /수확 재해/);
+  const tradeSettlementSummary = summarizeDomainEvent(
+    { ...settlement.event, tradeGoldIncome: 40, tradeRouteCount: 2 },
+    stateAfterSettlement,
+  );
+  assert.match(tradeSettlementSummary, /교역 \+40 · 경로 2개/);
   const v2SettlementSummary = summarizeDomainEvent(
     { ...settlement.event, harvestLoss: 1234 },
     { ...stateAfterSettlement, realmEconomyRulesVersion: 2 },

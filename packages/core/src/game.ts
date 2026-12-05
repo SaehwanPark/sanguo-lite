@@ -18,6 +18,7 @@ import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImpr
 import { analyzeEnvelopment, coordinateKey, crossingArchetypeActive, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
 import { drawCityEvent } from "./city-events.js";
 import { capturedCityMorale, cityAdministrativeEfficiency, monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
+import { computeTradeSettlement } from "./trade.js";
 import { adjustFactionReputation, applyQuarterlyReputationUpdates, factionReputation, identifyHegemon } from "./diplomacy.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import {
@@ -167,7 +168,18 @@ export function estimateCityImprovementIncomeChange(state: GameState, cityId: Ci
   const rulesVersion = state.realmEconomyRulesVersion ?? 0;
   const currentIncome = monthlyIncomeForCity(suppliedCity, realm, efficiency, rulesVersion);
   const nextIncome = monthlyIncomeForCity(nextCity, realm, efficiency, rulesVersion);
-  return { gold: nextIncome.gold - currentIncome.gold, food: nextIncome.food - currentIncome.food };
+  const nextSettlementMonth = absoluteMonth(state.year, state.month) + 1;
+  const currentTradeIncome = stat === "commerce"
+    ? computeTradeSettlement(state, nextSettlementMonth).goldByFaction[city.factionId] ?? 0
+    : 0;
+  const nextTradeIncome = stat === "commerce" ? computeTradeSettlement({
+    ...state,
+    cities: { ...state.cities, [cityId]: nextCity },
+  }, nextSettlementMonth).goldByFaction[city.factionId] ?? 0 : 0;
+  return {
+    gold: nextIncome.gold - currentIncome.gold + nextTradeIncome - currentTradeIncome,
+    food: nextIncome.food - currentIncome.food,
+  };
 }
 
 export type CityEconomicReason = "administrative-distance" | "diminishing-returns";

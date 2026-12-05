@@ -16,6 +16,8 @@ export interface MonthOutcomeSummary {
   readonly month: number;
   readonly factionName: string;
   readonly goldIncome: number;
+  readonly tradeGoldIncome?: number;
+  readonly tradeRouteCount?: number;
   readonly goldChange: number;
   readonly spend: { readonly recruitment: number; readonly development: number; readonly diplomacy: number; readonly other: number };
   readonly marches: number;
@@ -195,7 +197,7 @@ export function summarizeDomainEvent(
     const foodChange = factionBefore === undefined || factionAfter === undefined
       ? event.foodIncome - event.maintenance - (event.spoiledFood ?? 0)
       : factionAfter.food - factionBefore.food;
-    return `${factionName(event.factionId)} · 금 ${signed(event.goldIncome)} · 군량 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)}${event.harvestLoss ? ` · 수확 재해 ${signed(-event.harvestLoss)}` : ""} · 유지비 ${signed(-event.maintenance)}${event.spoiledFood ? ` · 부패 ${signed(-event.spoiledFood)}` : ""})`;
+    return `${factionName(event.factionId)} · 금 ${signed(event.goldIncome)}${event.tradeGoldIncome === undefined ? "" : ` (교역 ${signed(event.tradeGoldIncome)} · 경로 ${event.tradeRouteCount ?? 0}개)`} · 군량 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)}${event.harvestLoss ? ` · 수확 재해 ${signed(-event.harvestLoss)}` : ""} · 유지비 ${signed(-event.maintenance)}${event.spoiledFood ? ` · 부패 ${signed(-event.spoiledFood)}` : ""})`;
   }
   if (event.type === "battleStarted") {
     return `${factionName(event.attackerFactionId)} · ${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)} · ${formatNumber(event.attackerTroops)} vs ${formatNumber(event.defenderTroops)}명`;
@@ -379,6 +381,10 @@ export function latestMonthOutcome(replay: ReplayDocument): MonthOutcomeSummary 
     month: currentAdvance.event.previousMonth,
     factionName: playerFaction.name,
     goldIncome: settlement.event.goldIncome,
+    ...(settlement.event.tradeGoldIncome === undefined ? {} : {
+      tradeGoldIncome: settlement.event.tradeGoldIncome,
+      tradeRouteCount: settlement.event.tradeRouteCount ?? 0,
+    }),
     goldChange: playerFaction.gold - previousGold,
     spend,
     marches,

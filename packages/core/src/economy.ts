@@ -2,47 +2,10 @@ import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-bal
 import type { City, CityId, DomainEvent, FactionId, GameState } from "./model.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { nextUnitFloat, seededDecisionRng } from "./rng.js";
+import { cityCapitalDistance, factionSupplyDistances } from "./supply.js";
+import { computeTradeSettlement } from "./trade.js";
 
-function factionSupplyOrigin(
-  state: GameState,
-  factionId: FactionId,
-  ownedCities: readonly City[],
-): CityId | undefined {
-  const ownedIds = new Set(ownedCities.map((city) => city.id));
-  if (ownedIds.size === 0) return undefined;
-  const faction = state.factions[factionId];
-  if (faction === undefined) return [...ownedIds].sort()[0];
-  const rulerCity = state.generals[faction.rulerGeneralId]?.cityId;
-  const preferred = state.campaignRules.strategy === "realm" ? faction.capitalCityId : rulerCity;
-  return preferred != null && ownedIds.has(preferred) ? preferred : [...ownedIds].sort()[0];
-}
-
-export function factionSupplyDistances(
-  state: GameState,
-  factionId: FactionId,
-  ownedCities: readonly City[] = Object.values(state.cities).filter((city) => city.factionId === factionId),
-): ReadonlyMap<CityId, number> {
-  const origin = factionSupplyOrigin(state, factionId, ownedCities);
-  if (origin === undefined) return new Map();
-  const ownedIds = new Set(ownedCities.map((city) => city.id));
-  const distances = new Map<CityId, number>([[origin, 0]]);
-  const frontier = [origin];
-  for (let index = 0; index < frontier.length; index += 1) {
-    const cityId = frontier[index]!;
-    const distance = distances.get(cityId)!;
-    for (const neighbor of state.cities[cityId]?.adjacentCityIds ?? []) {
-      if (!ownedIds.has(neighbor) || distances.has(neighbor)) continue;
-      distances.set(neighbor, distance + 1);
-      frontier.push(neighbor);
-    }
-  }
-  return distances;
-}
-
-/** Computes shortest hop distance along owned cities from the faction's supply origin to city. */
-export function cityCapitalDistance(state: GameState, city: City): number {
-  return factionSupplyDistances(state, city.factionId).get(city.id) ?? Number.POSITIVE_INFINITY;
-}
+export { cityCapitalDistance, factionSupplyDistances } from "./supply.js";
 
 /** Returns true when a governor or stationed key retainer mitigates remote administrative decay. */
 export function hasAdministrativeMitigation(state: GameState, city: City): boolean {
@@ -178,6 +141,7 @@ export function settleMonthlyEconomy(
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   harvestSeed?: number,
 ): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
+  const trade = computeTradeSettlement(state);
   const cities = { ...state.cities };
   const factions = { ...state.factions };
   const events: DomainEvent[] = [];
@@ -226,6 +190,9 @@ export function settleMonthlyEconomy(
       goldIncome = Math.floor(goldIncome * aiIncomeScale);
       foodIncome = Math.floor(foodIncome * aiIncomeScale);
     }
+    const tradeGoldIncome = trade.goldByFaction[faction.id] ?? 0;
+    const tradeRouteCount = trade.routeCountByFaction[faction.id] ?? 0;
+    goldIncome += tradeGoldIncome;
     const availableFood = faction.food + foodIncome;
     const netFood = Math.max(0, availableFood - maintenance);
     const capacity = supplyEconomy
@@ -251,6 +218,7 @@ export function settleMonthlyEconomy(
     events.push({
       type: "monthlySettlement", factionId: faction.id, goldIncome, foodIncome,
       maintenance, foodShortage, troopAttrition,
+      ...(tradeRouteCount > 0 ? { tradeGoldIncome, tradeRouteCount } : {}),
       ...(harvestLoss > 0 ? { harvestLoss } : {}),
       ...(spoiledFood > 0 ? { spoiledFood } : {}),
     });
