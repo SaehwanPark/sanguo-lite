@@ -28,6 +28,28 @@ test("the strategist is the most intelligent own officer and advice uses legal c
   assert.equal(cityAdvice(state, city, [], 100), null);
 });
 
+test("food-shortage advice prioritizes agriculture in v2 and preserves irrigation priority in v1", () => {
+  const city = { ...initial.cities.city_xuchang, delegationPolicy: null };
+  const poor = { ...initial.factions.fac_cao, food: 0 };
+  const versionTwo = { ...initial, cities: { ...initial.cities, [city.id]: city },
+    factions: { ...initial.factions, fac_cao: poor } };
+  const v2Advice = cityAdvice(versionTwo, city, listLegalCommands(versionTwo, versionTwo.playerFactionId), 90);
+  assert.equal(v2Advice.action, `${city.name} 농업 개간`);
+  assert.equal(v2Advice.command.type, "developCity");
+  assert.match(v2Advice.detail, /월 기대 군량 \+/);
+
+  const suppliedFood = { ...poor, food: initial.factions.fac_cao.food };
+  const funded = { ...versionTwo, factions: { ...versionTwo.factions, fac_cao: suppliedFood } };
+  const commerceAdvice = cityAdvice(funded, city, listLegalCommands(funded, funded.playerFactionId), 90);
+  assert.equal(commerceAdvice.command.type, "improveCityCommerce");
+  assert.match(commerceAdvice.detail, /월 금 수입 \+/);
+
+  const versionOne = { ...versionTwo, realmEconomyRulesVersion: 1 };
+  const v1Advice = cityAdvice(versionOne, city, listLegalCommands(versionOne, versionOne.playerFactionId), 90);
+  assert.equal(v1Advice.action, `${city.name} 치수 정비`);
+  assert.equal(v1Advice.command.type, "improveCityIrrigation");
+});
+
 test("battle advice does not suggest moving or attacking with an unavailable unit", () => {
   const unit = { generalId: "gen_caoren", morale: 32 };
   const state = { ...initial, battle: { units: { [unit.generalId]: unit } } };

@@ -226,7 +226,7 @@ export function summarizeDomainEvent(
     const target = event.targetGeneralId === null ? "" : ` → ${generalName(event.targetGeneralId)}`;
     return `${generalName(event.generalId)}${target} ${tacticName} ${result} · 피해 ${formatNumber(event.casualties)}명 · 사기 ${signed(event.moraleChange)}`;
   }
-  if (event.type === "cityDevelopmentImproved") return `${cityName(event.cityId)} · 개발 ${event.previousDevelopment} → ${event.newDevelopment}`;
+  if (event.type === "cityDevelopmentImproved") return `${cityName(event.cityId)} · ${((stateBefore?.realmEconomyRulesVersion ?? stateAfter?.realmEconomyRulesVersion ?? 0) >= 2) ? "농업" : "개발"} ${event.previousDevelopment} → ${event.newDevelopment}`;
   if (event.type === "cityCommerceImproved") return `${cityName(event.cityId)} · 상업 ${event.previousCommerce} → ${event.newCommerce}`;
   if (event.type === "cityIrrigationImproved") return `${cityName(event.cityId)} · 치수 ${event.previousIrrigation} → ${event.newIrrigation}`;
   if (event.type === "cityStabilized") return `${cityName(event.cityId)} · 민충성 ${event.previousMorale} → ${event.newMorale}`;

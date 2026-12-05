@@ -13,14 +13,14 @@ export interface CommandFireImpact {
   readonly casualties: number;
 }
 
-function advisorActionPulses(factionId: FactionId, events: readonly DomainEvent[]): ReadonlyMap<CityId, string> {
+function advisorActionPulses(state: GameState, factionId: FactionId, events: readonly DomainEvent[]): ReadonlyMap<CityId, string> {
   const pulses = new Map<CityId, string>();
   for (const event of events) {
     if (!("factionId" in event) || event.factionId !== factionId) continue;
     switch (event.type) {
       case "troopsTrained": pulses.set(event.cityId, `훈련 +${event.newTraining - event.previousTraining}`); break;
       case "troopsRecruited": pulses.set(event.cityId, `징병 +${formatNumber(event.count)}`); break;
-      case "cityDevelopmentImproved": if (!pulses.has(event.cityId)) pulses.set(event.cityId, "개발"); break;
+      case "cityDevelopmentImproved": if (!pulses.has(event.cityId)) pulses.set(event.cityId, (state.realmEconomyRulesVersion ?? 0) >= 2 ? "농업" : "개발"); break;
       case "cityCommerceImproved": if (!pulses.has(event.cityId)) pulses.set(event.cityId, "상업"); break;
       case "cityIrrigationImproved": if (!pulses.has(event.cityId)) pulses.set(event.cityId, "치수"); break;
       case "cityStabilized": pulses.set(event.cityId, `민심 +${event.newMorale - event.previousMorale}`); break;
@@ -52,7 +52,7 @@ export function projectCommittedCommand(
   const closingCue = eventCues.find((cue) => cue === "city-captured" || cue === "city-lost")
     ?? eventCues.find((cue) => cue === "battle-victory" || cue === "battle-defeat");
   return {
-    pulses: automatic && before.campaignRules.advisorCourt !== undefined ? advisorActionPulses(before.playerFactionId, events) : null,
+    pulses: automatic && before.campaignRules.advisorCourt !== undefined ? advisorActionPulses(before, before.playerFactionId, events) : null,
     fireImpact, playerBattleSummary, eventCues, closingCue,
     fx: silent ? null : extractCombatAnimation(sessionId, before, events, settings.speed, settings.reducedMotion, effectId),
     domesticSteps: outcome.ok ? extractDomesticTurnSteps(command, before, current.state, events) : [],

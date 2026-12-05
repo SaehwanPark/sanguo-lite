@@ -154,7 +154,7 @@ function actionPointsReason(city: City | undefined, action: CityAction, troops =
   return undefined;
 }
 
-function commandErrorLabel(error: DomainError | null): string | undefined {
+function commandErrorLabel(error: DomainError | null, state?: GameState): string | undefined {
   if (error === null) return undefined;
   switch (error.code) {
     case "city-not-found": return "도시를 선택하세요.";
@@ -165,7 +165,7 @@ function commandErrorLabel(error: DomainError | null): string | undefined {
     case "insufficient-action-points": return `행동력 ${error.required} 필요 · 남은 행동력 ${error.available}`;
     case "insufficient-gold": return `금 ${formatNumber(error.required)} 필요 · 보유 ${formatNumber(error.available)}`;
     case "insufficient-food": return `군량 ${formatNumber(error.required)} 필요 · 보유 ${formatNumber(error.available)}`;
-    case "development-at-maximum": return "개발도가 최대입니다.";
+    case "development-at-maximum": return (state?.realmEconomyRulesVersion ?? 0) >= 2 ? "농업도가 최대입니다." : "개발도가 최대입니다.";
     case "city-stat-at-maximum": return error.stat === "commerce" ? "상업이 최대입니다." : "치수가 최대입니다.";
     case "city-stabilization-unavailable": return "민심 안정 명령을 사용할 수 없습니다.";
     case "training-unavailable": return "훈련 가능한 병력과 미완료 훈련도가 필요합니다.";
@@ -221,11 +221,11 @@ function generalRecruitmentUnavailableReason(state: GameState, city: City | unde
   return "현재 등용할 수 없습니다.";
 }
 
-function labelForCommand(command: GameCommand): string {
+function labelForCommand(command: GameCommand, state?: GameState): string {
   switch (command.type) {
     case "assignAdvisor": return "책사 임명";
     case "setCourtDirective": return "국정 방침 변경";
-    case "executeAdvisorOrder": return `책사 · ${labelForCommand(command.order)}`;
+    case "executeAdvisorOrder": return `책사 · ${labelForCommand(command.order, state)}`;
     case "dismissAdvisor": return "책사 해임";
     case "advisorDecision": return "국운 결재";
     case "proposeAdvisorDecision": return "국운 결재 요청";
@@ -236,7 +236,7 @@ function labelForCommand(command: GameCommand): string {
     case "moveGeneral": return "장수 이동";
     case "declareHostility": return "선전포고";
     case "setCitiesDelegation": return "일괄 위임";
-    case "developCity": return "도시 개발";
+    case "developCity": return (state?.realmEconomyRulesVersion ?? 0) >= 2 ? "농업 개간" : "도시 개발";
     case "improveCityCommerce": return "상업 확충";
     case "improveCityIrrigation": return "치수 정비";
     case "stabilizeCity": return "민심 안정";
@@ -318,7 +318,8 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     turnAdvanced: "새 달 시작",
 };
 
-function labelForEvent(type: DomainEvent["type"]): string {
+function labelForEvent(type: DomainEvent["type"], state?: GameState): string {
+  if (type === "cityDevelopmentImproved" && (state?.realmEconomyRulesVersion ?? 0) >= 2) return "농업 완료";
   return eventLabels[type];
 }
 
@@ -1006,7 +1007,7 @@ export function App() {
         const lastEvent = command?.type === "approveStrategyPolicy"
           ? events.find(({ type }) => type === "strategyPolicyApproved") : events.at(-1);
         resultNotice = battleResult ?? (lastEvent !== undefined ? summarizeDomainEvent(lastEvent, finalState, session.state)
-          : command === null ? "중단된 진행을 이어갔습니다." : `${labelForCommand(command)} 명령을 실행했습니다.`);
+          : command === null ? "중단된 진행을 이어갔습니다." : `${labelForCommand(command, session.state)} 명령을 실행했습니다.`);
       }
       setNotice(resultNotice);
       if (command?.type === "march") {
@@ -1624,7 +1625,7 @@ export function App() {
             ? <li className="empty-log">{advisorRunning ? autoPlaying ? "책사 명령을 처리하면 여기에 기록됩니다." : "자동 진행을 켜면 책사 명령이 여기에 기록됩니다." : "도시에서 첫 명령을 내려보세요."}</li>
             : history.map(({ sequence, event, before, after, date }, index) => <li className="event-row" data-testid="event-row" data-sequence={sequence} data-state={index === 0 ? "latest" : "past"}>
                 <span className="event-index" aria-label={`사건 순서 ${sequence}`}>{String(sequence).padStart(2, "0")}</span>
-                <span className="event-type">{labelForEvent(event.type)}</span>
+                <span className="event-type">{labelForEvent(event.type, state ?? undefined)}</span>
                 <span className="event-copy">{summarizeDomainEvent(event, after, before)}</span>
                 <span className="event-date" aria-label={date === undefined ? "월 정보 없음" : `${date.year}년 ${date.month}월`}>{date === undefined ? "—" : `${date.year}.${String(date.month).padStart(2, "0")}`}</span>
               </li>)}
@@ -2283,7 +2284,9 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   const transportUnavailableReason = transportLegal
     ? undefined
     : commandErrorLabel(transportError) ?? cityActionReason ?? actionPointsReason(city, "transportTroops", transportCount) ?? (transportCount === 0 ? "수송할 병력이 없거나 도착 도시가 가득 찼습니다." : "현재 수송할 수 없습니다.");
-  const developmentIncome = city === undefined ? 0 : estimateCityImprovementIncomeChange(state, city.id, "development").gold;
+  const agricultureRules = (state.realmEconomyRulesVersion ?? 0) >= 2;
+  const developmentImpact = city === undefined ? { gold: 0, food: 0 } : estimateCityImprovementIncomeChange(state, city.id, "development");
+  const developmentIncome = agricultureRules ? developmentImpact.food : developmentImpact.gold;
   const commerceIncomeIncrease = city === undefined ? 0 : estimateCityImprovementIncomeChange(state, city.id, "commerce").gold;
   const irrigationIncomeIncrease = city === undefined ? 0 : estimateCityImprovementIncomeChange(state, city.id, "irrigation").food;
   const recruitableTroopCounts = city === undefined ? [] : listRecruitableTroopCounts(state, city.id);
@@ -2443,7 +2446,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
         </div>}
 
         <div className="city-stat-grid" data-training={city.training !== undefined}>
-          <StatMeter label="개발" value={city.development} accent="cream" />
+          <StatMeter label={agricultureRules ? "농업" : "개발"} value={city.development} accent="cream" />
           <StatMeter label="상업" value={city.commerce} accent="gold" />
           <StatMeter label="치수" value={city.irrigation} accent="blue" />
           {city.training !== undefined && <StatMeter label="훈련도" value={city.training} accent="cream" />}
@@ -2457,9 +2460,13 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
             <div className="command-section">
               <div className="subsection-heading"><span>도시 명령</span><small>{city.actionPoints === undefined ? "한 턴에 주요 내정 1회" : "같은 명령은 한 달에 한 번"}</small></div>
               <div className="action-grid">
-                <CommandTile command={{ type: "developCity", cityId: city.id }} label="개발" detail={`개발도 ${city.development} → ${Math.min(100, city.development + diminishingImprovementGain(city, city.development, cityEfficiency))} · ${developmentIncome > 0 ? `금 수입 +${formatNumber(developmentIncome)}/월` : "현재 결산 수입 변화 없음"}`} cost={`금 ${DEVELOPMENT_COST}${apCost("developCity")}`} unavailableReason={commandErrorLabel(validateCommand(state, { type: "developCity", cityId: city.id }))} apply={apply} />
+                <CommandTile command={{ type: "developCity", cityId: city.id }} label={agricultureRules ? "농업" : "개발"} detail={agricultureRules
+                  ? `농업 ${city.development} → ${Math.min(100, city.development + diminishingImprovementGain(city, city.development, cityEfficiency))} · 기대 군량 +${formatNumber(developmentIncome)}/월`
+                  : `개발도 ${city.development} → ${Math.min(100, city.development + diminishingImprovementGain(city, city.development, cityEfficiency))} · ${developmentIncome > 0 ? `금 수입 +${formatNumber(developmentIncome)}/월` : "현재 결산 수입 변화 없음"}`} cost={`금 ${DEVELOPMENT_COST}${apCost("developCity")}`} unavailableReason={commandErrorLabel(validateCommand(state, { type: "developCity", cityId: city.id }), state)} apply={apply} />
                 <CommandTile command={{ type: "improveCityCommerce", cityId: city.id }} label="상업" detail={`상업 ${city.commerce} → ${Math.min(100, city.commerce + diminishingImprovementGain(city, city.commerce, cityEfficiency))} · 금 수입 +${formatNumber(commerceIncomeIncrease)}/월`} cost={`금 ${DEVELOPMENT_COST}${apCost("improveCityCommerce")}`} unavailableReason={commandErrorLabel(validateCommand(state, { type: "improveCityCommerce", cityId: city.id }))} apply={apply} />
-                <CommandTile command={{ type: "improveCityIrrigation", cityId: city.id }} label="치수" detail={`치수 ${city.irrigation} → ${Math.min(100, city.irrigation + diminishingImprovementGain(city, city.irrigation, cityEfficiency))} · 군량 수입 +${formatNumber(irrigationIncomeIncrease)}/월`} cost={`금 ${DEVELOPMENT_COST}${apCost("improveCityIrrigation")}`} unavailableReason={commandErrorLabel(validateCommand(state, { type: "improveCityIrrigation", cityId: city.id }))} apply={apply} />
+                <CommandTile command={{ type: "improveCityIrrigation", cityId: city.id }} label="치수" detail={agricultureRules
+                  ? `치수 ${city.irrigation} → ${Math.min(100, city.irrigation + diminishingImprovementGain(city, city.irrigation, cityEfficiency))} · 수확 재해 완화 · 기대 군량 +${formatNumber(irrigationIncomeIncrease)}/월`
+                  : `치수 ${city.irrigation} → ${Math.min(100, city.irrigation + diminishingImprovementGain(city, city.irrigation, cityEfficiency))} · 군량 수입 +${formatNumber(irrigationIncomeIncrease)}/월`} cost={`금 ${DEVELOPMENT_COST}${apCost("improveCityIrrigation")}`} unavailableReason={commandErrorLabel(validateCommand(state, { type: "improveCityIrrigation", cityId: city.id }))} apply={apply} />
                 {state.realmEconomyRulesVersion !== undefined && city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale && <CommandTile
                   command={{ type: "stabilizeCity", cityId: city.id }} label="민심 안정"
                   detail={`민충성 ${city.morale} → ${Math.min(100, city.morale + MODELING_CONFIG.economy.occupation.stabilizationMoraleGain)}`}
@@ -2700,7 +2707,7 @@ function ReplayCommands({ replay, step, onStep, state }: { replay: ReplayDocumen
     const byCommand = new Map<number, string[]>();
     for (const { commandIndex, event } of replay.domainEvents) {
       const labels = byCommand.get(commandIndex) ?? [];
-      labels.push(labelForEvent(event.type));
+      labels.push(labelForEvent(event.type, state));
       byCommand.set(commandIndex, labels);
     }
     return byCommand;
@@ -2714,7 +2721,7 @@ function ReplayCommands({ replay, step, onStep, state }: { replay: ReplayDocumen
       <div className="replay-timeline">{rows.length === 0 ? <p className="empty-inline">저장된 명령이 없습니다.</p> : rows.map((entry, index) => {
         const events = eventsByCommand.get(entry.index);
         return <button type="button" className="timeline-row" key={entry.index} onClick={() => onStep(index + 1)} data-testid={`replay-command-${entry.index}`} data-state={step === index + 1 ? "selected" : index + 1 < step ? "past" : "future"}>
-            <span className="timeline-index">{String(index + 1).padStart(2, "0")}</span><span className="timeline-command">{labelForCommand(entry.command)}</span><span className={`timeline-outcome ${entry.outcome.ok ? "success" : "failed"}`}>{entry.outcome.ok ? "완료" : "거절"}</span><small>{events?.join(" · ") || "상태 전이"}</small>
+            <span className="timeline-index">{String(index + 1).padStart(2, "0")}</span><span className="timeline-command">{labelForCommand(entry.command, state)}</span><span className={`timeline-outcome ${entry.outcome.ok ? "success" : "failed"}`}>{entry.outcome.ok ? "완료" : "거절"}</span><small>{events?.join(" · ") || "상태 전이"}</small>
           </button>;
       })}</div>
     </div>;
@@ -2725,7 +2732,7 @@ function AuditInspector({ replay, step }: { replay: ReplayDocument; step: number
   const events = replay.domainEvents.filter((item) => item.commandIndex === step - 1);
   const stateAfter = replay.snapshots[step]?.state ?? replay.snapshots[0]!.state;
   const stateBefore = replay.snapshots[step - 1]?.state;
-  return <div className="context-content" data-testid="audit-inspector"><div className="panel-kicker"><span className="kicker-icon" aria-hidden="true">回</span><span>재생 감사</span><span className="state-pill muted">{step === 0 ? "시작 상태" : `${step} / ${replay.commands.length}`}</span></div><h3>{command === undefined ? "시작 스냅샷" : labelForCommand(command.command)}</h3><p className="panel-copy">명령 결과와 연결된 도메인 사건을 시간 순서대로 살펴봅니다.</p>{command !== undefined && <div className="audit-command"><small>COMMAND {String(command.index + 1).padStart(2, "0")}</small><pre>{JSON.stringify(command.command, null, 2)}</pre><span className={command.outcome.ok ? "outcome-good" : "outcome-bad"}>{command.outcome.ok ? "명령 성공" : `거절: ${command.outcome.error.code}`}</span></div>}<div className="audit-events"><div className="subsection-heading"><span>연결된 사건</span><small>{events.length}건</small></div>{events.length === 0 ? <p className="empty-inline">이 단계에서 발생한 도메인 사건이 없습니다.</p> : events.map(({ event }) => <div className="audit-event"><span className="timeline-node" /><div><strong>{labelForEvent(event.type)}</strong><small>{eventSummary(event, stateAfter, stateBefore)}</small></div></div>)}</div><div className="audit-digest"><span>시나리오 다이제스트</span><code>{replay.scenarioDigest.slice(0, 20)}…</code></div></div>;
+  return <div className="context-content" data-testid="audit-inspector"><div className="panel-kicker"><span className="kicker-icon" aria-hidden="true">回</span><span>재생 감사</span><span className="state-pill muted">{step === 0 ? "시작 상태" : `${step} / ${replay.commands.length}`}</span></div><h3>{command === undefined ? "시작 스냅샷" : labelForCommand(command.command, stateBefore ?? stateAfter)}</h3><p className="panel-copy">명령 결과와 연결된 도메인 사건을 시간 순서대로 살펴봅니다.</p>{command !== undefined && <div className="audit-command"><small>COMMAND {String(command.index + 1).padStart(2, "0")}</small><pre>{JSON.stringify(command.command, null, 2)}</pre><span className={command.outcome.ok ? "outcome-good" : "outcome-bad"}>{command.outcome.ok ? "명령 성공" : `거절: ${command.outcome.error.code}`}</span></div>}<div className="audit-events"><div className="subsection-heading"><span>연결된 사건</span><small>{events.length}건</small></div>{events.length === 0 ? <p className="empty-inline">이 단계에서 발생한 도메인 사건이 없습니다.</p> : events.map(({ event }) => <div className="audit-event"><span className="timeline-node" /><div><strong>{labelForEvent(event.type, stateBefore ?? stateAfter)}</strong><small>{eventSummary(event, stateAfter, stateBefore)}</small></div></div>)}</div><div className="audit-digest"><span>시나리오 다이제스트</span><code>{replay.scenarioDigest.slice(0, 20)}…</code></div></div>;
 }
 
 function eventSummary(event: DomainEvent, state?: GameState, before?: GameState): string {

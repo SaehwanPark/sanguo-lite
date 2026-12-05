@@ -1412,7 +1412,7 @@ export interface DomesticTurnStep {
 
 const numberFormatter = new Intl.NumberFormat("ko-KR");
 
-function describeDomesticEvent(event: DomainEvent): {
+function describeDomesticEvent(event: DomainEvent, state: GameState): {
   readonly cityId: CityId;
   readonly factionId: FactionId;
   readonly actionSummary: string;
@@ -1421,7 +1421,8 @@ function describeDomesticEvent(event: DomainEvent): {
   switch (event.type) {
     case "cityDevelopmentImproved": {
       const gain = event.newDevelopment - event.previousDevelopment;
-      return { cityId: event.cityId, factionId: event.factionId, actionSummary: `도시 개발 +${gain}`, badgeSummary: `도시 개발 +${gain}` };
+      const label = (state.realmEconomyRulesVersion ?? 0) >= 2 ? "농업" : "도시 개발";
+      return { cityId: event.cityId, factionId: event.factionId, actionSummary: `${label} +${gain}`, badgeSummary: `${label} +${gain}` };
     }
     case "cityCommerceImproved": {
       const gain = event.newCommerce - event.previousCommerce;
@@ -1473,7 +1474,7 @@ export function extractDomesticTurnSteps(
       ? "advisor"
       : "manual";
   const raw = events.flatMap((event) => {
-    const info = describeDomesticEvent(event);
+    const info = describeDomesticEvent(event, after);
     return info === null ? [] : [info];
   });
   if (raw.length === 0) return [];
