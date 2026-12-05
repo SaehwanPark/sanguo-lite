@@ -1,0 +1,793 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d141b" />
+    <meta
+      name="description"
+      content="삼국지 라이트(SanGuo Lite) 플레이어 매뉴얼 및 전략 가이드 — 시나리오, 책사 위임, 내정·보급, 외교, 헥스 전투 규칙 안내"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23cfac6e'/%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' dominant-baseline='middle' font-family='monospace' font-weight='800' font-size='28' fill='%23162128'%3ESL%3C/text%3E%3C/svg%3E"
+    />
+    <title>삼국지 라이트 · 플레이어 매뉴얼 &amp; 가이드</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">본문으로 바로 가기</a>
+
+    <header class="site-header">
+      <a class="brand" href="./">
+        <span class="brand-seal" aria-hidden="true">SL</span>
+        <span class="brand-text">
+          <span class="brand-title">삼국지 <span>라이트</span> · 매뉴얼</span>
+          <span class="brand-sub">후한 말 턴제 전략 게임 플레이어 가이드</span>
+        </span>
+      </a>
+      <div class="header-actions">
+        <button
+          type="button"
+          class="btn nav-toggle"
+          id="nav-toggle"
+          aria-expanded="false"
+          aria-controls="guide-sidebar"
+        >
+          목차
+        </button>
+        <a
+          class="btn header-repo"
+          href="https://github.com/SaehwanPark/sanguo-lite"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub
+        </a>
+        <a class="btn btn-primary" href="../">웹에서 바로 플레이 ↗</a>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar" id="guide-sidebar" aria-label="매뉴얼 목차">
+        <div class="search-box">
+          <input
+            id="guide-search"
+            type="search"
+            placeholder="규칙·조작 검색 (소모전, AP…)"
+            aria-label="매뉴얼 내용 검색"
+          />
+          <button type="button" class="search-clear" id="guide-search-clear" hidden aria-label="검색어 지우기">✕</button>
+        </div>
+        <p class="toc-label">목차</p>
+        <nav aria-label="장별 이동">
+          <ol class="toc-list">
+            <li><a class="toc-link active" href="#quick-start"><span class="toc-num">01</span>시작하기와 첫 판 추천</a></li>
+            <li><a class="toc-link" href="#interface"><span class="toc-num">02</span>화면 구성과 조작법</a></li>
+            <li><a class="toc-link" href="#advisor"><span class="toc-num">03</span>책사 위임과 국정 방침</a></li>
+            <li><a class="toc-link" href="#economy"><span class="toc-num">04</span>내정 · 행동력(AP) · 보급</a></li>
+            <li><a class="toc-link" href="#personnel"><span class="toc-num">05</span>인재 등용 · 포로 · 사건</a></li>
+            <li><a class="toc-link" href="#diplomacy"><span class="toc-num">06</span>외교와 세력 평판</a></li>
+            <li><a class="toc-link" href="#battle"><span class="toc-num">07</span>출진과 전술 헥스 전투</a></li>
+            <li><a class="toc-link" href="#records"><span class="toc-num">08</span>저장 · 연대기 · 음향 · 앱</a></li>
+            <li><a class="toc-link" href="#glossary"><span class="toc-num">09</span>용어집 &amp; 자주 묻는 질문</a></li>
+          </ol>
+        </nav>
+        <p class="search-status" id="guide-search-status" role="status" aria-live="polite">전체 9장 표시 중</p>
+      </aside>
+
+      <main class="content" id="main-content">
+        <section class="hero" aria-labelledby="guide-hero-title">
+          <p class="eyebrow">SanGuo Lite Player Manual</p>
+          <h1 id="guide-hero-title">삼국지 라이트 플레이어 매뉴얼 &amp; 가이드</h1>
+          <p>
+            타이틀에서 군주를 고르는 순간부터 책사 위임, 국정 방침, 보급선과 전술 헥스 전투,
+            리플레이 연대기까지 한눈에 익힐 수 있는 공식 안내서입니다.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="../">게임 실행하기</a>
+            <a class="btn" href="#quick-start">첫 판 추천 보기</a>
+            <a class="btn" href="#battle">전투 규칙 바로가기</a>
+          </div>
+          <div class="meta-chips" aria-label="기본 사양">
+            <span class="chip">기준 버전 <strong>v1.34.0</strong></span>
+            <span class="chip">전역 캠페인 <strong>3종 · 40도시</strong></span>
+            <span class="chip">실행 환경 <strong>브라우저 · Windows · macOS</strong></span>
+            <span class="chip">계정·서버 <strong>불필요 (로컬 자동 저장)</strong></span>
+          </div>
+        </section>
+
+        <div class="empty-search" id="guide-empty" hidden>
+          <p>검색어와 일치하는 매뉴얼 항목이 없습니다.</p>
+          <button type="button" class="btn" id="guide-reset-search">전체 목차 다시 보기</button>
+        </div>
+
+        <!-- 01 -->
+        <section
+          class="guide-section"
+          id="quick-start"
+          data-keywords="시나리오 반동탁 관도 적벽 국지전 난이도 시드 첫판 조조 추천 승리 패배"
+        >
+          <div class="section-header">
+            <h2>1. 시작하기와 첫 판 추천</h2>
+            <span class="section-tag">CHAPTER 01</span>
+          </div>
+          <p>
+            <strong>삼국지 라이트</strong>는 후한 말 군주가 되어 천하의 모든 도시를 통일하는 턴제 전략 게임입니다.
+            플레이 세력이 지도상의 모든 도시를 차지하면 <strong>승리</strong>하고, 보유 도시를 모두 잃으면 <strong>패배</strong>합니다.
+            턴 수나 플레이 시간에 따른 강제 종료는 없습니다.
+          </p>
+
+          <div class="callout">
+            <strong>첫 판 추천 조합:</strong> 타이틀 화면에서 <strong>관도 대치(200년 1월) → 조조군 → 보통</strong> 난이도를 선택해 보세요.
+            중앙에서 시작해 내정·외교·전투의 흐름을 가장 균형 있게 익힐 수 있습니다.
+          </div>
+
+          <h3>캠페인 시나리오</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>시나리오</th>
+                  <th>시작 시점</th>
+                  <th>규모</th>
+                  <th>선택 가능 군주 (5명)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>반동탁 연합</strong></td>
+                  <td>190년 2월</td>
+                  <td>40도시 · 14세력 · 132장수</td>
+                  <td>동탁(추천) · 원소 · 조조 · 원술 · 유표</td>
+                </tr>
+                <tr>
+                  <td><strong>관도 대치</strong></td>
+                  <td>200년 1월</td>
+                  <td>40도시 · 9세력 · 132장수</td>
+                  <td>조조(추천) · 원소 · 손책 · 유표 · 유장</td>
+                </tr>
+                <tr>
+                  <td><strong>적벽 전야</strong></td>
+                  <td>208년 9월</td>
+                  <td>40도시 · 8세력 · 132장수</td>
+                  <td>조조(추천) · 손권 · 유비 · 유장 · 장로</td>
+                </tr>
+                <tr>
+                  <td><strong>관도 국지전</strong></td>
+                  <td>200년 1월</td>
+                  <td>8도시 · 2세력 · 25장수</td>
+                  <td>조조 · 원소 (짧은 입문·회귀 호환 시나리오)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>난이도와 시드(Seed)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>난이도</th>
+                  <th>상대 시작 자원·병력</th>
+                  <th>상대 책사 수읽기</th>
+                  <th>특징</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>쉬움</strong></td>
+                  <td>-15%</td>
+                  <td>1개월</td>
+                  <td>상대의 전선 보강 목표가 낮아 초반 공략과 규칙 학습에 여유가 있습니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>보통</strong></td>
+                  <td>-3%</td>
+                  <td>2개월</td>
+                  <td>표준 밸런스. 아군 책사 지력에 따른 수읽기 차이를 체감하기 좋습니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>어려움</strong></td>
+                  <td>+3%</td>
+                  <td>2개월</td>
+                  <td>상대 AI의 판단 온도가 낮아져(더 정교한 선택) 빈틈없는 운영이 필요합니다.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            타이틀의 <strong>시드(Seed)</strong>는 난수 생성기의 시작값입니다.
+            같은 시나리오, 같은 난이도, 같은 시드에서 동일한 순서로 명령을 내리면 전투·등용·사건 결과가 100% 똑같이 재현됩니다.
+          </p>
+
+          <h3>첫 달 안내: 책사 위임 vs 직접 조종</h3>
+          <p>
+            새 전역 캠페인을 시작하면 첫 달이 일시정지 상태로 열리며 두 가지 지휘 방식 중 하나를 고릅니다.
+          </p>
+          <ul>
+            <li><strong>책사에게 맡기기(책사 위임):</strong> 책사가 내정·인사·외교·출진을 자동으로 처리합니다. 대규모 출진, 적 본거지 공격, 수도 방어, 포로 처우, 선택형 사건처럼 중요한 갈림길에서는 진행이 멈추고 군주의 결재를 기다립니다.</li>
+            <li><strong>직접 해보기(친정):</strong> 모든 도시의 행동력(AP)과 외교·출진을 직접 조작합니다. 게임 중에도 언제든 두 방식을 오갈 수 있습니다.</li>
+          </ul>
+        </section>
+
+        <!-- 02 -->
+        <section
+          class="guide-section"
+          id="interface"
+          data-keywords="화면 HUD 지도 장수 전황 외교 단축키 스페이스 탭 테두리 배지"
+        >
+          <div class="section-header">
+            <h2>2. 화면 구성과 조작법</h2>
+            <span class="section-tag">CHAPTER 02</span>
+          </div>
+
+          <h3>상단 상태 바 (HUD)</h3>
+          <ul>
+            <li><strong>현재 연월 · 자원:</strong> 게임 내 연·월, 보유 <strong>금</strong>, 보유 <strong>군량 / 월말 창고 한도</strong>, 보유 <strong>영토</strong> 수를 표시합니다.</li>
+            <li><strong>운영 모드 배지:</strong> 현재 차례가 <em>책사 위임(자동/정지)</em>인지, <em>직접 조종</em>인지, <em>상대 턴</em>이나 <em>결재 대기</em> 상태인지를 실시간으로 알려줍니다.</li>
+            <li><strong>배속 · 일시정지 · 음소거:</strong> 상단 슬라이더와 프리셋 버튼으로 진행 속도를 <code>x1 / x2 / x4 / x8</code> 중 고를 수 있습니다. 상대 턴 진행 중에는 <strong>턴 연출 멈춤</strong>이나 <strong>건너뛰기</strong>를 눌러 속도를 조절할 수 있습니다.</li>
+          </ul>
+
+          <h3>중앙 4대 화면 (탭)</h3>
+          <div class="card-grid">
+            <div class="mini-card">
+              <h4>지도</h4>
+              <p>중국 전역(40도시)의 세력 판도와 도로망을 확인합니다. 도시를 클릭해 상세 정보를 보거나 명령을 내립니다.</p>
+            </div>
+            <div class="mini-card">
+              <h4>장수</h4>
+              <p>아군·전체·재야 장수를 필터링하고 무력·지력·매력·충성도로 정렬합니다. 장수를 눌러 <strong>장수 열전</strong>을 볼 수 있습니다.</p>
+            </div>
+            <div class="mini-card">
+              <h4>전황</h4>
+              <p>접경 도시, 미보급 도시, 위임 도시를 추려 보고 여러 도시의 위임 정책을 한꺼번에 변경할 수 있습니다.</p>
+            </div>
+            <div class="mini-card">
+              <h4>외교</h4>
+              <p>지도와 세력 목록을 함께 보며 적대·중립(휴전)·동맹 상태, 세력 평판, 패권 위협, 교섭 조건을 확인합니다.</p>
+            </div>
+          </div>
+
+          <h3>지도 표시 규칙</h3>
+          <ul>
+            <li><strong>실선 테두리:</strong> 현재 턴을 진행 중인 세력의 도시입니다.</li>
+            <li><strong>이중 테두리와 기호:</strong> 현재 선택한 도시이거나, 사건·외교 교섭·전투가 발생한 도시입니다.</li>
+            <li><strong><span class="badge-inline">人</span> 배지:</strong> 영토 내에 새로 나타난 <strong>재야 인재</strong>가 머무는 도시입니다.</li>
+            <li><strong>보급선 표시:</strong> 전황이나 도시 정보에서 본거지까지 아군 영토 도로로 이어진 보급 경로를 확인할 수 있습니다.</li>
+          </ul>
+
+          <h3>키보드 단축키</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>키</th>
+                  <th>동작</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><kbd>Space</kbd></td>
+                  <td>책사 위임 중 자동 진행 일시정지 / 재개 (버튼에 초점이 없을 때)</td>
+                </tr>
+                <tr>
+                  <td><kbd>Tab</kbd></td>
+                  <td>도시·명령·전술 헥스 맵의 합법 이동 칸 사이를 순서대로 이동</td>
+                </tr>
+                <tr>
+                  <td><kbd>Enter</kbd> 또는 <kbd>Space</kbd></td>
+                  <td>초점이 맞춰진 도시·명령·전술 이동 칸 선택 및 실행</td>
+                </tr>
+                <tr>
+                  <td><kbd>-</kbd> / <kbd>+</kbd> (또는 <kbd>=</kbd>)</td>
+                  <td>진행 속도 한 단계 내리기 / 올리기</td>
+                </tr>
+                <tr>
+                  <td><kbd>Esc</kbd></td>
+                  <td>도움말이나 설정 등 열린 대화창 닫기</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 03 -->
+        <section
+          class="guide-section"
+          id="advisor"
+          data-keywords="책사 위임 성향 지력 국정 방침 국운 결재 대안 탈환 기억 분기 보고"
+        >
+          <div class="section-header">
+            <h2>3. 책사 위임과 국정 방침</h2>
+            <span class="section-tag">CHAPTER 03</span>
+          </div>
+          <p>
+            전역 캠페인은 군주를 제외한 최고 지력 장수를 책사로 두고 시작합니다.
+            우측 책사 패널에서 언제든 <strong>책사 교체</strong> 또는 <strong>직접 조종으로 전환</strong>을 누를 수 있습니다.
+            단, 책사를 새로 임명하거나 교체하면 <strong>3개월 동안</strong> 다시 교체할 수 없습니다.
+          </p>
+
+          <h3>책사의 지력과 성향</h3>
+          <ul>
+            <li><strong>지력과 수읽기:</strong> 지력 <code>69</code> 이하는 1개월, <code>70~89</code>는 2개월, <code>90</code> 이상은 3개월 앞을 내다보며 판단합니다. 지력 90 이상 책사는 국운 결재에서 관측 전력 비중, 교섭·등용 성공 전망 같은 구체적 수치를 함께 보고합니다.</li>
+            <li><strong>지력에 따른 공성 집결:</strong> 지력 80 미만(탐색 깊이 1) 책사는 단일 도시 병력으로만 출진하며, 지력 80 이상 책사는 인접 아군 도시 병력을 모으는 합동 집결을 활용합니다.</li>
+          </ul>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>책사 성향</th>
+                  <th>성향 설명</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>왕도 · 내실</strong></td>
+                  <td>내정·훈련·보급을 우선하며 무리한 공세를 자제합니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>패도 · 속전</strong></td>
+                  <td>군비와 전선 압박을 우선하며 적극적인 공세를 펼칩니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>정병 · 수성</strong></td>
+                  <td>수비 병력과 훈련도를 다지며 방어 거점을 단단히 지킵니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>종횡 · 모략</strong></td>
+                  <td>외교 안정과 내정 성장을 병행하며 유리한 때를 노립니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>균형 · 실리</strong></td>
+                  <td>내정과 군비를 고르게 돌보고 기회가 열리면 출진합니다.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>군주의 국정 방침</h3>
+          <p>
+            책사 패널의 <strong>국정 방침</strong>에서 군주가 큰 방향을 지정하면, 책사의 내정·외교·출진 점수 계산에 바로 반영됩니다.
+            방침은 세력에 저장되므로 책사를 교체하거나 직접 조종으로 전환해도 그대로 유지됩니다.
+          </p>
+          <ul>
+            <li><strong>목표:</strong> 책사 재량 / 영토 확장 / 국력 양성 / 영토 보전 / 외교적 고립 중 선택</li>
+            <li><strong>위험 감수:</strong> 소극 · 표준 · 적극 중 선택해 출진 승률 문턱을 조절</li>
+            <li><strong>견제 세력:</strong> 특정 경쟁 세력을 지정하면 분기 보고에서 해당 세력 접경 주둔 변화를 함께 추적</li>
+            <li><strong>공격 금지:</strong> 지정한 세력에는 책사가 자동 출진, 선전포고, 동맹 해제를 제안하거나 실행하지 못함</li>
+          </ul>
+
+          <h3>국운 결재와 전략적 대안</h3>
+          <p>
+            책사 위임 중 중요한 분기점이 오면 진행을 멈추고 <strong>국운 결재</strong> 창을 엽니다.
+          </p>
+          <ul>
+            <li><strong>항상 멈추는 결재:</strong> <strong>12,000명 이상</strong> 대규모 출진, <strong>적 본거지</strong> 공격, 아군 <strong>수도 방어</strong>, <strong>포로 처우</strong>, <strong>선택형 사건</strong>.</li>
+            <li><strong>분기 결재 (3개월 간격):</strong> 일반 출진, 중대 외교 교섭, 최고 능력치 88 이상 인재 등용 등.</li>
+            <li><strong>대안 비교:</strong> 실행 가능한 대안이 있을 때는 <em>공세 vs 휴전</em> 또는 <em>수비 집결 vs 휴전</em> 등을 나란히 비교해 비용·집행·위험을 보고 <strong>추천안 집행 / 대안 집행 / 보류</strong>를 고를 수 있습니다.</li>
+          </ul>
+
+          <h3>탈환 기억과 분기 보고</h3>
+          <ul>
+            <li><strong>탈환 기억:</strong> 최근 잃은 도시 1곳을 최대 <strong>12개월</strong> 동안 기억하며 합법적인 탈환 출진 후보의 우선순위를 높입니다.</li>
+            <li><strong>분기 보고:</strong> 3개월마다 실행 명령 수, 훈련·징병·점령 실적, 국력 변화, 국정 방침 적용 후 영토·병력·자원 변화, 다음 분기 의도를 요약해 줍니다.</li>
+          </ul>
+        </section>
+
+        <!-- 04 -->
+        <section
+          class="guide-section"
+          id="economy"
+          data-keywords="내정 행동력 AP 개발 상업 치수 훈련 징병 수송 장수이동 보급 창고 부패 고립"
+        >
+          <div class="section-header">
+            <h2>4. 내정 · 행동력(AP) · 보급</h2>
+            <span class="section-tag">CHAPTER 04</span>
+          </div>
+
+          <h3>도시 행동력 (AP 5)과 월 마감</h3>
+          <p>
+            전역 캠페인의 모든 도시는 매월 결산 시 행동력(<strong>AP</strong>)을 <strong>5</strong> 회복합니다.
+            단, 방금 점령한 도시는 그 달 <strong>AP 0</strong>에서 시작하며, 같은 도시에서 동일한 종류의 명령은 한 달에 한 번만 실행할 수 있습니다.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>명령</th>
+                  <th>소모 AP</th>
+                  <th>비용 및 핵심 효과</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>장수 이동 / 인재 탐색</strong></td>
+                  <td><code>1 AP</code></td>
+                  <td>인접 아군 도시로 장수 1명 이동(비용 없음) / 재야 탐색(국지전 금 50)</td>
+                </tr>
+                <tr>
+                  <td><strong>소규모 수송</strong></td>
+                  <td><code>1 AP</code></td>
+                  <td>3,000명 이하 병력을 인접 아군 도시로 이동 (도착 도시 상한 30,000명)</td>
+                </tr>
+                <tr>
+                  <td><strong>개발 · 상업 · 치수</strong></td>
+                  <td><code>2 AP</code></td>
+                  <td>각 금 100 소비. 기본 +3 상승(수치가 높을수록 수확 체감 적용, 상한 100)</td>
+                </tr>
+                <tr>
+                  <td><strong>병력 훈련</strong></td>
+                  <td><code>2 AP</code></td>
+                  <td>금 100 소비. 도시 훈련도 +8 (상한 100). 전투 피해 최대 +25% · 사기 손실 -25%</td>
+                </tr>
+                <tr>
+                  <td><strong>사신 등용</strong></td>
+                  <td><code>2 AP</code></td>
+                  <td>영토 내 재야 인재 초빙 (사신 장수의 행동도 함께 소모)</td>
+                </tr>
+                <tr>
+                  <td><strong>징병</strong></td>
+                  <td><code>3 AP</code></td>
+                  <td>1,000~5,000명 모집 (병사 1명당 금 1 + 군량 2). 신병 훈련도 25, 규모별 민충성 3~6 감소</td>
+                </tr>
+                <tr>
+                  <td><strong>대규모 수송</strong></td>
+                  <td><code>3 AP</code></td>
+                  <td>4,000~20,000명 병력을 인접 아군 도시로 이동</td>
+                </tr>
+                <tr>
+                  <td><strong>외교</strong></td>
+                  <td><code>3 AP</code></td>
+                  <td>세력당 월 1회, <strong>본거지</strong> AP 3과 금 200 소비</td>
+                </tr>
+                <tr>
+                  <td><strong>출진</strong></td>
+                  <td><code>4~5 AP</code></td>
+                  <td>10,000명 이하 <code>4 AP</code>, 10,000명 초과 <code>5 AP</code>. 출진 군량 별도 소비</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            직접 조종(친정) 중 이번 달 명령을 마쳤다면 <strong>이번 달 마치기</strong>로 그대로 넘기거나,
+            <strong>남은 행동 위임</strong>을 눌러 남은 AP에 내정·훈련·징병을 자동 배분한 뒤 월을 마칠 수 있습니다.
+          </p>
+
+          <h3>보급선 · 행정 효율 · 군량 창고 한도</h3>
+          <ul>
+            <li><strong>보급 연결:</strong> 본거지에서 같은 세력 도시들이 도로로 이어져 있으면 <strong>보급 도시</strong>, 끊겨 있으면 <strong>미보급(고립) 도시</strong>가 됩니다. 본거지를 잃으면 남은 도시 중 개발도가 가장 높은 도시가 새 본거지가 됩니다.</li>
+            <li><strong>월간 수입:</strong> 보급 도시는 매월 <code>금 = 10 × 상업 + 2 × 개발</code>, <code>군량 = 60 × 치수</code>를 얻습니다. 미보급 도시는 수입이 절반으로 줄며, 매월 병력의 <strong>5%</strong>와 민충성 <strong>5</strong>를 잃습니다.</li>
+            <li><strong>원격 거점 효율 (2홉 규칙):</strong> 본거지에서 도로 2홉을 넘는 거점은 초과 홉당 수입·투자 효율이 <code>5%</code>씩(최저 <code>75%</code>) 감소합니다. 해당 도시에 태수나 중신이 주둔하면 홉당 <code>2.5%</code> 감소(최저 <code>85%</code>)로 완화됩니다.</li>
+          </ul>
+          <div class="callout warn">
+            <strong>군량 창고 한도와 부패:</strong> 전역 캠페인에서는 병력 유지비를 낸 뒤 월말 창고 한도를 넘는 군량이 부패합니다.
+            한도는 <strong>보급 연결 도시당 10,000</strong>, <strong>고립 도시당 3,000</strong>입니다.
+            한도를 넘기지 않도록 징병이나 출진으로 군량을 적절히 소비하세요.
+          </div>
+        </section>
+
+        <!-- 05 -->
+        <section
+          class="guide-section"
+          id="personnel"
+          data-keywords="인재 등용 사신 초빙 예우 포로 석방 처형 충성도 사건"
+        >
+          <div class="section-header">
+            <h2>5. 인재 등용 · 포로 · 사건</h2>
+            <span class="section-tag">CHAPTER 05</span>
+          </div>
+
+          <h3>재야 인재 출현과 사신 등용</h3>
+          <p>
+            시기에 따라 영토 내 도시에 재야 인재가 등장하면 지도에 <strong><span class="badge-inline">人</span></strong> 배지가 뜨고 전황 기록에 알립니다.
+            등용 시 <strong>사신</strong>과 <strong>초빙 조건</strong>을 고르면 예상 성공률을 미리 볼 수 있습니다.
+          </p>
+          <ul>
+            <li><strong>기본 초빙:</strong> 금 <strong>300</strong> 소비 · 합류 시 충성도 최소 <strong>70</strong>.</li>
+            <li><strong>후한 예우:</strong> 금 <strong>600</strong> 소비 · 성공률 <strong>+12%p</strong> 보정 · 합류 시 충성도 최소 <strong>80</strong>.</li>
+            <li><strong>능력치 상성:</strong> 사신의 매력뿐 아니라 사신과 대상 장수 간 무력·지력 차이가 적을수록 상성 보너스가 높아집니다.</li>
+          </ul>
+          <p>
+            아군 장수의 충성도가 <code>75</code> 미만으로 떨어지면 책사 패널에 주의 알림이 뜨며, 책사 위임 중 여유 자금이 있으면 자동으로 포상해 충성도를 관리합니다.
+          </p>
+
+          <h3>전투 후 포로 처우</h3>
+          <p>
+            전투에서 적장을 사로잡으면 <strong>등용 제안</strong> 또는 <strong>석방</strong>(직접 지휘·결재 상황에 따라 처분 포함)을 결정합니다.
+            옛 세력에 대한 충성도가 <strong>55 이하</strong>인 포로는 등용 제안을 받아들이며, 포로를 석방하면 세력 <strong>평판이 +3</strong> 오릅니다.
+          </p>
+
+          <h3>계절 · 도시 선택형 사건</h3>
+          <p>
+            월말 결산 뒤 계절과 도시 상태(민충성·보급·접경 여부)에 따라 선택형 사건이 발생할 수 있습니다.
+            선택창 옆 지도에서 사건이 일어난 도시 위치를 확인하고, 각 선택지 아래에 표시된 금·군량·민충성·상업 변화를 비교해 고르세요.
+            모든 사건에는 금이나 군량을 쓰지 않고 넘길 수 있는 선택지가 적어도 하나 이상 포함됩니다.
+          </p>
+        </section>
+
+        <!-- 06 -->
+        <section
+          class="guide-section"
+          id="diplomacy"
+          data-keywords="외교 휴전 동맹 선전포고 해제 평판 패권 견제"
+        >
+          <div class="section-header">
+            <h2>6. 외교와 세력 평판</h2>
+            <span class="section-tag">CHAPTER 06</span>
+          </div>
+          <p>
+            외교는 세력당 한 달에 한 번 사용할 수 있으며, 성공 여부와 관계없이 <strong>금 200</strong>과 본거지 <strong>3 AP</strong>를 사용합니다.
+            외교 탭 지도에서 상대 도시를 클릭하면 그 세력의 관계, 전력, 교섭 성공 가능성과 이유 태그를 바로 볼 수 있습니다.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>외교 명령</th>
+                  <th>조건 및 효과</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>휴전 제안</strong></td>
+                  <td><strong>적대</strong> 관계에만 제안 가능. 성사 시 <strong>6개월</strong>간 중립으로 전환되며, 만료되면 다시 적대로 돌아갑니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>동맹 제안</strong></td>
+                  <td>이미 동맹이 아닌 세력에 제안 가능. 기한이 없으며, 동맹 중에는 서로 출진할 수 없습니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>선전포고</strong></td>
+                  <td>중립 세력을 적대 관계로 돌려 출진할 수 있게 합니다 (금 200).</td>
+                </tr>
+                <tr>
+                  <td><strong>동맹 해제</strong></td>
+                  <td>동맹을 끊고 적대로 돌립니다 (금 200). 동맹 배신은 세력 평판을 <strong>-25</strong> 떨어뜨립니다.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>세력 평판과 패권 견제</h3>
+          <ul>
+            <li><strong>세력 평판 (기본 60):</strong> 동맹을 유지하면 분기마다 +2, 포로를 석방하면 +3 오릅니다. 반대로 동맹을 배신(-25)하거나 포로·군주를 처형(-5 / -10)하면 평판이 내려가 이후 외교 성공률이 낮아집니다.</li>
+            <li><strong>패권 견제:</strong> 특정 세력이 지나치게 강대해지면(패권 임계 65 이상) 주변 세력들 사이에 반패권 동맹 성사 보정(+20%p)이 붙어 자연스러운 견제 구도가 형성됩니다.</li>
+          </ul>
+        </section>
+
+        <!-- 07 -->
+        <section
+          class="guide-section"
+          id="battle"
+          data-keywords="출진 집결 전투 헥스 전장 지형 평야 산지 도하 성채 화계 혼란 고무 본성 소모전 12라운드 관전"
+        >
+          <div class="section-header">
+            <h2>7. 출진과 전술 헥스 전투</h2>
+            <span class="section-tag">CHAPTER 07</span>
+          </div>
+
+          <h3>출진과 병력 집결</h3>
+          <ul>
+            <li><strong>출진 규모:</strong> 단일 도시에서 최대 <strong>30,000명</strong>까지 출진할 수 있습니다. 책사 전역에서는 출발 도시에 인접한 아군 도시의 여유 병력을 함께 모아 최대 <strong>75,000명</strong>까지 공성 집결 출진이 가능합니다.</li>
+            <li><strong>원정 보급 거리:</strong> 본거지에서 1홉을 넘는 원정 출진은 초과 홉당 군량 소비가 15% 늘어나고 전투 효율이 4%씩(최대 16%) 줄어듭니다.</li>
+            <li><strong>부대 편성:</strong> 장수를 최대 <strong>3명</strong>까지 편성해 병력을 나누어 지휘합니다. 편성을 확인한 뒤 <strong>직접 지휘</strong>와 <strong>자동 해결</strong> 중 선택할 수 있습니다.</li>
+          </ul>
+
+          <h3>전술 헥스 맵과 4대 지형</h3>
+          <p>
+            전장은 <strong>평야 · 산지 · 도하 · 성채</strong> 4가지 유형으로 열립니다.
+            맵에서 타일이나 부대에 마우스를 올리거나 <kbd>Tab</kbd>으로 초점을 옮기면 이동 비용, 지형 방어·화계 보정, 예상 피해와 반격 피해를 미리 확인할 수 있습니다.
+            책사가 권하는 진격 칸에는 안내 화살표가 표시됩니다.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>지형</th>
+                  <th>이동 비용</th>
+                  <th>전투 효과</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>평지</strong></td>
+                  <td>1</td>
+                  <td>기본 전장 지형 (피해 보정 1.0배). 전선이 넓어 근접 화력 집중에 유리합니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>성채</strong></td>
+                  <td>1</td>
+                  <td>일반 피해가 크게 감소합니다(0.7배). 수비군이 성에 머물면 매 라운드 사기를 5 회복합니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>숲</strong></td>
+                  <td>2</td>
+                  <td>일반 공격 피해 감소(0.82배), 대신 <strong>화계 피해 1.25배 증가</strong>.</td>
+                </tr>
+                <tr>
+                  <td><strong>언덕 / 산지</strong></td>
+                  <td>2 (일부 불가)</td>
+                  <td>일반 공격 피해 감소(0.76배). 성채 전장의 험준한 산지는 통과할 수 없어 길목 장악이 핵심입니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>강</strong></td>
+                  <td>2</td>
+                  <td>일반 공격 피해(0.9배)와 화계 피해(0.9배)가 모두 감소합니다.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>부대 행동과 전술</h3>
+          <ul>
+            <li><strong>이동 · 근접 · 원거리:</strong> 각 부대는 라운드마다 이동과 행동(근접 사거리 1, 원거리 사거리 2)을 수행합니다. 측면·포위 공격 시 추가 피해와 사기 충격이 붙습니다.</li>
+            <li><strong>계략 3종:</strong> <strong>화계</strong>(사거리 2, 화상 피해), <strong>혼란</strong>(사거리 3, 성공 시 해당 라운드 대상 행동 차단), <strong>고무</strong>(자기 사기 +20 회복, 상한 100).</li>
+            <li><strong>직접 지휘 중 위임:</strong> 직접 지휘하다가도 남은 전투를 자동 위임으로 넘길 수 있습니다.</li>
+          </ul>
+
+          <h3>승패 조건과 소모전 함락</h3>
+          <div class="callout info">
+            <strong>전투 종료 조건 (최대 12라운드):</strong>
+            <ol>
+              <li><strong>적 전멸:</strong> 상대의 모든 부대가 병력 또는 사기 0으로 패주하면 즉시 승리합니다.</li>
+              <li><strong>본성 점령:</strong> 공격군이 자기 차례를 마칠 때 수비 측 본성을 차지하고, 이어지는 수비 차례가 끝날 때까지 지키면 도시를 점령합니다.</li>
+              <li><strong>방어 성공:</strong> 수비군이 12라운드까지 본성을 지키면 도시를 유지합니다.</li>
+              <li><strong>소모전 함락:</strong> 전역 전투에서 12라운드가 끝났을 때, 수비군이 초기 병력의 <strong>15% 이상</strong>을 잃었고 공격군 잔병이 수비군의 <strong>1.15배 이상</strong>이면 소모전으로 도시가 함락됩니다.</li>
+            </ol>
+          </div>
+
+          <h3>자동 전투 관전 방식</h3>
+          <p>
+            <strong>설정 → 자동 전투 관전</strong>에서 자동 전투를 화면으로 지켜보는 밀도를 고를 수 있습니다.
+          </p>
+          <ul>
+            <li><strong>중요도별 (기본):</strong> 아군 전체 병력 대비 큰 국지전만 주요 장면으로 보여주고, 소규모 교전은 기록과 월 결산에 남깁니다.</li>
+            <li><strong>결과 중심:</strong> 결과 요약 위주로 빠르게 확인합니다.</li>
+            <li><strong>상세 관전:</strong> 모든 자동 전투의 전개 과정을 지켜봅니다.</li>
+          </ul>
+        </section>
+
+        <!-- 08 -->
+        <section
+          class="guide-section"
+          id="records"
+          data-keywords="저장 자동저장 슬롯 이어하기 연대기 리플레이 장수 열전 음향 음악 BYOM 설정 데스크톱 설치"
+        >
+          <div class="section-header">
+            <h2>8. 저장 · 연대기 · 음향 · 데스크톱</h2>
+            <span class="section-tag">CHAPTER 08</span>
+          </div>
+
+          <h3>저장과 월 마감 이어가기</h3>
+          <ul>
+            <li><strong>자동 저장:</strong> 명령이 확정될 때마다 사용 중인 브라우저(IndexedDB) 또는 데스크톱 앱에 자동 저장됩니다. 타이틀의 <strong>이어하기</strong>로 마지막 지점을 바로 엽니다.</li>
+            <li><strong>수동 저장 3슬롯:</strong> 전략 차례, 직접 지휘 중인 아군 전술 차례, 사건 선택 시점에 수동 슬롯 3개에 이름을 붙여 저장할 수 있습니다.</li>
+            <li><strong>월 마감 이어가기:</strong> 월 마감 도중 직접 방어 전투를 치른 뒤에는 상단 버튼이 <strong>월 마감 이어가기</strong>로 표시됩니다. 이를 누르면 남은 상대 세력 행동과 월 결산을 이어서 처리합니다.</li>
+          </ul>
+
+          <h3>연대기 · 장수 열전 · 리플레이 내보내기</h3>
+          <ul>
+            <li><strong>연대기·리플레이:</strong> 전황 기록에서 연대기를 열어 탈환, 외교, 인사, 월별 영토·병력, 책사 재임 이력을 보고 각 사건의 원본 명령 시점으로 이동할 수 있습니다.</li>
+            <li><strong>장수 열전:</strong> 장수 명부에서 인물을 선택하면 참전·지휘·승패와 등용·예우 기록을 확인할 수 있습니다.</li>
+            <li><strong>JSON 내보내기:</strong> 승리·패배 화면이나 리플레이 보기에서 전체 기록을 JSON 파일로 내려받아 보관하거나 공유할 수 있습니다.</li>
+          </ul>
+
+          <h3>음향 · 연출 설정과 개인 음원 (BYOM)</h3>
+          <p>
+            상단 <strong>설정</strong>에서 배경 음악·효과음 음량, 효과음 시험 재생, 현재 재생 중인 트랙 출처, 턴 속도, 움직임 줄이기(저감 모션)를 조절할 수 있습니다.
+            로컬 저장소에서 게임을 실행할 때는 <code>npm run music:tui</code> 명령으로 개인 소장 음원(<code>.mp3</code> / <code>.ogg</code> / <code>.wav</code>)을 8개 BGM 슬롯별로 교체할 수 있습니다.
+          </p>
+
+          <h3>데스크톱 설치본 안내 (Windows · macOS)</h3>
+          <p>
+            <a href="https://github.com/SaehwanPark/sanguo-lite/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a>에서
+            Windows x64 설치 파일(<code>.exe</code>)과 macOS Apple Silicon 디스크 이미지(<code>.dmg</code>)를 내려받을 수 있습니다.
+            배포자 인증서 서명과 macOS 공증이 적용되어 있지 않아 첫 실행 시 운영체제가 보안 경고를 띄울 수 있으며, 릴리스 페이지의 SHA-256 체크섬으로 파일 무결성을 확인할 수 있습니다.
+          </p>
+        </section>
+
+        <!-- 09 -->
+        <section
+          class="guide-section"
+          id="glossary"
+          data-keywords="용어집 FAQ 질문 부패 출진 비활성화 책사 교체 소모전 AP 시드"
+        >
+          <div class="section-header">
+            <h2>9. 용어집 &amp; 자주 묻는 질문</h2>
+            <span class="section-tag">CHAPTER 09</span>
+          </div>
+
+          <h3>핵심 용어집</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>용어</th>
+                  <th>뜻</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>AP (행동력)</strong></td>
+                  <td>도시가 이번 달 쓸 수 있는 행동 점수(매월 최대 5). 명령 종류마다 1~5 AP를 씁니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>친정</strong></td>
+                  <td>책사 위임을 끄고 군주가 직접 도시 명령과 출진을 지휘하는 방식입니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>국운 결재</strong></td>
+                  <td>책사 위임 중 대규모 출진, 적 본거지 공격, 중대 외교 등 핵심 결정을 군주가 승인·대안·보류하는 절차입니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>결전</strong></td>
+                  <td>수도 방어나 12,000명 이상 출진 등 직접 지휘 여부를 결정해야 하는 중요한 전투입니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>미보급 (고립)</strong></td>
+                  <td>아군 본거지까지 아군 영토 도로로 이어지지 못한 상태. 수입이 반감되고 병력과 민충성이 줄어듭니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>소모전</strong></td>
+                  <td>12라운드 종료 시 수비군이 15% 이상 손실되고 공격군 잔병이 수비군의 1.15배 이상일 때 공격군이 승리하는 규칙입니다.</td>
+                </tr>
+                <tr>
+                  <td><strong>시드 (Seed)</strong></td>
+                  <td>난수 생성기의 초기값. 같은 시드와 같은 명령 순서는 언제든 동일한 결과를 재현합니다.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>자주 묻는 질문 (FAQ)</h3>
+          <details class="faq-item">
+            <summary>군량이 갑자기 크게 줄어드는데 왜 그런가요?</summary>
+            <p>
+              전역 캠페인에는 <strong>월말 군량 창고 한도</strong>(보급 도시당 10,000, 고립 도시당 3,000)가 있습니다.
+              병력 유지비를 낸 뒤 한도를 넘는 군량은 월 결산에서 부패로 사라집니다. 상단 HUD에서 <code>보유 군량 / 한도</code>를 확인하고 여유분은 징병이나 출진에 활용하세요.
+            </p>
+          </details>
+          <details class="faq-item">
+            <summary>인접한 상대 도시인데 출진 버튼이 비활성화되어 있습니다.</summary>
+            <p>
+              출진하려면 다음 조건을 모두 충족해야 합니다: ① 해당 세력과 <strong>적대</strong> 관계일 것(휴전·중립·동맹 상태라면 외교에서 선전포고 또는 동맹 해제 필요),
+              ② 출발 도시에 남은 <strong>AP 4 이상</strong>(1만 명 초과 출진은 AP 5)과 미행동 장수·충분한 병력/군량이 있을 것,
+              ③ 이번 달 해당 도시에서 아직 출진하지 않았을 것.
+            </p>
+          </details>
+          <details class="faq-item">
+            <summary>책사를 교체했는데 바로 다른 책사로 바꿀 수 없습니다.</summary>
+            <p>
+              책사를 임명하거나 교체하면 <strong>3개월 동안 재임명 쿨다운</strong>이 적용됩니다. 패널에 남은 개월 수가 표시됩니다.
+            </p>
+          </details>
+          <details class="faq-item">
+            <summary>수비전 12라운드를 버텼는데도 도시를 빼앗겼습니다.</summary>
+            <p>
+              전역 전투의 <strong>소모전 규칙</strong> 때문입니다. 수비군이 초기 병력의 15% 이상을 잃었고 공격군 잔병이 수비군의 1.15배 이상 남아 있으면
+              12라운드 종료 시에도 방어선이 무너진 것으로 판정되어 함락됩니다. 전장 화면 상단에서 현재 수비 손실률과 잔병 비율을 실시간으로 확인할 수 있습니다.
+            </p>
+          </details>
+          <details class="faq-item">
+            <summary>저장 데이터는 서버에 올라가나요?</summary>
+            <p>
+              아니요. 삼국지 라이트는 계정과 외부 서버를 사용하지 않습니다. 모든 자동·수동 저장은 현재 브라우저의 IndexedDB 또는 로컬 데스크톱 앱에만 보관됩니다.
+            </p>
+          </details>
+        </section>
+
+        <footer class="site-footer">
+          <span>삼국지 라이트 (SanGuo Lite) · MIT License</span>
+          <span>
+            <a href="../">웹 게임 플레이</a> ·
+            <a href="https://github.com/SaehwanPark/sanguo-lite" target="_blank" rel="noopener noreferrer">GitHub 저장소</a> ·
+            <a href="https://github.com/SaehwanPark/sanguo-lite/blob/main/docs/credits.md" target="_blank" rel="noopener noreferrer">음향·삽화 크레딧</a>
+          </span>
+        </footer>
+      </main>
+    </div>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>
