@@ -114,6 +114,20 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     assert.equal(scenarios.value[0].id, "scen_guandu_200");
     assert.equal(scenarios.value[0].cities, 8);
 
+    const specializationSession = await callTool(client, "create_session", {
+      scenarioId: "scen_guandu_realm_200", seed: 1_410, activeFactionId: "fac_cao",
+    });
+    assert.equal(specializationSession.value.state.realmEconomyRulesVersion, 4);
+    const specialization = await callTool(client, "apply_command", {
+      sessionId: specializationSession.value.sessionId,
+      command: { type: "setCitySpecialization", cityId: "city_xuchang", specialization: "farmingLogistics" },
+    });
+    assert.equal(specialization.value.outcome.ok, true);
+    assert.equal(specialization.value.state.cities.city_xuchang.pendingSpecialization, "farmingLogistics");
+    const specializationReplay = await callTool(client, "export_replay", { sessionId: specializationSession.value.sessionId });
+    const specializationAudit = await callTool(client, "audit_replay", { replayJson: specializationReplay.value.json });
+    assert.equal(specializationAudit.value.matches, true);
+
     const created = await callTool(client, "create_session", {
       scenarioId: "scen_guandu_200",
       seed: 2026,

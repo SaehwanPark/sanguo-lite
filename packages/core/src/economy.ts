@@ -1,4 +1,5 @@
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
+import { applyMonthlyCitySpecializations } from "./city-specialization.js";
 import type { City, CityId, DomainEvent, FactionId, GameState } from "./model.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { nextUnitFloat, seededDecisionRng } from "./rng.js";
@@ -223,7 +224,12 @@ export function settleMonthlyEconomy(
       ...(spoiledFood > 0 ? { spoiledFood } : {}),
     });
   }
-  return { state: { ...state, cities, factions }, events };
+  const settled = { ...state, cities, factions };
+  const specializations = applyMonthlyCitySpecializations(settled);
+  return {
+    state: { ...settled, cities: specializations.cities },
+    events: [...events, ...specializations.events],
+  };
 }
 
 export function suppliedCitiesForFaction(

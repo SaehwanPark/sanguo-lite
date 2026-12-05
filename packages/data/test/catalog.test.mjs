@@ -41,8 +41,8 @@ test("the world map has 40 distinct playable positions and the same rules in the
 test("new realm economy sessions record the rules version in browser and MCP replays", async () => {
   const { scenario, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
   const browser = await createBrowserSession(scenario, source, 1_380, "fac_cao");
-  assert.equal(browser.state.realmEconomyRulesVersion, 3);
-  assert.equal(browser.replay.realmEconomyRulesVersion, 3);
+  assert.equal(browser.state.realmEconomyRulesVersion, 4);
+  assert.equal(browser.replay.realmEconomyRulesVersion, 4);
   assert.deepEqual((await restoreBrowserSession(scenario, source, browser.replay)).state, browser.state);
 
   const versionTwoBrowser = await createBrowserSession(scenario, source, 1_380, "fac_cao",
@@ -59,10 +59,10 @@ test("new realm economy sessions record the rules version in browser and MCP rep
   const manager = new GameSessionManager(await loadScenarioCatalog());
   const created = manager.createSession(scenario.id, 1_380, "fac_cao");
   assert.equal(created.ok, true);
-  assert.equal(created.value.state.realmEconomyRulesVersion, 3);
+  assert.equal(created.value.state.realmEconomyRulesVersion, 4);
   const exported = manager.exportReplay(created.value.sessionId, "compact");
   assert.equal(exported.ok, true);
-  assert.equal(exported.value.replay.realmEconomyRulesVersion, 3);
+  assert.equal(exported.value.replay.realmEconomyRulesVersion, 4);
   assert.equal(manager.auditReplay(exported.value.json).value.matches, true);
 });
 

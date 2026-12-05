@@ -8,6 +8,8 @@ import { StrategicMap } from "./StrategicMap.js";
 import { reduceCampaignScreen, type CampaignScreen, type CampaignTab } from "./campaign-screen.js";
 import { createBrowserCommandRun } from "./command-run.js";
 import { advisorActive } from "../../core/src/advisor-court.js";
+import { effectiveCitySpecialization } from "../../core/src/city-specialization.js";
+import { absoluteMonth } from "../../core/src/calendar.js";
 import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard } from "./AdvisorCourt.js";
 import { cityActionCost, cityActionError, cityActionPoints, diminishingImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
 import { recruitmentResourceCost } from "../../core/src/city-economy.js";
@@ -15,7 +17,7 @@ import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
 import { cityAdministrativeEfficiency, foodStorageCapacity } from "../../core/src/economy.js";
 import { MODELING_CONFIG } from "../../core/src/modeling-config.js";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import type { CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId } from "../../core/src/model.js";
+import type { CampaignDifficulty, City, CityAction, CityId, CitySpecialization, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId } from "../../core/src/model.js";
 import {
   MAX_KEY_RETAINERS,
   REWARD_GENERAL_GOLD,
@@ -90,6 +92,13 @@ type SaveStatus =
   | { readonly kind: "conflict"; readonly latest: SavedCheckpoint | null }
   | { readonly kind: "recovery"; readonly raw: string; readonly reason: string }
   | { readonly kind: "unavailable"; readonly reason: string };
+
+const citySpecializationLabels: Readonly<Record<CitySpecialization, string>> = {
+  farmingLogistics: "둔전 병참",
+  commercialTrade: "상업 교역",
+  militaryFortress: "군사 요새",
+  royalGovernance: "왕도 치세",
+};
 
 function checkpointFromReplay(replay: ReplayDocument, savedAt: string): SavedCheckpoint {
   const state = replay.snapshots.at(-1)?.state;
@@ -168,6 +177,8 @@ function commandErrorLabel(error: DomainError | null, state?: GameState): string
     case "development-at-maximum": return (state?.realmEconomyRulesVersion ?? 0) >= 2 ? "농업도가 최대입니다." : "개발도가 최대입니다.";
     case "city-stat-at-maximum": return error.stat === "commerce" ? "상업이 최대입니다." : "치수가 최대입니다.";
     case "city-stabilization-unavailable": return "민심 안정 명령을 사용할 수 없습니다.";
+    case "city-specialization-unavailable": return "이 전역에서는 도시 전문화를 사용할 수 없습니다.";
+    case "city-specialization-change-throttled": return "이번 달 전문화 변경은 이미 예약했습니다.";
     case "training-unavailable": return "훈련 가능한 병력과 미완료 훈련도가 필요합니다.";
     case "city-troop-capacity-exceeded": return `도시 수용 한도 ${formatNumber(error.maximum)}명`;
     case "invalid-army-size": return "출진 병력 또는 집결 편성을 확인하세요.";
@@ -244,6 +255,7 @@ function labelForCommand(command: GameCommand, state?: GameState): string {
     case "recruitTroops": return `${formatNumber(command.count)}명 징병`;
     case "transportTroops": return "병력 수송";
     case "setCityDelegation": return "도시 위임 설정";
+    case "setCitySpecialization": return command.specialization === null ? "자동 전문화 예약" : `${citySpecializationLabels[command.specialization]} 고정 예약`;
     case "searchGeneral": return "장수 탐색";
     case "recruitGeneral": return "장수 등용";
     case "negotiate": return command.objective === "truce" ? "휴전 교섭" : "동맹 교섭";
@@ -286,6 +298,8 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     troopsTrained: "군사 훈련",
     troopsTransported: "병력 수송",
     delegationChanged: "위임 변경",
+    citySpecializationScheduled: "전문화 변경 예약",
+    citySpecializationApplied: "전문화 배정",
     strategyPolicyApproved: "전략 지침 결재",
     generalSearchFailed: "장수 탐색 실패",
     generalDiscovered: "장수 발견",
@@ -2184,6 +2198,13 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   const city = cityId === undefined ? undefined : state.cities[cityId];
   const owner = city === undefined ? undefined : state.factions[city.factionId];
   const isPlayerCity = city?.factionId === state.playerFactionId;
+  const specializationEnabled = state.campaignRules.strategy === "realm" && (state.realmEconomyRulesVersion ?? 0) >= 4;
+  const currentSpecialization = city === undefined || !specializationEnabled
+    ? undefined : city.specialization ?? effectiveCitySpecialization(state, city);
+  const specializationSelectValue = city === undefined ? "auto" : city.pendingSpecialization !== undefined
+    ? city.pendingSpecialization ?? "auto" : city.specializationPinned === true ? city.specialization ?? "auto" : "auto";
+  const specializationChangeLocked = city !== undefined
+    && city.specializationChangeMonth === absoluteMonth(state.year, state.month);
   const cityActionReason = cityActionUnavailableReason(state, city);
   const hasLegalCityAction = city !== undefined && legal.some((command) => cityActionCityId(command) === city.id);
   const cityActionStatus = getCityActionStatus(state, city, hasLegalCityAction);
@@ -2442,6 +2463,23 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
           <div><strong>내정 위임</strong><small>{state.campaignRules.advisorStyles !== undefined ? "결산 시 도시 행동력 자동 배분" : state.campaignRules.strategyBriefing === undefined ? "턴 종료 시 정책별 행동 1회" : "결재 시 도시별 자동 행동 1회"}</small></div>
           <select aria-label={`${city.name} 위임 정책`} value={city.delegationPolicy ?? "none"} disabled={!isPlayerCity} onChange={(event) => apply({ type: "setCityDelegation", cityId: city.id, policy: event.currentTarget.value === "none" ? null : event.currentTarget.value as "economy" | "military" | "balanced" })} data-testid="delegation-policy" data-state={city.delegationPolicy === null ? "manual" : "delegated"}>
             <option value="none">직접 조종</option><option value="economy">경제 우선</option><option value="military">군사 우선</option><option value="balanced">균형</option>
+          </select>
+        </div>}
+
+        {specializationEnabled && currentSpecialization !== undefined && <div className="delegation-row specialization-row" data-testid="city-specialization" data-state={city.pendingSpecialization !== undefined ? "pending" : city.specializationPinned === true ? "pinned" : "automatic"}>
+          <div>
+            <strong>도시 전문화 · {citySpecializationLabels[currentSpecialization]}</strong>
+            <small>{city.pendingSpecialization !== undefined
+              ? `현재 ${city.specializationPinned === true ? "고정" : "책사 자동"} · 다음 결산부터 ${city.pendingSpecialization === null ? "책사 자동" : `${citySpecializationLabels[city.pendingSpecialization]} 고정`}`
+              : `${city.specializationPinned === true ? "도시별 고정" : "책사 자동 배정"} · 다음 월 결산까지 유지`}</small>
+          </div>
+          <select aria-label={`${city.name} 도시 전문화`} value={specializationSelectValue}
+            disabled={!isPlayerCity || state.phase !== "strategy" || state.activeFactionId !== state.playerFactionId || specializationChangeLocked}
+            onChange={(event) => apply({ type: "setCitySpecialization", cityId: city.id,
+              specialization: event.currentTarget.value === "auto" ? null : event.currentTarget.value as CitySpecialization })}
+            data-testid="city-specialization-select" data-state={city.pendingSpecialization !== undefined ? "pending" : city.specializationPinned === true ? "pinned" : "automatic"}>
+            <option value="auto">책사 자동 · {citySpecializationLabels[currentSpecialization]}</option>
+            {Object.entries(citySpecializationLabels).map(([specialization, label]) => <option key={specialization} value={specialization}>{label} 고정</option>)}
           </select>
         </div>}
 

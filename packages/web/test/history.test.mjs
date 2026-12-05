@@ -63,6 +63,22 @@ test("month outcome uses the prior month's settlement and event dates preserve s
   assert.deepEqual(replayEventDate(session.replay, triggered), { year: 200, month: 2 });
 });
 
+test("city specialization history names the reserved assignment and its effective month", async () => {
+  const session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  const cityName = session.state.cities.city_xuchang.name;
+  const scheduleEvent = {
+    type: "citySpecializationScheduled", cityId: "city_xuchang", factionId: "fac_cao",
+    specialization: "militaryFortress", effectiveAtMonth: 2402,
+  };
+  assert.match(summarizeDomainEvent(scheduleEvent, session.state, session.state),
+    new RegExp(`${cityName} · 군사 요새 고정 예약 · 200년 2월부터 적용`));
+  const appliedEvent = {
+    type: "citySpecializationApplied", cityId: "city_xuchang", factionId: "fac_cao",
+    specialization: "militaryFortress", pinned: true,
+  };
+  assert.equal(summarizeDomainEvent(appliedEvent, session.state, session.state), `${cityName} · 군사 요새 · 도시별 고정`);
+});
+
 test("retreat history names the defending city, return city, and exact retreat loss", async () => {
   let session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
   session = apply(session, {

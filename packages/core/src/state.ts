@@ -1,5 +1,6 @@
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { cityActionPoints, defaultCityTraining } from "./city-actions.js";
+import { initializeCitySpecializations } from "./city-specialization.js";
 import type { CampaignDifficulty, FactionId, GameState, General, ScenarioData } from "./model.js";
 
 export function isAppearanceDue(appearance: General["appearance"], date: { readonly year: number; readonly month: number }): boolean {
@@ -12,7 +13,7 @@ export function createInitialState(
   difficulty: CampaignDifficulty = "normal",
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   supplyEconomy = true,
-  realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 3,
+  realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 4,
 ): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;
@@ -32,7 +33,7 @@ export function createInitialState(
   const aiFactor = !supportsDifficulty ? 1 : balanceConfig.aiResourceScale[difficulty];
   const adjusted = (value: number, factionId: FactionId) => factionId === activeFactionId ? value : Math.round(value * aiFactor);
 
-  return {
+  return initializeCitySpecializations({
     scenarioId: scenario.id,
     ...(useCourt && supplyEconomy ? { supplyEconomyRulesVersion: 1 as const } : {}),
     ...(scenario.campaignRules.strategy === "realm" && realmEconomyRulesVersion !== 0 ? { realmEconomyRulesVersion } : {}),
@@ -63,5 +64,5 @@ export function createInitialState(
     ...(useCourt ? { pendingDecision: null } : {}),
     resolvedEventIds: [],
     triggeredEventIds: [],
-  };
+  });
 }

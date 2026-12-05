@@ -60,6 +60,13 @@ function playFourMonths(scenario, faction, seed, directive) {
     if ((current.year - initial.year) * 12 + current.month - initial.month >= 4) break;
     if (current.phase === "event") {
       assert.equal(manager.applyCommand(sessionId, listLegalCommands(current, faction)[0]).ok, true);
+    } else if (current.phase === "battle") {
+      const legal = listLegalCommands(current, current.battle.activeFactionId);
+      const automatic = legal.find((command) => command.type === "setBattleControl" && command.control === "automatic")
+        ?? legal.find((command) => command.type === "delegateBattle");
+      assert.ok(automatic, `A battle at ${current.year}-${current.month} should expose automatic resolution.`);
+      const resolved = manager.applyCommand(sessionId, automatic);
+      assert.equal(resolved.ok, true, resolved.error);
     } else {
       const result = manager.advanceTurns(sessionId, 1);
       assert.equal(result.ok, true, result.error);

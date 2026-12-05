@@ -70,6 +70,24 @@ test("browser commands and player delegation produce an auditable replay", async
   await auditBrowserReplay(endTurn.session.replay);
 });
 
+test("city specialization requests survive browser restore and MCP replay audit", async () => {
+  const { scenario: realm, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
+  const initial = await createBrowserSession(realm, source, 1_410, "fac_cao");
+  assert.equal(initial.state.realmEconomyRulesVersion, 4);
+
+  const pin = apply(initial, {
+    type: "setCitySpecialization", cityId: "city_xuchang", specialization: "farmingLogistics",
+  });
+  assert.equal(pin.session.state.cities.city_xuchang.specializationPinned, false);
+  assert.equal(pin.session.state.cities.city_xuchang.pendingSpecialization, "farmingLogistics");
+  assert.ok(pin.events.some((event) => event.type === "citySpecializationScheduled"));
+
+  const restored = await restoreBrowserSession(realm, source, pin.session.replay);
+  assert.ok(restored);
+  assert.deepEqual(restored.state.cities.city_xuchang, pin.session.state.cities.city_xuchang);
+  await auditBrowserReplay(restored.replay);
+});
+
 test("transporting troops before month end completes the AI battle and keeps its replay auditable", async () => {
   let session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
   session = apply(session, {

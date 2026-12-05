@@ -235,6 +235,7 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .delegation-row strong { color: #d8d7ce; font-size: var(--text-small); }
 .delegation-row small { color: #768685; font-size: var(--text-small); }
 .delegation-row select { max-width: 105px; padding: 6px; }
+.specialization-row select { max-width: 160px; }
 .compact-section { padding-top: 8px; border-top: 1px solid var(--line); }
 .march-command-feature { margin: 11px 0 14px; padding: 10px; border: 1px solid rgba(207, 172, 110, .26); border-radius: 11px; background: linear-gradient(125deg, rgba(207, 172, 110, .075), rgba(10, 18, 23, .28)); }
 .march-command-feature .subsection-heading { margin-bottom: 7px; color: #e3d8c0; font-size: var(--text-support); }
