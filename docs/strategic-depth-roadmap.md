@@ -64,3 +64,16 @@
 ## 5. 실행 및 공통 완료 기준
 
 [슬라이스 운영](../.agents/skills/sanguo-slice-workflow/SKILL.md) 준수. 각 슬라이스의 PR에 관련 이슈, 요구/비범위, 명령 계약, 가정, 테스트/실행 명령, 로그/리플레이/화면 근거, 남은 위험을 기록. 기능별 긍정/부정/경계 사례, AI 대칭성, 동일 시드 재생, 구형 리플레이, 저장 재개 및 중복/만료 검증. npm run typecheck, npm test, npm run validate:data, npm run build:web 및 변경에 해당하는 scripts/audit-simulations.mjs, audit-diplomacy.mjs, audit-advisor-balance.mjs, smoke-cdp.mjs를 실제 CLI에 맞게 실행(리플레이 검사 포함). 1280×800/1920×1080, 키보드, 위임/친정, 저장 복원과 자동 진행을 확인한다. 단계별 경량 시뮬레이션에서 교착·불법 전이·자원/병력 비보존·무한 요청·정보 누설 같은 구조 결함은 다음 단계로 미루지 않는다. 단일 사례의 패배/반란/파산 자체는 버그가 아니다.
+
+## 6. 실행 이슈 및 의존성
+
+상위 [#134](https://github.com/SaehwanPark/sanguo-lite/issues/134)는 진행/인계용이며 별도 구현하지 않는다. 아래 하위 이슈의 본문에 상세 설계·수직 슬라이스·검증 사례가 있다. 이슈 하나당 PR 하나를 강제하지 않는다.
+
+| 이슈 | 범위 | 선행 |
+| --- | --- | --- |
+| [#135](https://github.com/SaehwanPark/sanguo-lite/issues/135) | P1 기준선/전장 지정학 | 없음 |
+| [#136](https://github.com/SaehwanPark/sanguo-lite/issues/136) | P2 내정/교역/전문화 | P1 권장(논리적으로 독립) |
+| [#137](https://github.com/SaehwanPark/sanguo-lite/issues/137) | P3A 외교/합공/지원 | P1, P2 |
+| [#138](https://github.com/SaehwanPark/sanguo-lite/issues/138) | P3B 위압/합병/연합 | P2, P3A |
+| [#139](https://github.com/SaehwanPark/sanguo-lite/issues/139) | P4 첩보/회의/암투 | P1, P2, P3A; 암투는 P3B 이후 |
+| [#140](https://github.com/SaehwanPark/sanguo-lite/issues/140) | P5 통합 감사 | P1~P4 |
