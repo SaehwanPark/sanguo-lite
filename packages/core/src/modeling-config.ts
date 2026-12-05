@@ -63,7 +63,7 @@ export const MODELING_CONFIG = {
         plain: 1.0,
         mountain: 1.28,
         crossing: 1.15,
-        fortress: 1.0,
+        fortress: 1.03,
       },
       /**
        * River crossing tactical exposure modifiers (active under battlefieldRulesVersion >= 2).

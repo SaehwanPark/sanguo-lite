@@ -735,13 +735,13 @@ export interface StepGameOptions {
   readonly legacyNestedRules?: boolean;
   /** P1 battlefield archetype geopolitics rules. Omitted means on; legacy replays pass false. */
   readonly battlefieldRules?: boolean;
-  readonly battlefieldRulesVersion?: 0 | 1 | 2;
+  readonly battlefieldRulesVersion?: 0 | 1 | 2 | 3;
 }
 
 type RuleSet = Required<StepGameOptions>;
 
 function resolveRules(options: StepGameOptions): RuleSet {
-  const battlefieldRulesVersion = options.battlefieldRulesVersion ?? (options.battlefieldRules === false ? 0 : 2);
+  const battlefieldRulesVersion = options.battlefieldRulesVersion ?? (options.battlefieldRules === false ? 0 : 3);
   return {
     recaptureMemory: options.recaptureMemory === true,
     diplomacyRetryCooldown: options.diplomacyRetryCooldown !== false,

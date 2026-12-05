@@ -8,7 +8,7 @@ import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-act
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
-import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, crossingArchetypeActive, findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
+import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, crossingArchetypeActive, findBattleObjectiveMove, findVictoryObjective, fortressArchetypeActive, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import { nextUnitFloat, normalizeDecisionScores, seededDecisionRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
 import {
   REWARD_GENERAL_GOLD,
@@ -511,9 +511,12 @@ function chooseFormationCommand(
 
   const archetypesActive = battlefieldArchetypesEnabled(state, battlefieldRules);
   const crossingActive = crossingArchetypeActive(state, battlefieldRules);
+  const fortressActive = fortressArchetypeActive(state, battlefieldRules);
   const fortified = formation.stronghold !== undefined;
   const isPassBattle = archetypesActive && formation.kind === "mountain";
   const isCrossingBattle = crossingActive && formation.kind === "crossing";
+  const isFortressBattle = fortressActive && formation.kind === "fortress";
+  const isChokepointOutpostBattle = isPassBattle || isCrossingBattle || isFortressBattle;
   const tileByKey = new Map(battle.tiles.map((tile) => [coordinateKey(tile.position), tile.terrain]));
   const rawMoves = legal.filter((candidate): candidate is Extract<GameCommand, { type: "moveBattleUnit" }> =>
     candidate.type === "moveBattleUnit");
@@ -531,7 +534,7 @@ function chooseFormationCommand(
     .map((tile) => tile.position);
   const attackerAdjacentToObjective = ownUnits.some((unit) => hexDistance(unit.position, objective) <= 1);
   const attackerAdvanceDist = ownUnits.length === 0 ? 0 : Math.min(...ownUnits.map((unit) => hexDistance(unit.position, objective)));
-  const passGateDefender = (isPassBattle || isCrossingBattle) && factionId === battle.attackerFactionId
+  const passGateDefender = isChokepointOutpostBattle && factionId === battle.attackerFactionId
     ? enemies.find((enemy) => isTacticalOutpost(formation, enemy.position))
     : undefined;
   const defenderCastleHeld = factionId === battle.defenderFactionId
@@ -567,12 +570,16 @@ function chooseFormationCommand(
     const stronghold = formation.stronghold;
     if (factionId === battle.defenderFactionId && stronghold !== undefined
       && hexDistance(unit.position, stronghold) === 0 && hexDistance(stronghold, objective) <= 2) return [];
-    // A defender already holding the mountain pass gate or river bridgehead holds the line while the castle stands.
-    if ((isPassBattle || isCrossingBattle) && factionId === battle.defenderFactionId && defenderCastleHeld
+    // A defender already holding the mountain pass gate, river bridgehead, or fortress barbican holds the line while the castle stands.
+    if (isChokepointOutpostBattle && factionId === battle.defenderFactionId && defenderCastleHeld
       && isTacticalOutpost(formation, unit.position)) return [];
-    // Crossing defenders hold the east bank instead of wading west into river tiles while the castle holds.
-    if (isCrossingBattle && factionId === battle.defenderFactionId && defenderCastleHeld
-      && tileByKey.get(coordinateKey(candidate.destination)) === "river") return [];
+    // Crossing and fortress defenders hold the fortified bank/walls instead of wading into river/moat or sallying onto open plains while the castle holds.
+    if ((isCrossingBattle || isFortressBattle) && factionId === battle.defenderFactionId && defenderCastleHeld
+      && (tileByKey.get(coordinateKey(candidate.destination)) === "river" || (isFortressBattle && candidate.destination.q < 4))) return [];
+    // Fortress bastion defenders keep their fort ramparts unless moving to seal an open barbican gate.
+    if (isFortressBattle && factionId === battle.defenderFactionId && defenderCastleHeld
+      && tileByKey.get(coordinateKey(unit.position)) === "fort"
+      && !isTacticalOutpost(formation, candidate.destination)) return [];
 
     if (factionId === battle.attackerFactionId && hexDistance(candidate.destination, objective) === 0) {
       return [{ candidate, score: 4_500 + skill * 2_000 + roundPressure * 3_000 }];
@@ -587,8 +594,8 @@ function chooseFormationCommand(
     if (factionId === battle.defenderFactionId && remaining > 2 && hexDistance(unit.position, objective) <= 2) {
       return [];
     }
-    // Non-stronghold defenders proactively seal a vacant mountain pass gate or river bridgehead before skirmishing.
-    if ((isPassBattle || isCrossingBattle) && factionId === battle.defenderFactionId && defenderCastleHeld && remaining <= 2
+    // Non-stronghold defenders proactively seal a vacant mountain pass gate, river bridgehead, or fortress barbican before skirmishing.
+    if (isChokepointOutpostBattle && factionId === battle.defenderFactionId && defenderCastleHeld && remaining <= 2
       && isTacticalOutpost(formation, candidate.destination)) {
       const attackersWestOfGate = enemies.every((enemy) => enemy.position.q <= candidate.destination.q);
       return [{ candidate, score: (attackersWestOfGate ? 3_600 : 360) + skill * 800 + unit.troops / 1_000 }];

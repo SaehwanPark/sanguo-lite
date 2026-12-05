@@ -187,7 +187,7 @@ export async function createBrowserSession(
     nestedCommandRulesVersion: 1,
     strategicDecisionsRulesVersion: 1,
     recaptureMemoryRulesVersion: 1,
-    battlefieldRulesVersion: 2,
+    battlefieldRulesVersion: 3,
     ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
     commands: [],
     domainEvents: [],
@@ -892,7 +892,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.supplyEconomyRulesVersion === undefined || replay.supplyEconomyRulesVersion === 1)
     && (replay.strategicDecisionsRulesVersion === undefined || replay.strategicDecisionsRulesVersion === 1)
     && (replay.recaptureMemoryRulesVersion === undefined || replay.recaptureMemoryRulesVersion === 1)
-    && (replay.battlefieldRulesVersion === undefined || replay.battlefieldRulesVersion === 1 || replay.battlefieldRulesVersion === 2)
+    && (replay.battlefieldRulesVersion === undefined || replay.battlefieldRulesVersion === 1 || replay.battlefieldRulesVersion === 2 || replay.battlefieldRulesVersion === 3)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)

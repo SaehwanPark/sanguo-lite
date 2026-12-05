@@ -22,7 +22,14 @@ export function battlefieldArchetypesEnabled(state: GameState, battlefieldRules 
 
 /** Returns true when P1-1B river crossing archetype rules are active for the campaign state. */
 export function crossingArchetypeActive(state: GameState, battlefieldRules = true): boolean {
-  return battlefieldRules && state.campaignRules.battlefieldArchetypes === "archetypes-v2";
+  return battlefieldRules
+    && (state.campaignRules.battlefieldArchetypes === "archetypes-v2"
+      || state.campaignRules.battlefieldArchetypes === "archetypes-v3");
+}
+
+/** Returns true when P1-1C fortress and open plain archetype rules are active for the campaign state. */
+export function fortressArchetypeActive(state: GameState, battlefieldRules = true): boolean {
+  return battlefieldRules && state.campaignRules.battlefieldArchetypes === "archetypes-v3";
 }
 
 /** Resolves the battlefield archetype configured for the road connecting two cities. */
@@ -35,9 +42,11 @@ export function marchDefenseFactorForKind(
   kind: BattlefieldKind,
   battlefieldRules = true,
   crossingActive = battlefieldRules,
+  fortressActive = battlefieldRules,
 ): number {
   if (!battlefieldRules) return 1;
   if (kind === "crossing" && !crossingActive) return 1;
+  if (kind === "fortress" && !fortressActive) return 1;
   return MODELING_CONFIG.combat.geopolitics.marchDefenseFactor[kind];
 }
 
@@ -54,7 +63,8 @@ export function assessMarchBattlefield(
   const kind = battlefieldKindForRoad(state, sourceCityId, targetCityId);
   const active = battlefieldArchetypesEnabled(state, battlefieldRules);
   const crossingActive = crossingArchetypeActive(state, battlefieldRules);
-  const defenseFactor = marchDefenseFactorForKind(kind, active, crossingActive);
+  const fortressActive = fortressArchetypeActive(state, battlefieldRules);
+  const defenseFactor = marchDefenseFactorForKind(kind, active, crossingActive, fortressActive);
   const sourceFactionId = state.cities[sourceCityId]?.factionId;
   const target = state.cities[targetCityId];
   const alternateRoutes = !active || sourceFactionId === undefined || target === undefined
@@ -66,7 +76,7 @@ export function assessMarchBattlefield(
         return {
           sourceCityId: neighborId,
           kind: altKind,
-          defenseFactor: marchDefenseFactorForKind(altKind, true, crossingActive),
+          defenseFactor: marchDefenseFactorForKind(altKind, true, crossingActive, fortressActive),
         };
       })
       .filter((route) => route.defenseFactor < defenseFactor)
