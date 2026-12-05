@@ -43,6 +43,7 @@ export function cityActionCost(action: CityAction, troops = 0): number {
     case "developCity":
     case "improveCityCommerce":
     case "improveCityIrrigation":
+    case "stabilizeCity":
     case "trainTroops":
     case "recruitGeneral": return 2;
     case "march": return troops <= 10_000 ? 4 : 5;

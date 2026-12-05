@@ -18,7 +18,9 @@ export function drawCityEvent(state: GameState, rng: RngState): EventDraw {
     const { trigger } = template;
     if (trigger.months !== undefined && !trigger.months.includes(state.month)
       || trigger.minYear !== undefined && state.year < trigger.minYear
-      || trigger.maxYear !== undefined && state.year > trigger.maxYear) return [];
+      || trigger.maxYear !== undefined && state.year > trigger.maxYear
+      || trigger.minRealmEconomyRulesVersion !== undefined
+        && (state.realmEconomyRulesVersion ?? 0) < trigger.minRealmEconomyRulesVersion) return [];
     const cities = ownCities.filter((city) => matchesCity(state, city, trigger));
     return cities.length === 0 ? [] : [{ template, cities }];
   });

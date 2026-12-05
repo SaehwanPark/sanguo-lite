@@ -1189,7 +1189,8 @@ export function describeTurnBeat(command: GameCommand, before: GameState, events
 
   if (before.campaignRules.advisorCourt !== undefined) {
     const orders = events.filter((event) => event.type === "troopsTrained" || event.type === "troopsRecruited"
-      || event.type === "cityDevelopmentImproved" || event.type === "cityCommerceImproved" || event.type === "cityIrrigationImproved");
+      || event.type === "cityDevelopmentImproved" || event.type === "cityCommerceImproved" || event.type === "cityIrrigationImproved"
+      || event.type === "cityStabilized");
     if (orders.length > 0) return { factionId: before.playerFactionId, group: "advisor", label: "책사 · 도시 명령 집행",
       duration: 650, cityIds: orders.map(({ cityId }) => cityId), generalIds: [], sound: null };
   }
@@ -1429,6 +1430,10 @@ function describeDomesticEvent(event: DomainEvent): {
     case "cityIrrigationImproved": {
       const gain = event.newIrrigation - event.previousIrrigation;
       return { cityId: event.cityId, factionId: event.factionId, actionSummary: `치수 정비 +${gain}`, badgeSummary: `치수 정비 +${gain}` };
+    }
+    case "cityStabilized": {
+      const gain = event.newMorale - event.previousMorale;
+      return { cityId: event.cityId, factionId: event.factionId, actionSummary: `민심 안정 +${gain}`, badgeSummary: `민심 +${gain}` };
     }
     case "troopsTrained": {
       const gain = event.newTraining - event.previousTraining;

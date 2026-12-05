@@ -12,6 +12,7 @@ export function createInitialState(
   difficulty: CampaignDifficulty = "normal",
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   supplyEconomy = true,
+  realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 1,
 ): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;
@@ -34,6 +35,7 @@ export function createInitialState(
   return {
     scenarioId: scenario.id,
     ...(useCourt && supplyEconomy ? { supplyEconomyRulesVersion: 1 as const } : {}),
+    ...(scenario.campaignRules.strategy === "realm" && realmEconomyRulesVersion !== 0 ? { realmEconomyRulesVersion } : {}),
     ...(supportsDifficulty ? { difficulty } : {}),
     year: scenario.startYear,
     month: scenario.startMonth,

@@ -882,6 +882,12 @@ function chooseAiCityAction(
   const march = selectMarch(state, factionId, cityId, legal, balanceConfig, battlefieldRules);
   if (march !== undefined) return march;
 
+  if (realm && (state.realmEconomyRulesVersion ?? 0) >= 1
+    && city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) {
+    const stabilization = legal.find((command) => command.type === "stabilizeCity" && command.cityId === cityId);
+    if (stabilization !== undefined) return stabilization as Extract<FactionActionCommand, { type: "stabilizeCity" }>;
+  }
+
   if (canSustainRecruit && city.troops < (realm && pressure === 0 ? aiInteriorCap : aiFrontierCap)) {
     const recruitment = legal.find((command): command is Extract<FactionActionCommand, { readonly type: "recruitTroops" }> =>
       command.type === "recruitTroops" && command.cityId === cityId && command.count === 1_000);

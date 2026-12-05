@@ -23,6 +23,7 @@ function advisorActionPulses(factionId: FactionId, events: readonly DomainEvent[
       case "cityDevelopmentImproved": if (!pulses.has(event.cityId)) pulses.set(event.cityId, "개발"); break;
       case "cityCommerceImproved": if (!pulses.has(event.cityId)) pulses.set(event.cityId, "상업"); break;
       case "cityIrrigationImproved": if (!pulses.has(event.cityId)) pulses.set(event.cityId, "치수"); break;
+      case "cityStabilized": pulses.set(event.cityId, `민심 +${event.newMorale - event.previousMorale}`); break;
     }
   }
   return pulses;

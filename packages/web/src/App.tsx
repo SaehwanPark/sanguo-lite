@@ -10,8 +10,10 @@ import { createBrowserCommandRun } from "./command-run.js";
 import { advisorActive } from "../../core/src/advisor-court.js";
 import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard } from "./AdvisorCourt.js";
 import { cityActionCost, cityActionError, cityActionPoints, diminishingImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
+import { recruitmentResourceCost } from "../../core/src/city-economy.js";
 import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
 import { cityAdministrativeEfficiency, foodStorageCapacity } from "../../core/src/economy.js";
+import { MODELING_CONFIG } from "../../core/src/modeling-config.js";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { CampaignDifficulty, City, CityAction, CityId, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId } from "../../core/src/model.js";
 import {
@@ -165,6 +167,7 @@ function commandErrorLabel(error: DomainError | null): string | undefined {
     case "insufficient-food": return `군량 ${formatNumber(error.required)} 필요 · 보유 ${formatNumber(error.available)}`;
     case "development-at-maximum": return "개발도가 최대입니다.";
     case "city-stat-at-maximum": return error.stat === "commerce" ? "상업이 최대입니다." : "치수가 최대입니다.";
+    case "city-stabilization-unavailable": return "민심 안정 명령을 사용할 수 없습니다.";
     case "training-unavailable": return "훈련 가능한 병력과 미완료 훈련도가 필요합니다.";
     case "city-troop-capacity-exceeded": return `도시 수용 한도 ${formatNumber(error.maximum)}명`;
     case "invalid-army-size": return "출진 병력 또는 집결 편성을 확인하세요.";
@@ -236,6 +239,7 @@ function labelForCommand(command: GameCommand): string {
     case "developCity": return "도시 개발";
     case "improveCityCommerce": return "상업 확충";
     case "improveCityIrrigation": return "치수 정비";
+    case "stabilizeCity": return "민심 안정";
     case "trainTroops": return "군사 훈련";
     case "recruitTroops": return `${formatNumber(command.count)}명 징병`;
     case "transportTroops": return "병력 수송";
@@ -277,6 +281,7 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     cityDevelopmentImproved: "개발 완료",
     cityCommerceImproved: "상업 확충",
     cityIrrigationImproved: "치수 정비",
+    cityStabilized: "민심 안정",
     troopsRecruited: "병력 모집",
     troopsTrained: "군사 훈련",
     troopsTransported: "병력 수송",
@@ -725,6 +730,7 @@ export function App() {
       "cityDevelopmentImproved",
       "cityCommerceImproved",
       "cityIrrigationImproved",
+      "cityStabilized",
       "troopsTrained",
       "troopsRecruited",
       "troopsTransported",
@@ -2282,6 +2288,8 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   const irrigationIncomeIncrease = city === undefined ? 0 : estimateCityImprovementIncomeChange(state, city.id, "irrigation").food;
   const recruitableTroopCounts = city === undefined ? [] : listRecruitableTroopCounts(state, city.id);
   const effectiveRecruitCount = recruitableTroopCounts.includes(recruitCount) ? recruitCount : recruitableTroopCounts[0] ?? 0;
+  const recruitmentCost = city === undefined || effectiveRecruitCount <= 0 ? undefined
+    : recruitmentResourceCost(state, city, effectiveRecruitCount);
   const recruitCommand: GameCommand | null = city !== undefined && effectiveRecruitCount > 0
     ? { type: "recruitTroops", cityId: city.id, count: effectiveRecruitCount }
     : null;
@@ -2452,6 +2460,11 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
                 <CommandTile command={{ type: "developCity", cityId: city.id }} label="개발" detail={`개발도 ${city.development} → ${Math.min(100, city.development + diminishingImprovementGain(city, city.development, cityEfficiency))} · ${developmentIncome > 0 ? `금 수입 +${formatNumber(developmentIncome)}/월` : "현재 결산 수입 변화 없음"}`} cost={`금 ${DEVELOPMENT_COST}${apCost("developCity")}`} unavailableReason={commandErrorLabel(validateCommand(state, { type: "developCity", cityId: city.id }))} apply={apply} />
                 <CommandTile command={{ type: "improveCityCommerce", cityId: city.id }} label="상업" detail={`상업 ${city.commerce} → ${Math.min(100, city.commerce + diminishingImprovementGain(city, city.commerce, cityEfficiency))} · 금 수입 +${formatNumber(commerceIncomeIncrease)}/월`} cost={`금 ${DEVELOPMENT_COST}${apCost("improveCityCommerce")}`} unavailableReason={commandErrorLabel(validateCommand(state, { type: "improveCityCommerce", cityId: city.id }))} apply={apply} />
                 <CommandTile command={{ type: "improveCityIrrigation", cityId: city.id }} label="치수" detail={`치수 ${city.irrigation} → ${Math.min(100, city.irrigation + diminishingImprovementGain(city, city.irrigation, cityEfficiency))} · 군량 수입 +${formatNumber(irrigationIncomeIncrease)}/월`} cost={`금 ${DEVELOPMENT_COST}${apCost("improveCityIrrigation")}`} unavailableReason={commandErrorLabel(validateCommand(state, { type: "improveCityIrrigation", cityId: city.id }))} apply={apply} />
+                {state.realmEconomyRulesVersion !== undefined && city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale && <CommandTile
+                  command={{ type: "stabilizeCity", cityId: city.id }} label="민심 안정"
+                  detail={`민충성 ${city.morale} → ${Math.min(100, city.morale + MODELING_CONFIG.economy.occupation.stabilizationMoraleGain)}`}
+                  cost={`금 ${MODELING_CONFIG.economy.occupation.stabilizationCost}${apCost("stabilizeCity")}`}
+                  unavailableReason={commandErrorLabel(validateCommand(state, { type: "stabilizeCity", cityId: city.id }))} apply={apply} />}
                 {city.training !== undefined && <CommandTile command={{ type: "trainTroops", cityId: city.id }} label="군사 훈련"
                   detail={`훈련도 ${city.training} → ${Math.min(100, city.training + trainingGain)}`} cost={`금 ${trainingCost}${apCost("trainTroops")}`}
                   unavailableReason={commandErrorLabel(validateCommand(state, { type: "trainTroops", cityId: city.id }))} apply={apply} />}
@@ -2463,7 +2476,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
                     : recruitableTroopCounts.map((count) => <option value={count}>{formatNumber(count)}명</option>)}
                 </select></label>
                 <button className="secondary-button" type="button" disabled={!recruitCommandAvailable} onClick={() => recruitCommand && apply(recruitCommand)} data-testid="recruit-troops" data-state={recruitCommandAvailable ? "ready" : "disabled"} aria-label={recruitCommandAvailable ? `${formatNumber(effectiveRecruitCount)}명 징병` : `징병 불가 · ${recruitUnavailableReason}`}>
-                  <strong>징병</strong><small>{effectiveRecruitCount > 0 ? `금 ${formatNumber(effectiveRecruitCount)} · 군량 ${formatNumber(effectiveRecruitCount * 2)}${apCost("recruitTroops")}` : "가능한 규모 없음"}</small>
+                  <strong>징병</strong><small>{recruitmentCost !== undefined ? `금 ${formatNumber(recruitmentCost.gold)} · 군량 ${formatNumber(recruitmentCost.food)}${apCost("recruitTroops")}` : "가능한 규모 없음"}</small>
                 </button>
               </div>
               {recruitableTroopCounts.length === 0 && <p className="muted-note" data-testid="recruitment-guidance">{recruitmentLimitReason(state, city, recruitableTroopCounts)}</p>}
@@ -2512,7 +2525,7 @@ function StatMeter({ label, value, accent }: { label: string; value: number; acc
 function CommandTile({ command, label, detail, cost, unavailableReason, apply }: { command: GameCommand; label: string; detail: string; cost: string; unavailableReason: string | undefined; apply: (command: GameCommand) => void }) {
   const enabled = unavailableReason === undefined;
   return <button className="command-tile" type="button" disabled={!enabled} onClick={() => apply(command)} data-testid={`command-${command.type}`} data-state={enabled ? "ready" : "disabled"}>
-      <span className="tile-symbol" aria-hidden="true">{command.type === "developCity" ? "築" : command.type === "improveCityCommerce" ? "市" : command.type === "trainTroops" ? "兵" : "水"}</span><strong>{label}</strong><small>{detail}</small><em>{cost}</em>
+      <span className="tile-symbol" aria-hidden="true">{command.type === "developCity" ? "築" : command.type === "improveCityCommerce" ? "市" : command.type === "trainTroops" ? "兵" : command.type === "stabilizeCity" ? "安" : "水"}</span><strong>{label}</strong><small>{detail}</small><em>{cost}</em>
       {!enabled && <span className="command-reason tile-command-reason">{unavailableReason}</span>}
     </button>;
 }

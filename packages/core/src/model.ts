@@ -103,6 +103,7 @@ export type FactionDefinition = Omit<
 >;
 
 export type CityAction = "developCity" | "improveCityCommerce" | "improveCityIrrigation"
+  | "stabilizeCity"
   | "recruitTroops" | "trainTroops" | "transportTroops" | "moveGeneral" | "searchGeneral" | "recruitGeneral"
   | "march" | "negotiate" | "breakAlliance" | "declareHostility";
 
@@ -337,6 +338,7 @@ export interface CityEventTemplate extends Pick<GameEvent, "id" | "title" | "nar
     readonly minYear?: number | undefined;
     readonly maxYear?: number | undefined;
     readonly maxMorale?: number | undefined;
+    readonly minRealmEconomyRulesVersion?: 1 | 2 | 3 | 4 | undefined;
     readonly frontier?: boolean | undefined;
     readonly supplied?: boolean | undefined;
   };
@@ -411,6 +413,8 @@ export interface AdvisorQuarter {
 export interface GameState {
   readonly recaptureMemory?: { readonly cityId: CityId; readonly lostAtMonth: number };
   readonly supplyEconomyRulesVersion?: 1;
+  /** Realm-economy rules introduced in v1.38.0; absent means historical settlement behavior. */
+  readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
   readonly scenarioId: ScenarioId;
   readonly year: number;
@@ -470,6 +474,7 @@ export type GameCommand =
   | { readonly type: "developCity"; readonly cityId: CityId }
   | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
   | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
+  | { readonly type: "stabilizeCity"; readonly cityId: CityId }
   | { readonly type: "trainTroops"; readonly cityId: CityId }
   | { readonly type: "recruitTroops"; readonly cityId: CityId; readonly count: number }
   | { readonly type: "transportTroops"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly count: number }
@@ -500,6 +505,7 @@ export type FactionActionCommand =
   | { readonly type: "developCity"; readonly cityId: CityId }
   | { readonly type: "improveCityCommerce"; readonly cityId: CityId }
   | { readonly type: "improveCityIrrigation"; readonly cityId: CityId }
+  | { readonly type: "stabilizeCity"; readonly cityId: CityId }
   | { readonly type: "trainTroops"; readonly cityId: CityId }
   | { readonly type: "recruitTroops"; readonly cityId: CityId; readonly count: number }
   | { readonly type: "transportTroops"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly count: number }
@@ -538,6 +544,7 @@ export type DomainError =
   | { readonly code: "development-at-maximum"; readonly cityId: CityId }
   | { readonly code: "city-delegated"; readonly cityId: CityId }
   | { readonly code: "city-stat-at-maximum"; readonly cityId: CityId; readonly stat: "commerce" | "irrigation" }
+  | { readonly code: "city-stabilization-unavailable"; readonly cityId: CityId }
   | { readonly code: "invalid-troop-count"; readonly count: number }
   | { readonly code: "city-troop-capacity-exceeded"; readonly cityId: CityId; readonly maximum: number }
   | { readonly code: "no-hidden-general"; readonly cityId: CityId }
@@ -620,6 +627,14 @@ export type DomainEvent =
       readonly factionId: FactionId;
       readonly previousIrrigation: number;
       readonly newIrrigation: number;
+      readonly goldSpent: number;
+    }
+  | {
+      readonly type: "cityStabilized";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly previousMorale: number;
+      readonly newMorale: number;
       readonly goldSpent: number;
     }
   | {
