@@ -2243,13 +2243,16 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   const marchError = marchCommand === null ? null : validateCommand(state, marchCommand, { siegeRules });
   const marchLegal = marchCommand !== null && marchError === null;
   const archetypesActive = battlefieldRules !== false && state.campaignRules.battlefieldArchetypes !== undefined;
-  const crossingActive = battlefieldRules !== false && state.campaignRules.battlefieldArchetypes === "archetypes-v2";
+  const crossingActive = battlefieldRules !== false
+    && (state.campaignRules.battlefieldArchetypes === "archetypes-v2"
+      || state.campaignRules.battlefieldArchetypes === "archetypes-v3");
+  const fortressActive = battlefieldRules !== false && state.campaignRules.battlefieldArchetypes === "archetypes-v3";
   const terrain = city === undefined || marchTarget === undefined ? undefined
     : tactics?.roadKinds[[city.id, marchTarget.id].sort().join(":")];
   const marchAssessment = city === undefined || marchTarget === undefined
     ? null
     : assessMarchBattlefield(state, city.id, marchTarget.id, battlefieldRules !== false);
-  const marchTerrainLabel = terrain === undefined ? "평야" : battlefieldArchetypeLabel(terrain, archetypesActive, crossingActive);
+  const marchTerrainLabel = terrain === undefined ? "평야" : battlefieldArchetypeLabel(terrain, archetypesActive, crossingActive, fortressActive);
   const marchUnavailableReason = marchLegal
     ? undefined
     : actionPointsReason(city, "march", marchCount) ?? cityActionReason ?? (marchCommanders.length === 0 ? "이번 달 지휘 장수 행동 완료 · 다음 달 가능." : undefined)
@@ -2298,7 +2301,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
             const targetRoadKind = city === undefined || tactics === undefined ? undefined
               : tactics.roadKinds[[city.id, targetCity.id].sort().join(":")];
             const targetRoadText = archetypesActive && targetRoadKind !== undefined
-              ? ` · ${battlefieldArchetypeLabel(targetRoadKind, true, crossingActive)}`
+              ? ` · ${battlefieldArchetypeLabel(targetRoadKind, true, crossingActive, fortressActive)}`
               : "";
             return <option value={targetCity.id}>{targetCity.name} · {formatNumber(targetCity.troops)}명{targetRoadText}</option>;
           })}
@@ -2327,9 +2330,9 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
       </div>}
       {marchAssessment?.isChokepoint && (
         <p className="march-terrain-risk" data-testid="march-terrain-risk" data-terrain={marchAssessment.kind} role="status">
-          {marchTerrainLabel} 요충지 — {marchAssessment.kind === "crossing" ? "도하 중 원거리·화계 피해 증가로 수비 유리." : "좁은 관문 돌파 시 수비 방어 유리."}{" "}
+          {marchTerrainLabel} 요충지 — {marchAssessment.kind === "crossing" ? "도하 중 원거리·화계 피해 증가로 수비 유리." : marchAssessment.kind === "fortress" ? "제한된 진입로와 성벽 방어로 수비 유리." : "좁은 관문 돌파 시 수비 방어 유리."}{" "}
           {marchAssessment.alternateRoutes.length > 0
-            ? `우회로: ${marchAssessment.alternateRoutes.map((route) => `${state.cities[route.sourceCityId]?.name ?? route.sourceCityId}(${battlefieldArchetypeLabel(route.kind, true, crossingActive)})`).join(" · ")}.`
+            ? `우회로: ${marchAssessment.alternateRoutes.map((route) => `${state.cities[route.sourceCityId]?.name ?? route.sourceCityId}(${battlefieldArchetypeLabel(route.kind, true, crossingActive, fortressActive)})`).join(" · ")}.`
             : "충분한 병력 우세 또는 인접 집결을 권장합니다."}
         </p>
       )}

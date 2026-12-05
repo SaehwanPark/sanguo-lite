@@ -49,7 +49,7 @@ export interface ReplayDocument {
   readonly supplyEconomyRulesVersion?: 1;
   readonly strategicDecisionsRulesVersion?: 1;
   readonly recaptureMemoryRulesVersion?: 1;
-  readonly battlefieldRulesVersion?: 1 | 2;
+  readonly battlefieldRulesVersion?: 1 | 2 | 3;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];
