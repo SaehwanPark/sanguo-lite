@@ -74,21 +74,44 @@ export function cityAdministrativeEfficiency(
   simulationModelingRules = true,
   distance?: number,
 ): number {
-  if (!simulationModelingRules || !city.isSupplied) return 1;
-  const hops = distance ?? cityCapitalDistance(state, city);
-  const {
-    freeHops,
-    penaltyPerExcessHop,
-    minEfficiency,
-    mitigatedPenaltyPerExcessHop,
-    mitigatedMinEfficiency,
-  } = MODELING_CONFIG.economy.lossOfStrengthGradient;
-  if (!Number.isFinite(hops) || hops <= freeHops) return 1;
-  const excess = hops - freeHops;
-  const mitigated = hasAdministrativeMitigation(state, city);
-  const penalty = mitigated ? mitigatedPenaltyPerExcessHop : penaltyPerExcessHop;
-  const floor = mitigated ? mitigatedMinEfficiency : minEfficiency;
-  return Math.max(floor, 1 - excess * penalty);
+  if (!simulationModelingRules) return 1;
+  let efficiency = 1;
+  if (city.isSupplied) {
+    const hops = distance ?? cityCapitalDistance(state, city);
+    const {
+      freeHops,
+      penaltyPerExcessHop,
+      minEfficiency,
+      mitigatedPenaltyPerExcessHop,
+      mitigatedMinEfficiency,
+    } = MODELING_CONFIG.economy.lossOfStrengthGradient;
+    if (Number.isFinite(hops) && hops > freeHops) {
+      const excess = hops - freeHops;
+      const mitigated = hasAdministrativeMitigation(state, city);
+      const penalty = mitigated ? mitigatedPenaltyPerExcessHop : penaltyPerExcessHop;
+      const floor = mitigated ? mitigatedMinEfficiency : minEfficiency;
+      efficiency = Math.max(floor, 1 - excess * penalty);
+    }
+  }
+  return efficiency * cityMoraleEfficiency(state, city);
+}
+
+/** Returns the settlement efficiency imposed by public order in a new realm economy. */
+export function cityMoraleEfficiency(state: GameState, city: City): number {
+  if (state.campaignRules.strategy !== "realm" || (state.realmEconomyRulesVersion ?? 0) < 1) return 1;
+  const { fullEfficiencyMorale, minAdministrativeEfficiency } = MODELING_CONFIG.economy.occupation;
+  if (city.morale >= fullEfficiencyMorale) return 1;
+  const moraleRatio = Math.max(0, city.morale) / fullEfficiencyMorale;
+  return minAdministrativeEfficiency + (1 - minAdministrativeEfficiency) * moraleRatio;
+}
+
+/** Returns post-capture morale while keeping historical campaigns on their original loss rule. */
+export function capturedCityMorale(state: GameState, city: City): number {
+  if (state.campaignRules.strategy !== "realm" || (state.realmEconomyRulesVersion ?? 0) < 1) {
+    return Math.max(30, city.morale - 15);
+  }
+  const { captureMoraleLoss, captureMoraleCeiling } = MODELING_CONFIG.economy.occupation;
+  return Math.max(0, Math.min(captureMoraleCeiling, city.morale - captureMoraleLoss));
 }
 
 export function monthlyIncomeForCity(

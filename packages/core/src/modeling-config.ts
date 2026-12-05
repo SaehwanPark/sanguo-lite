@@ -46,6 +46,8 @@ export const MODELING_CONFIG = {
       freeHops: 1,
       /** Maximum excess hops counted toward supply penalties (4 excess hops = -16% efficiency). */
       maxExcessHops: 4,
+      /** Consecutive months of a stalled same-target expedition that contribute fatigue. */
+      maxCarryoverMonths: 3,
       foodPenaltyPerExcessHop: 0.15,
       efficiencyPenaltyPerExcessHop: 0.04,
       maxEfficiencyPenalty: 0.16,
@@ -85,6 +87,20 @@ export const MODELING_CONFIG = {
       maxMoraleCost: 6,
       /** Troop count at which maximum recruitment morale burden is reached. */
       maxScaleTroops: 5_000,
+    },
+    occupation: {
+      /** Captured cities begin with this much less morale, capped to make the first months costly. */
+      captureMoraleLoss: 30,
+      captureMoraleCeiling: 45,
+      /** Low local morale reduces administrative and recruitment efficiency until recovered. */
+      fullEfficiencyMorale: 70,
+      minAdministrativeEfficiency: 0.65,
+      maxRecruitmentCostMultiplier: 1.5,
+      /** One paid action recovers morale without adding a second recruitment morale penalty. */
+      stabilizationPriorityMorale: 55,
+      stabilizationCost: 100,
+      stabilizationMoraleGain: 15,
+      unrestMoraleThreshold: 20,
     },
     standingArmyMaintenance: {
       garrisonMultiplier: 1.0,

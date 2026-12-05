@@ -2,7 +2,7 @@ import { applyDiplomaticAction, bestGeneralInFaction, breakAlliance, canDeclareH
   DIPLOMACY_COST, expireTruces, negotiate } from "./diplomacy-commands.js";
 export { DIPLOMACY_COST, estimateDiplomacySuccessChance, previewNegotiation } from "./diplomacy-commands.js";
 import { getAvailableOwnedCity, reject } from "./command-context.js";
-import { cityEconomyCommands, developCity, DEVELOPMENT_COST, improveCityStat, listRecruitableTroopCounts, MAX_DEVELOPMENT, prepareCityEconomyAction, recruitTroops, trainTroops } from "./city-economy.js";
+import { cityEconomyCommands, developCity, DEVELOPMENT_COST, improveCityStat, listRecruitableTroopCounts, MAX_DEVELOPMENT, prepareCityEconomyAction, recruitTroops, recruitmentResourceCost, stabilizeCity, trainTroops } from "./city-economy.js";
 export { DEVELOPMENT_COST, FOOD_PER_TROOP, GOLD_PER_TROOP, listRecruitableTroopCounts, TROOP_RECRUITMENT_COUNTS } from "./city-economy.js";
 import { relationBetween, pairKey } from "./relations.js";
 import { clamp } from "./numbers.js";
@@ -17,7 +17,7 @@ import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining,  resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier } from "./city-actions.js";
 import { analyzeEnvelopment, coordinateKey, crossingArchetypeActive, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
 import { drawCityEvent } from "./city-events.js";
-import { cityAdministrativeEfficiency, monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
+import { capturedCityMorale, cityAdministrativeEfficiency, monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
 import { adjustFactionReputation, applyQuarterlyReputationUpdates, factionReputation, identifyHegemon } from "./diplomacy.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import {
@@ -283,7 +283,10 @@ export function expeditionSupplyExcessHops(
 function activeCarryoverMonths(state: GameState, attackerFactionId: FactionId, targetCityId: CityId): number {
   const entry = state.expeditionCarryover?.[carryoverKey(attackerFactionId, targetCityId)];
   if (entry === undefined) return 0;
-  return absoluteMonth(state.year, state.month) - entry.lastMonthKey <= 1 ? entry.months : 0;
+  if (absoluteMonth(state.year, state.month) - entry.lastMonthKey > 1) return 0;
+  return (state.realmEconomyRulesVersion ?? 0) >= 1
+    ? Math.min(MODELING_CONFIG.combat.expeditionSupply.maxCarryoverMonths, entry.months)
+    : entry.months;
 }
 
 /** Estimates march food cost including standing-army expedition rate, supply distance, and carryover months. */
@@ -585,7 +588,7 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
 
     const canSpend = (action: CityAction, troops = 0) => cityActionError(city, action, troops) === null;
     if ((includeDelegatedCities || city.delegationPolicy === null) && !city.actedThisTurn) {
-      commands.push(...cityEconomyCommands(city, faction));
+      commands.push(...cityEconomyCommands(state, city, faction));
       const transportCapacity = Math.min(MAX_TRANSPORT_TROOPS, city.troops);
       for (const target of city.adjacentCityIds.map((targetCityId) => state.cities[targetCityId])) {
         if (target === undefined || target.factionId !== faction.id) continue;
@@ -778,6 +781,7 @@ export function validateCommand(state: GameState, command: GameCommand, options:
     return plan.ok ? null : plan.error;
   }
   if (command.type === "developCity" || command.type === "improveCityCommerce" || command.type === "improveCityIrrigation"
+    || command.type === "stabilizeCity"
     || command.type === "trainTroops" || command.type === "recruitTroops") {
     const context = prepareCityEconomyAction(state, command);
     return context.ok ? null : context.result.error;
@@ -850,6 +854,8 @@ function applyCommand(
       return improveCityStat(state, command.cityId, "commerce", rng, simulationModelingRules);
     case "improveCityIrrigation":
       return improveCityStat(state, command.cityId, "irrigation", rng, simulationModelingRules);
+    case "stabilizeCity":
+      return stabilizeCity(state, command.cityId, rng);
     case "trainTroops":
       return trainTroops(state, command.cityId, rng);
     case "recruitTroops":
@@ -2461,7 +2467,7 @@ function finishRoutedBattle(
       factionId: battle.attackerFactionId,
       troops: attacker.troops,
       ...(attacker.training === undefined ? {} : { training: attacker.training, actionPoints: 0, actionHistoryThisTurn: [] }),
-      morale: Math.max(30, targetCity.morale - 15),
+      morale: capturedCityMorale(state, targetCity),
       delegationPolicy: null,
       ...(targetCity.governorGeneralId === undefined ? {} : { governorGeneralId: null }),
       actedThisTurn: true,
@@ -2633,7 +2639,7 @@ function finishFormationBattle(
     const stationed = Math.min(attackers, MAX_CITY_TROOPS);
     cities[targetId] = { ...target, factionId: attackerFactionId, troops: stationed,
       ...(source.training === undefined ? {} : { training: source.training, actionPoints: 0, actionHistoryThisTurn: [] }),
-      morale: Math.max(30, target.morale - 15), delegationPolicy: state.campaignRules.strategyBriefing !== undefined
+      morale: capturedCityMorale(state, target), delegationPolicy: state.campaignRules.strategyBriefing !== undefined
         && attackerFactionId === state.playerFactionId && (state.campaignRules.advisorCourt === undefined || advisorActive(state))
         ? "balanced" : null,
       ...(target.governorGeneralId === undefined ? {} : { governorGeneralId: null }),
@@ -2725,12 +2731,15 @@ function finishFormationBattle(
   }
   const key = carryoverKey(battle.attackerFactionId, targetId);
   const existingCarryover = state.expeditionCarryover ?? {};
+  const nextCarryoverMonths = (battle.carryoverMonths ?? 0) + 1;
   const nextCarryover = !simulationModelingRules
     ? existingCarryover
     : cause === "timeLimit"
       ? {
         ...existingCarryover,
-        [key]: { months: (battle.carryoverMonths ?? 0) + 1, lastMonthKey: absoluteMonth(state.year, state.month) },
+        [key]: { months: (state.realmEconomyRulesVersion ?? 0) >= 1
+          ? Math.min(MODELING_CONFIG.combat.expeditionSupply.maxCarryoverMonths, nextCarryoverMonths)
+          : nextCarryoverMonths, lastMonthKey: absoluteMonth(state.year, state.month) },
       }
       : Object.fromEntries(Object.entries(existingCarryover).filter(([entryKey]) => entryKey !== key));
   const { expeditionCarryover: _prevCarryover, ...baseAfterBattle } = state;
@@ -2814,7 +2823,7 @@ function resolveCampaignEnd(state: GameState, cityId: CityId): { readonly state:
   };
 }
 
-type PolicyAction = Extract<FactionActionCommand, { type: "developCity" | "improveCityCommerce" | "improveCityIrrigation" | "recruitTroops" | "transportTroops" | "trainTroops" | "moveGeneral" }>;
+type PolicyAction = Extract<FactionActionCommand, { type: "developCity" | "improveCityCommerce" | "improveCityIrrigation" | "stabilizeCity" | "recruitTroops" | "transportTroops" | "trainTroops" | "moveGeneral" }>;
 
 export function strategyAdvisor(state: GameState, factionId: FactionId) {
   if (state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId) {
@@ -2991,6 +3000,12 @@ function greedyCityAction(
   const desired = Math.max(interiorSupport, Math.min(recruitCap, pressure * 1.15 + 2_000));
   const efficiency = cityAdministrativeEfficiency(state, city);
   const gamma = MODELING_CONFIG.economy.diminishingReturnsGamma;
+  const occupation = MODELING_CONFIG.economy.occupation;
+  if (policy === "stabilize" && state.campaignRules.strategy === "realm"
+    && (state.realmEconomyRulesVersion ?? 0) >= 1 && city.morale < occupation.stabilizationPriorityMorale
+    && faction.gold >= occupation.stabilizationCost) {
+    offer({ type: "stabilizeCity", cityId: city.id }, 185 + (occupation.stabilizationPriorityMorale - city.morale));
+  }
   if (faction.gold >= DEVELOPMENT_COST) {
     const investments = { commerce: "improveCityCommerce", irrigation: "improveCityIrrigation", development: "developCity" } as const;
     for (const stat of ["commerce", "irrigation", "development"] as const) {
@@ -3011,9 +3026,12 @@ function greedyCityAction(
   const count = city.morale < 35
     ? undefined
     : listRecruitableTroopCounts(state, city.id, city.factionId)
-      .filter((value) => value <= 4_000 && city.troops + value <= desired + 1_000
-        && faction.gold - value >= (crisis ? 0 : 300)
-        && faction.food - 2 * value >= Math.max(1_000, Math.ceil((totalFactionMaintenance + value / 10) * (crisis ? 1 : 1.2))))
+      .filter((value) => {
+        const cost = recruitmentResourceCost(state, city, value);
+        return value <= 4_000 && city.troops + value <= desired + 1_000
+          && faction.gold - cost.gold >= (crisis ? 0 : 300)
+          && faction.food - cost.food >= Math.max(1_000, Math.ceil((totalFactionMaintenance + value / 10) * (crisis ? 1 : 1.2)));
+      })
       .at(-1);
   if (count !== undefined) {
     const moralePenalty = Math.max(0, (55 - city.morale) * 0.4);
@@ -3081,6 +3099,12 @@ function greedyCityAction(
 
 function policyCityAction(state: GameState, city: City, pressure: number, policy: StrategyPolicy): PolicyAction | null {
   const faction = state.factions[city.factionId]!;
+  const occupation = MODELING_CONFIG.economy.occupation;
+  if (policy === "stabilize" && state.campaignRules.strategy === "realm"
+    && (state.realmEconomyRulesVersion ?? 0) >= 1 && city.morale < occupation.stabilizationPriorityMorale
+    && faction.gold >= occupation.stabilizationCost && cityActionError(city, "stabilizeCity") === null) {
+    return { type: "stabilizeCity", cityId: city.id };
+  }
   if (policy === "muster" && pressure === 0) {
     const targets = city.adjacentCityIds.map((id) => state.cities[id]!)
       .filter((target) => target.factionId === city.factionId && target.isSupplied)
@@ -3095,8 +3119,11 @@ function policyCityAction(state: GameState, city: City, pressure: number, policy
   if (policy !== "stabilize" && (policy === "arm" || pressure > 0)) {
     const desired = Math.max(7_000, Math.min(18_000, pressure));
     const count = listRecruitableTroopCounts(state, city.id, faction.id)
-      .filter((value) => value <= 2_000 && city.troops + value <= desired
-        && faction.gold - value >= 300 && faction.food - 2 * value >= 1_000).at(-1);
+      .filter((value) => {
+        const cost = recruitmentResourceCost(state, city, value);
+        return value <= 2_000 && city.troops + value <= desired
+          && faction.gold - cost.gold >= 300 && faction.food - cost.food >= 1_000;
+      }).at(-1);
     if (count !== undefined) return { type: "recruitTroops", cityId: city.id, count };
   }
   if (faction.gold < DEVELOPMENT_COST) return null;
@@ -3184,7 +3211,7 @@ function chooseDelegatedCommand(state: GameState, cityId: CityId, policy: Delega
   if (city === undefined || city.actedThisTurn || state.phase !== "strategy" || state.activeFactionId !== city.factionId) return null;
   const faction = state.factions[city.factionId];
   if (faction === undefined || (state.campaignRules.strategy === "realm" && faction.capitalCityId === null)) return null;
-  const legal = cityEconomyCommands(city, faction);
+  const legal = cityEconomyCommands(state, city, faction);
   const byType = (type: GameCommand["type"]): GameCommand | undefined => legal.find((command) => command.type === type);
   const available = [
     byType("developCity"),
@@ -3197,6 +3224,7 @@ function chooseDelegatedCommand(state: GameState, cityId: CityId, policy: Delega
   }
 
   if (policy === "economy") {
+    if (city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) return byType("stabilizeCity") ?? byType("improveCityCommerce") ?? byType("developCity") ?? byType("improveCityIrrigation") ?? available[0]!;
     return byType("improveCityCommerce") ?? byType("developCity") ?? byType("improveCityIrrigation") ?? available[0]!;
   }
   if (policy === "military") {

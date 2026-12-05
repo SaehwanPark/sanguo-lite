@@ -116,6 +116,7 @@ export class GameSessionManager {
       recaptureMemoryRulesVersion: 1,
       battlefieldRulesVersion: 3,
       ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
+      ...(state.realmEconomyRulesVersion === undefined ? {} : { realmEconomyRulesVersion: state.realmEconomyRulesVersion }),
       commands: [],
       domainEvents: [],
       snapshots: [{ afterCommandCount: 0, state, rng }],
@@ -356,7 +357,8 @@ export class GameSessionManager {
       return { ok: false, error: `Replay references unknown active faction '${replay.activeFactionId}'.` };
     }
 
-    let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay), replay.supplyEconomyRulesVersion === 1);
+    let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay),
+      replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -458,6 +460,7 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityIrrigation"), cityId: z.string().min(1) }),
+  z.object({ type: z.literal("stabilizeCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("trainTroops"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitTroops"), cityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("transportTroops"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), count: z.number().int() }),
@@ -504,6 +507,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityIrrigation"), cityId: z.string().min(1) }),
+  z.object({ type: z.literal("stabilizeCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("trainTroops"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("recruitTroops"), cityId: z.string().min(1), count: z.number().int() }),
   z.object({ type: z.literal("transportTroops"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), count: z.number().int() }),
@@ -540,6 +544,7 @@ const replaySchema = z.object({
   simulationModelingRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   nestedCommandRulesVersion: z.literal(1).optional(),
   supplyEconomyRulesVersion: z.literal(1).optional(),
+  realmEconomyRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
   recaptureMemoryRulesVersion: z.literal(1).optional(),
   battlefieldRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),

@@ -82,6 +82,30 @@
           "effects": [{ "type": "adjustFactionFood", "delta": 360 }, { "type": "adjustCityMorale", "delta": -3 }]
         }
       ]
+    },
+    {
+      "id": "evt_city_civic_unrest",
+      "title": "흔들리는 민심",
+      "narrative": "낮은 민심이 성 밖 마을까지 번졌습니다. 관리들은 구휼과 감면, 또는 시장 손실을 감수한 민원 수습을 청합니다.",
+      "weight": 8,
+      "trigger": { "maxMorale": 20, "minRealmEconomyRulesVersion": 1 },
+      "choices": [
+        {
+          "id": "aid_with_gold", "label": "금을 풀어 구휼한다", "hint": "금 −140 · 민충성 +15",
+          "costsRequired": true, "resultText": "구휼을 받은 주민들이 관청에 협조하기 시작했습니다.",
+          "effects": [{ "type": "adjustFactionGold", "delta": -140 }, { "type": "adjustCityMorale", "delta": 15 }]
+        },
+        {
+          "id": "aid_with_grain", "label": "곡식을 풀어 구휼한다", "hint": "군량 −280 · 민충성 +12",
+          "costsRequired": true, "resultText": "곡식 배급으로 소요가 잦아들고 민심이 돌아왔습니다.",
+          "effects": [{ "type": "adjustFactionFood", "delta": -280 }, { "type": "adjustCityMorale", "delta": 12 }]
+        },
+        {
+          "id": "hear_petitions", "label": "민원을 듣고 시장 손실을 감수한다", "hint": "상업 −8 · 민충성 +6",
+          "resultText": "세금과 장사를 줄여 민원을 수습했습니다.",
+          "effects": [{ "type": "adjustCityCommerce", "delta": -8 }, { "type": "adjustCityMorale", "delta": 6 }]
+        }
+      ]
     }
   ]
 }

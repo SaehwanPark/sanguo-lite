@@ -61,7 +61,8 @@ const cityEventTable = z.strictObject({
   templates: z.array(z.strictObject({
     id, title: id, narrative: id, weight: number.min(1).max(1_000),
     trigger: z.strictObject({ months: z.array(month).min(1).max(12).optional(), minYear: year.optional(), maxYear: year.optional(),
-      maxMorale: number.max(100).optional(), frontier: z.boolean().optional(), supplied: z.boolean().optional() }),
+      maxMorale: number.max(100).optional(), minRealmEconomyRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+      frontier: z.boolean().optional(), supplied: z.boolean().optional() }),
     choices: cityEventChoices,
   })).min(1).max(100),
 }).superRefine(({ templates }, context) => {
@@ -223,17 +224,21 @@ function buildWorld(
   };
   const withTactics = attachTactics(layouts);
   const legacyWithTactics = attachTactics(legacyLayouts);
+  const previousSources = files.cityEvents === undefined ? sources : {
+    ...sources,
+    [files.cityEvents]: preservePreOccupationCityEvents(sources[files.cityEvents]!),
+  };
   const baseScenario: ScenarioData = files.cityEvents === undefined ? legacyWithTactics
-    : { ...legacyWithTactics, cityEvents: readCityEvents(sources, files.cityEvents, parsed) };
+    : { ...legacyWithTactics, cityEvents: readCityEvents(previousSources, files.cityEvents, parsed) };
   const apScenario: ScenarioData = files.cityActions === undefined ? baseScenario
     : { ...baseScenario, campaignRules: { ...baseScenario.campaignRules, cityActions: files.cityActions } };
   const currentBaseScenario: ScenarioData = files.cityEvents === undefined ? withTactics
     : { ...withTactics, cityEvents: readCityEvents(sources, files.cityEvents, parsed) };
   const currentApScenario: ScenarioData = files.cityActions === undefined ? currentBaseScenario
     : { ...currentBaseScenario, campaignRules: { ...currentBaseScenario.campaignRules, cityActions: files.cityActions } };
-  const styledScenario: ScenarioData = files.advisorStyles === undefined ? currentApScenario : {
-    ...currentApScenario, campaignRules: { ...currentApScenario.campaignRules, advisorStyles: files.advisorStyles },
-    generals: currentApScenario.generals.map((general) => ({ ...general, advisorStyle: definitions.get(general.id)!.advisorStyle })),
+  const styledScenario: ScenarioData = files.advisorStyles === undefined ? apScenario : {
+    ...apScenario, campaignRules: { ...apScenario.campaignRules, advisorStyles: files.advisorStyles },
+    generals: apScenario.generals.map((general) => ({ ...general, advisorStyle: definitions.get(general.id)!.advisorStyle })),
   };
   const courtScenario: ScenarioData = files.advisorCourt === undefined ? styledScenario
     : { ...styledScenario, campaignRules: { ...styledScenario.campaignRules, advisorCourt: files.advisorCourt } };
@@ -253,8 +258,30 @@ function buildWorld(
       tactics: { layouts: crossingLayouts, roadKinds },
     },
   };
-  const scenario: ScenarioData = fortressLayouts === null ? crossingScenario : {
-    ...crossingScenario,
+  const currentStyledScenario: ScenarioData = files.advisorStyles === undefined ? currentApScenario : {
+    ...currentApScenario, campaignRules: { ...currentApScenario.campaignRules, advisorStyles: files.advisorStyles },
+    generals: currentApScenario.generals.map((general) => ({ ...general, advisorStyle: definitions.get(general.id)!.advisorStyle })),
+  };
+  const currentCourtScenario: ScenarioData = files.advisorCourt === undefined ? currentStyledScenario
+    : { ...currentStyledScenario, campaignRules: { ...currentStyledScenario.campaignRules, advisorCourt: files.advisorCourt } };
+  const currentGeopoliticsScenario: ScenarioData = geopoliticsLayouts === null ? currentCourtScenario : {
+    ...currentCourtScenario,
+    campaignRules: {
+      ...currentCourtScenario.campaignRules,
+      battlefieldArchetypes: "archetypes-v1",
+      tactics: { layouts: geopoliticsLayouts, roadKinds },
+    },
+  };
+  const currentCrossingScenario: ScenarioData = crossingLayouts === null ? currentGeopoliticsScenario : {
+    ...currentGeopoliticsScenario,
+    campaignRules: {
+      ...currentGeopoliticsScenario.campaignRules,
+      battlefieldArchetypes: "archetypes-v2",
+      tactics: { layouts: crossingLayouts, roadKinds },
+    },
+  };
+  const scenario: ScenarioData = fortressLayouts === null ? currentCrossingScenario : {
+    ...currentCrossingScenario,
     campaignRules: {
       ...crossingScenario.campaignRules,
       battlefieldArchetypes: "archetypes-v3",
@@ -305,8 +332,11 @@ function buildWorld(
     ...(files.battlefields === undefined ? [] : [sources[files.battlefields]]),
     ...(files.cityEvents === undefined ? [] : [sources[files.cityEvents]]),
   ];
-  // Catalog v1 inserts advisorStyle and battlefield objectives metadata. Preserve the original bytes for old replay digests.
-  const legacyFiles = sourceFiles.map((source, index) => {
+  const cityEventsSource = files.cityEvents === undefined ? undefined : sources[files.cityEvents];
+  const previousSourceFiles = cityEventsSource === undefined ? sourceFiles : sourceFiles.map((source) =>
+    source === cityEventsSource ? preservePreOccupationCityEvents(source) : source);
+  // Preserve the source bytes used by previous replay digests when catalog rules gain additive metadata.
+  const legacyFiles = previousSourceFiles.map((source, index) => {
     if (index === 2) return source!.replace(/("id": "gen_[^"]+", )"advisorStyle": "[a-z]+", /g, "$1");
     if (index === 3) {
       return source!.replace(
@@ -318,7 +348,7 @@ function buildWorld(
   });
   const apRules = files.cityActions === undefined ? [] : [{ cityActions: files.cityActions }];
   const styledFiles = files.advisorStyles === undefined ? [...legacyFiles, ...apRules]
-    : [...sourceFiles, ...apRules, { advisorStyles: files.advisorStyles }];
+    : [...previousSourceFiles, ...apRules, { advisorStyles: files.advisorStyles }];
   const courtFiles = files.advisorCourt === undefined ? styledFiles : [...styledFiles, { advisorCourt: files.advisorCourt }];
   const geopoliticsFiles = files.battlefieldGeopolitics === undefined
     ? courtFiles
@@ -342,6 +372,13 @@ function buildWorld(
     ],
     world: true, description: start.description, epilogue: start.epilogue ?? null, map, roads: map.roads, briefings, capitals,
   };
+}
+
+function preservePreOccupationCityEvents(source: string): string {
+  return source.replace(
+    /,\n    \{\n      "id": "evt_city_civic_unrest",[\s\S]*?\n    \}(?=\n  \]\n\})/,
+    "",
+  );
 }
 
 function readBattlefieldLayouts(
