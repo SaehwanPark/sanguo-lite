@@ -187,6 +187,7 @@ export async function createBrowserSession(
     nestedCommandRulesVersion: 1,
     strategicDecisionsRulesVersion: 1,
     recaptureMemoryRulesVersion: 1,
+    battlefieldRulesVersion: 1,
     ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
     commands: [],
     domainEvents: [],
@@ -323,12 +324,15 @@ export function* advanceBrowserCommand(
       || (session.state.phase === "battle" && session.state.battle?.defenderFactionId !== session.state.playerFactionId)));
   while (true) {
     const progress = current.monthProgress;
+    const battlefieldRules = current.replay.battlefieldRulesVersion === 1;
     const month = continueMonth && progress !== null
       ? nextMonthCommand(current.state, progress, undefined, siegeRulesActive(current.replay.simulationModelingRulesVersion),
-        current.replay.strategicDecisionsRulesVersion === 1)
+        current.replay.strategicDecisionsRulesVersion === 1, battlefieldRules)
       : null;
     const next = month?.command ?? (continueMonth ? null
-      : nextRequestedAutoBattleCommand(current.state) ?? nextPlayerBattleCommand(current.state) ?? nextOpponentBattleCommand(current.state));
+      : nextRequestedAutoBattleCommand(current.state, undefined, battlefieldRules)
+        ?? nextPlayerBattleCommand(current.state)
+        ?? nextOpponentBattleCommand(current.state, undefined, battlefieldRules));
     if (next === null) return null;
     const result = applyBoundary(current, next, next.type !== "endTurn", month === null ? progress : month.progress);
     if (!result.outcome.ok) return `자동 명령 '${next.type}'이 거절되었습니다: ${result.outcome.error.code}`;
@@ -888,6 +892,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.supplyEconomyRulesVersion === undefined || replay.supplyEconomyRulesVersion === 1)
     && (replay.strategicDecisionsRulesVersion === undefined || replay.strategicDecisionsRulesVersion === 1)
     && (replay.recaptureMemoryRulesVersion === undefined || replay.recaptureMemoryRulesVersion === 1)
+    && (replay.battlefieldRulesVersion === undefined || replay.battlefieldRulesVersion === 1)
     && Array.isArray(replay.commands)
     && Array.isArray(replay.domainEvents)
     && Array.isArray(replay.snapshots)

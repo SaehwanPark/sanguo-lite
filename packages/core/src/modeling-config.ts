@@ -52,6 +52,20 @@ export const MODELING_CONFIG = {
       carryoverMoralePenaltyPerMonth: 4,
       carryoverFoodPenaltyPerMonth: 0.10,
     },
+    geopolitics: {
+      /**
+       * Initial P1 hypothesis strategic defense factors by battlefield archetype.
+       * Applied identically in advisor march evaluation and UI risk previews; tactical combat
+       * reuses terrain defense and Lanchester frontage without stacking hidden bonuses.
+       * Final calibration is deferred to P5.
+       */
+      marchDefenseFactor: {
+        plain: 1.0,
+        mountain: 1.28,
+        crossing: 1.0,
+        fortress: 1.0,
+      },
+    },
   },
   economy: {
     /** Concave diminishing-returns exponent for domestic investments (0..100). */

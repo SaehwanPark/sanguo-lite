@@ -1,6 +1,7 @@
 import { z } from "zod/v4";
+import { battlefieldHasPassableRoute } from "../../core/src/battle-map.js";
 import { listLegalCommands } from "../../core/src/game.js";
-import { advisorStyles, type BattlefieldLayout, type CityEventTable, type CityId, type EventId, type FactionId, type ScenarioData } from "../../core/src/model.js";
+import { advisorStyles, type BattlefieldLayout, type BattleTile, type CityEventTable, type CityId, type EventId, type FactionId, type ScenarioData } from "../../core/src/model.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import { createInitialState } from "../../core/src/state.js";
 
@@ -9,7 +10,17 @@ const number = z.number().int().nonnegative();
 const fileName = z.string().regex(/^[a-z0-9-]+\.json$/);
 const indexSchema = z.object({
   formatVersion: z.literal(1),
-  worlds: z.array(z.object({ placement: fileName, map: fileName, generals: fileName, battlefields: fileName.optional(), cityEvents: fileName.optional(), cityActions: z.literal("ap5").optional(), advisorStyles: z.literal("styles-v1").optional(), advisorCourt: z.literal("court-v1").optional() })).min(1),
+  worlds: z.array(z.object({
+    placement: fileName,
+    map: fileName,
+    generals: fileName,
+    battlefields: fileName.optional(),
+    battlefieldGeopolitics: fileName.optional(),
+    cityEvents: fileName.optional(),
+    cityActions: z.literal("ap5").optional(),
+    advisorStyles: z.literal("styles-v1").optional(),
+    advisorCourt: z.literal("court-v1").optional(),
+  })).min(1),
 });
 const mapCity = z.object({ id, name: id, region: id, x: number, y: number });
 const mapLayout = z.object({ width: number.positive(), height: number.positive(), cities: z.array(mapCity) });
@@ -170,27 +181,15 @@ function buildWorld(
     return { ...figure, ...item, ...(appearance === undefined ? {} : { appearance }) };
   });
   const parsed = parseScenarioFile(files.placement, { ...start, cities, generals, traits: figures.traits });
-  const rawLayouts = files.battlefields === undefined ? null : decode(sources, files.battlefields, battlefieldSchema).layouts;
-  if (rawLayouts !== null) {
-    const key = ({ q, r }: { q: number; r: number }) => `${q},${r}`;
-    if (new Set(rawLayouts.map(({ kind }) => kind)).size !== 4
-      || rawLayouts.some(({ attacker, defender, objectives, stronghold, terrain }) => {
-        const victories = objectives.filter((entry) => entry.isVictoryObjective);
-        const outposts = objectives.filter((entry) => !entry.isVictoryObjective);
-        const victory = victories[0];
-        return victories.length !== 1 || victory === undefined || victory.kind !== "castle"
-          || outposts.some((entry) => entry.kind !== "outpost")
-          || new Set(objectives.map(key)).size !== objectives.length
-          || new Set([...attacker, ...defender, ...outposts].map(key)).size !== 6 + outposts.length
-          || new Set(terrain.map(key)).size !== terrain.length
-          || key(victory) !== key(stronghold) || key(defender[0]!) !== key(stronghold)
-          || !terrain.some((tile) => key(tile) === key(stronghold) && tile.terrain === "fort")
-          || [...attacker, ...defender, ...objectives].some((slot) => terrain.some((tile) => key(tile) === key(slot) && tile.terrain === "hill"));
-      })) {
-      throw new Error(`${files.battlefields}: $.layouts needs four battlefield kinds, exactly one castle victory objective at the lead fort, distinct passable deployment/outpost positions.`);
-    }
-  }
+  const rawLayouts = files.battlefields === undefined ? null : readBattlefieldLayouts(sources, files.battlefields, false);
+  const geopoliticsRawLayouts = files.battlefieldGeopolitics === undefined
+    ? null
+    : readBattlefieldLayouts(sources, files.battlefieldGeopolitics, true);
   const layouts = rawLayouts?.map((layout) => {
+    const victory = layout.objectives.find((entry) => entry.isVictoryObjective)!;
+    return { ...layout, objective: { q: victory.q, r: victory.r } };
+  }) ?? null;
+  const geopoliticsLayouts = geopoliticsRawLayouts?.map((layout) => {
     const victory = layout.objectives.find((entry) => entry.isVictoryObjective)!;
     return { ...layout, objective: { q: victory.q, r: victory.r } };
   }) ?? null;
@@ -220,8 +219,16 @@ function buildWorld(
     ...currentApScenario, campaignRules: { ...currentApScenario.campaignRules, advisorStyles: files.advisorStyles },
     generals: currentApScenario.generals.map((general) => ({ ...general, advisorStyle: definitions.get(general.id)!.advisorStyle })),
   };
-  const scenario: ScenarioData = files.advisorCourt === undefined ? styledScenario
+  const courtScenario: ScenarioData = files.advisorCourt === undefined ? styledScenario
     : { ...styledScenario, campaignRules: { ...styledScenario.campaignRules, advisorCourt: files.advisorCourt } };
+  const scenario: ScenarioData = geopoliticsLayouts === null ? courtScenario : {
+    ...courtScenario,
+    campaignRules: {
+      ...courtScenario.campaignRules,
+      battlefieldArchetypes: "archetypes-v1",
+      tactics: { layouts: geopoliticsLayouts, roadKinds },
+    },
+  };
   const capitals: Record<string, CityId> = {};
   for (const [index, faction] of start.factions.entries()) {
     const home = scenario.cities.find((city) => city.id === faction.capitalCityId);
@@ -280,16 +287,68 @@ function buildWorld(
   const apRules = files.cityActions === undefined ? [] : [{ cityActions: files.cityActions }];
   const styledFiles = files.advisorStyles === undefined ? [...legacyFiles, ...apRules]
     : [...sourceFiles, ...apRules, { advisorStyles: files.advisorStyles }];
+  const courtFiles = files.advisorCourt === undefined ? styledFiles : [...styledFiles, { advisorCourt: files.advisorCourt }];
+  const geopoliticsFiles = files.battlefieldGeopolitics === undefined
+    ? courtFiles
+    : [...courtFiles, sources[files.battlefieldGeopolitics], { battlefieldArchetypes: "archetypes-v1" }];
   return {
     scenario,
-    source: JSON.stringify(files.advisorCourt === undefined ? styledFiles : [...styledFiles, { advisorCourt: files.advisorCourt }]),
+    source: JSON.stringify(geopoliticsFiles),
     previousRules: [
       ...(files.cityActions === undefined ? [] : [{ scenario: baseScenario, source: JSON.stringify(legacyFiles) }]),
       ...(files.advisorStyles === undefined ? [] : [{ scenario: apScenario, source: JSON.stringify([...legacyFiles, ...apRules]) }]),
       ...(files.advisorCourt === undefined ? [] : [{ scenario: styledScenario, source: JSON.stringify(styledFiles) }]),
+      ...(files.battlefieldGeopolitics === undefined ? [] : [{ scenario: courtScenario, source: JSON.stringify(courtFiles) }]),
     ],
     world: true, description: start.description, epilogue: start.epilogue ?? null, map, roads: map.roads, briefings, capitals,
   };
+}
+
+function readBattlefieldLayouts(
+  sources: Readonly<Record<string, string>>,
+  file: string,
+  verifyReachability: boolean,
+): z.output<typeof battlefieldSchema>["layouts"] {
+  const rawLayouts = decode(sources, file, battlefieldSchema).layouts;
+  const key = ({ q, r }: { q: number; r: number }) => `${q},${r}`;
+  if (new Set(rawLayouts.map(({ kind }) => kind)).size !== 4
+    || rawLayouts.some(({ attacker, defender, objectives, stronghold, terrain }) => {
+      const victories = objectives.filter((entry) => entry.isVictoryObjective);
+      const outposts = objectives.filter((entry) => !entry.isVictoryObjective);
+      const victory = victories[0];
+      return victories.length !== 1 || victory === undefined || victory.kind !== "castle"
+        || outposts.some((entry) => entry.kind !== "outpost")
+        || new Set(objectives.map(key)).size !== objectives.length
+        || new Set([...attacker, ...defender, ...outposts].map(key)).size !== 6 + outposts.length
+        || new Set(terrain.map(key)).size !== terrain.length
+        || key(victory) !== key(stronghold) || key(defender[0]!) !== key(stronghold)
+        || !terrain.some((tile) => key(tile) === key(stronghold) && tile.terrain === "fort")
+        || [...attacker, ...defender, ...objectives].some((slot) => terrain.some((tile) => key(tile) === key(slot) && tile.terrain === "hill"));
+    })) {
+    throw new Error(`${file}: $.layouts needs four battlefield kinds, exactly one castle victory objective at the lead fort, distinct passable deployment/outpost positions.`);
+  }
+  if (verifyReachability) {
+    for (const layout of rawLayouts) {
+      const overrides = new Map(layout.terrain.map((tile) => [key(tile), tile.terrain]));
+      const tiles: BattleTile[] = [];
+      for (let r = 0; r < 7; r += 1) {
+        for (let q = 0; q < 7; q += 1) {
+          tiles.push({ position: { q, r }, terrain: overrides.get(`${q},${r}`) ?? "plain" });
+        }
+      }
+      if (new Set(tiles.map(({ terrain }) => terrain)).size !== 5) {
+        throw new Error(`${file}: $.layouts (${layout.kind}) must include all five terrain types.`);
+      }
+      for (const spawn of [...layout.attacker, ...layout.defender]) {
+        for (const objective of layout.objectives) {
+          if (!battlefieldHasPassableRoute(tiles, spawn, objective, true)) {
+            throw new Error(`${file}: $.layouts (${layout.kind}) has no passable route from (${spawn.q},${spawn.r}) to (${objective.q},${objective.r}).`);
+          }
+        }
+      }
+    }
+  }
+  return rawLayouts;
 }
 
 function readCityEvents(sources: Readonly<Record<string, string>>, file: string, scenario: ScenarioData): CityEventTable {

@@ -8,7 +8,7 @@ import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-act
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
-import { analyzeEnvelopment, coordinateKey, findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
+import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import { nextUnitFloat, normalizeDecisionScores, seededDecisionRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
 import {
   REWARD_GENERAL_GOLD,
@@ -113,6 +113,7 @@ export function nextMonthCommand(
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   siegeRules = true,
   strategicDecisions = false,
+  battlefieldRules = true,
 ): MonthCommand | null {
   if (state.pendingDecision != null) return null;
   if (state.phase === "battle" && state.battle !== null) {
@@ -121,15 +122,15 @@ export function nextMonthCommand(
     if (courtBattle && progress.defensePolicy === "player" && decisiveBattle(state, state.battle)
       && formation?.control !== "automatic") {
       if (formation?.control === "pending") return null;
-      const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state, balanceConfig);
+      const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state, balanceConfig, battlefieldRules);
       return command === null ? null : { command, progress };
     }
     if (!courtBattle && progress.defensePolicy === "player" && defenderFactionId === state.playerFactionId && formation?.control !== "automatic") {
       if (formation?.control === "pending") return null;
-      const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state, balanceConfig);
+      const command = nextPlayerBattleCommand(state) ?? nextOpponentBattleCommand(state, balanceConfig, battlefieldRules);
       return command === null ? null : { command, progress };
     }
-    const command = nextAutomatedBattleCommand(state, progress.battleCommands, balanceConfig);
+    const command = nextAutomatedBattleCommand(state, progress.battleCommands, balanceConfig, battlefieldRules);
     return command === null ? null : {
       command,
       progress: { ...progress, battleCommands: progress.battleCommands + 1 },
@@ -138,7 +139,7 @@ export function nextMonthCommand(
   if (state.phase !== "strategy") return null;
 
   if (state.campaignRules.advisorCourt !== undefined && progress.factionIndex === 0 && progress.remainingCities === null) {
-    const selected = nextCourtOrder(state, progress, balanceConfig, siegeRules, strategicDecisions);
+    const selected = nextCourtOrder(state, progress, balanceConfig, siegeRules, strategicDecisions, battlefieldRules);
     if (selected !== null) return selected;
   }
   if (state.campaignRules.advisorCourt === undefined && progress.factionIndex === 0
@@ -210,7 +211,7 @@ export function nextMonthCommand(
       .sort();
     for (const [index, cityId] of cityIds.entries()) {
       const eligible = realm && marches >= aiMarchLimit ? legal.filter((command) => command.type !== "march") : legal;
-      const action = chooseAiCityAction(aiState, factionId, cityId, eligible, balanceConfig);
+      const action = chooseAiCityAction(aiState, factionId, cityId, eligible, balanceConfig, battlefieldRules);
       if (action === null || (action.type === "march" ? marches >= aiMarchLimit : sharedStrategy)) continue;
       return {
         command: { type: "aiAction", factionId, command: flankOrders(aiState, action) },
@@ -258,6 +259,7 @@ function nextCourtOrder(
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   siegeRules = true,
   strategicDecisions = false,
+  battlefieldRules = true,
 ): MonthCommand | null {
   const player = state.playerFactionId;
   const first = progress.advisorStage ?? 0;
@@ -306,12 +308,13 @@ function nextCourtOrder(
     } else if (stage === 1) {
       const cities = Object.values(state.cities).filter((city) => city.factionId === player && city.delegationPolicy !== null);
       const marchCandidates = cities.flatMap((city) => {
-        const best = selectMarch(state, player, city.id, legal, balanceConfig);
+        const best = selectMarch(state, player, city.id, legal, balanceConfig, battlefieldRules);
         if (best === undefined || best.targetCityId === progress.proposedMarchTarget) return [];
         const target = state.cities[best.targetCityId]!;
         const capitalBonus = state.factions[target.factionId]?.capitalCityId === target.id ? 0.5 : 0;
         const focusBonus = directive?.rivalFactionId === target.factionId ? 0.45 : 0;
-        const score = best.troops / Math.max(1_000, target.troops) + capitalBonus + focusBonus + (target.id === rememberedCityId ? 0.3 : 0);
+        const terrainFactor = assessMarchBattlefield(state, best.sourceCityId, best.targetCityId, battlefieldRules).defenseFactor;
+        const score = best.troops / (Math.max(1_000, target.troops) * terrainFactor) + capitalBonus + focusBonus + (target.id === rememberedCityId ? 0.3 : 0);
         return [{ item: best, score }];
       }).sort((a, b) => b.score - a.score || a.item.targetCityId.localeCompare(b.item.targetCityId));
       const selected = marchCandidates.length === 0
@@ -444,11 +447,12 @@ export function nextPlayerBattleCommand(state: GameState): GameCommand | null {
 export function nextOpponentBattleCommand(
   state: GameState,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  battlefieldRules = true,
 ): GameCommand | null {
   if (state.phase !== "battle" || state.battle === null) return null;
   const factionId = state.battle.activeFactionId;
   if (factionId === state.playerFactionId || state.battle.formation?.control === "pending") return null;
-  if (state.battle.formation !== undefined) return chooseFormationCommand(state, factionId, balanceConfig);
+  if (state.battle.formation !== undefined) return chooseFormationCommand(state, factionId, balanceConfig, battlefieldRules);
   const legal = listLegalCommands(state, factionId);
   const hasActed = Object.values(state.battle.units).some((unit) => unit.factionId === factionId && unit.actedThisRound);
   return hasActed ? { type: "endBattleTurn" } : chooseAutomaticBattleCommand(state, factionId, legal, 0);
@@ -457,8 +461,11 @@ export function nextOpponentBattleCommand(
 export function nextRequestedAutoBattleCommand(
   state: GameState,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  battlefieldRules = true,
 ): GameCommand | null {
-  return state.battle?.formation?.control === "automatic" ? nextAutomatedBattleCommand(state, 0, balanceConfig) : null;
+  return state.battle?.formation?.control === "automatic"
+    ? nextAutomatedBattleCommand(state, 0, balanceConfig, battlefieldRules)
+    : null;
 }
 
 function flankOrders(state: GameState, action: FactionActionCommand): FactionActionCommand {
@@ -474,6 +481,7 @@ function chooseFormationCommand(
   state: GameState,
   factionId: FactionId,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  battlefieldRules = true,
 ): GameCommand {
   const battle = state.battle!;
   const formation = battle.formation!;
@@ -501,6 +509,9 @@ function chooseFormationCommand(
     return { type: "retreatBattle" };
   }
 
+  const archetypesActive = battlefieldArchetypesEnabled(state, battlefieldRules);
+  const fortified = formation.stronghold !== undefined;
+  const isPassBattle = archetypesActive && formation.kind === "mountain";
   const tileByKey = new Map(battle.tiles.map((tile) => [coordinateKey(tile.position), tile.terrain]));
   const rawMoves = legal.filter((candidate): candidate is Extract<GameCommand, { type: "moveBattleUnit" }> =>
     candidate.type === "moveBattleUnit");
@@ -513,12 +524,21 @@ function chooseFormationCommand(
   const openObjectiveRing = battle.tiles
     .filter((tile) => hexDistance(tile.position, objective) === 1
       && tile.terrain !== "river"
+      && (!archetypesActive || Number.isFinite(battleTerrainMovementCost(tile.terrain, fortified)))
       && !occupiedKeys.has(coordinateKey(tile.position)))
     .map((tile) => tile.position);
   const attackerAdjacentToObjective = ownUnits.some((unit) => hexDistance(unit.position, objective) <= 1);
   const attackerAdvanceDist = ownUnits.length === 0 ? 0 : Math.min(...ownUnits.map((unit) => hexDistance(unit.position, objective)));
+  const passGateDefender = isPassBattle && factionId === battle.attackerFactionId
+    ? enemies.find((enemy) => isTacticalOutpost(formation, enemy.position))
+    : undefined;
+  const defenderCastleHeld = factionId === battle.defenderFactionId
+    && ownUnits.some((ally) => hexDistance(ally.position, objective) === 0);
   const effectiveTargetCost = (unit: (typeof enemies)[number]): number => {
     const distToObj = hexDistance(unit.position, objective);
+    if (passGateDefender !== undefined && unit.generalId === passGateDefender.generalId && !attackerAdjacentToObjective) {
+      return unit.troops - 1_600 - roundPressure * 1_400;
+    }
     if (skill >= 0.50 && factionId === battle.attackerFactionId) {
       if (distToObj === 0) {
         // High-tier strategists pivot the entire army cleanly onto the objective once threatened.
@@ -545,6 +565,9 @@ function chooseFormationCommand(
     const stronghold = formation.stronghold;
     if (factionId === battle.defenderFactionId && stronghold !== undefined
       && hexDistance(unit.position, stronghold) === 0 && hexDistance(stronghold, objective) <= 2) return [];
+    // A defender already holding the mountain pass gate keeps the choke sealed while the castle holds.
+    if (isPassBattle && factionId === battle.defenderFactionId && defenderCastleHeld
+      && isTacticalOutpost(formation, unit.position)) return [];
 
     if (factionId === battle.attackerFactionId && hexDistance(candidate.destination, objective) === 0) {
       return [{ candidate, score: 4_500 + skill * 2_000 + roundPressure * 3_000 }];
@@ -558,6 +581,12 @@ function chooseFormationCommand(
     // Defenders with tactical skill hold a tight perimeter around the castle instead of charging out onto plains.
     if (factionId === battle.defenderFactionId && remaining > 2 && hexDistance(unit.position, objective) <= 2) {
       return [];
+    }
+    // Non-stronghold defenders proactively seal a vacant forward mountain pass gate before skirmishing.
+    if (isPassBattle && factionId === battle.defenderFactionId && defenderCastleHeld && remaining <= 2
+      && isTacticalOutpost(formation, candidate.destination)) {
+      const attackersWestOfGate = enemies.every((enemy) => enemy.position.q <= candidate.destination.q);
+      return [{ candidate, score: (attackersWestOfGate ? 3_600 : 360) + skill * 800 + unit.troops / 1_000 }];
     }
     const enemyDistBefore = enemies.length === 0 ? 0 : Math.min(...enemies.map((enemy) => hexDistance(unit.position, enemy.position)));
     const enemyDistAfter = enemies.length === 0 ? 0 : Math.min(...enemies.map((enemy) => hexDistance(candidate.destination, enemy.position)));
@@ -592,9 +621,13 @@ function chooseFormationCommand(
         flankBonus = (afterEnv.kind === "surround" ? 950 : afterEnv.kind === "flank" ? 500 : 180) * skill;
       }
     }
+    const gateApproachBonus = passGateDefender !== undefined && !attackerAdjacentToObjective
+      && hexDistance(candidate.destination, passGateDefender.position) === 1
+      ? 140 + skill * 80
+      : 0;
 
-    if (gain < 1 && ringGain < 1 && pathBonus === 0 && flankBonus === 0
-      && !(skill >= 0.55 && factionId === battle.attackerFactionId && enemyGain >= 1)) {
+    if (gain < 1 && ringGain < 1 && pathBonus === 0 && flankBonus === 0 && gateApproachBonus === 0
+      && !((skill >= 0.55 || passGateDefender !== undefined) && factionId === battle.attackerFactionId && enemyGain >= 1)) {
       return [];
     }
     const effectiveGain = Math.max(gain, ringGain * 0.9);
@@ -602,7 +635,7 @@ function chooseFormationCommand(
     const advanceUrgency = factionId === battle.attackerFactionId
       ? (0.5 + 0.65 * skill) * (1 + roundPressure)
       : 0.8;
-    const score = (effectiveGain * 110 + enemyGain * (65 * skill) + spreadBonus - remaining * 12 + pathBonus + outpostBonus + terrainBonus + flankBonus)
+    const score = (effectiveGain * 110 + enemyGain * (65 * skill) + spreadBonus - remaining * 12 + pathBonus + outpostBonus + terrainBonus + flankBonus + gateApproachBonus)
       * advanceUrgency + unit.troops / 1_000;
     return [{ candidate, score }];
   });
@@ -618,6 +651,9 @@ function chooseFormationCommand(
       const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, false);
       const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
       const focusBonus = skill >= 0.60 && primaryTarget?.generalId === target.generalId ? 2_200 * skill : 0;
+      const gateBreachBonus = passGateDefender !== undefined && !attackerAdjacentToObjective && target.generalId === passGateDefender.generalId
+        ? 1_200 + skill * 600 + roundPressure * 1_200
+        : 0;
       // Holding the victory hex wins the siege. Higher skill presses that hex harder
       // and still receives the flank and focus bonuses below.
       // As the round clock runs down the objective and stronghold garrison weigh more,
@@ -631,9 +667,10 @@ function chooseFormationCommand(
       const envelopment = skill >= 0.55 ? analyzeEnvelopment(battle, target.position, factionId) : { kind: "none" as const };
       const envelopmentBonus = envelopment.kind === "surround" ? 900 * skill : envelopment.kind === "flank" ? 450 * skill : 0;
       const unfavorableTrade = skill >= 0.65 && roundPressure < 0.4 && envelopment.kind === "none" && focusBonus === 0
+        && gateBreachBonus === 0
         && hexDistance(target.position, objective) > 0 && target.troops > attacker.troops * 1.25 && target.morale >= 45;
       const tradeMultiplier = unfavorableTrade ? 0.65 : 1;
-      return [{ candidate, score: (expectedDamage + focusBonus + objectivePriority + collapseBonus + envelopmentBonus) * tradeMultiplier }];
+      return [{ candidate, score: (expectedDamage + focusBonus + gateBreachBonus + objectivePriority + collapseBonus + envelopmentBonus) * tradeMultiplier }];
     }
     if (candidate.type === "shootBattleUnit") {
       const attacker = battle.units[candidate.attackerGeneralId]!;
@@ -642,6 +679,9 @@ function chooseFormationCommand(
       const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
       const finishingBlow = expectedDamage >= target.troops * 0.75 || target.morale < 30;
       const focusBonus = skill >= 0.60 && primaryTarget?.generalId === target.generalId ? 1_600 * skill : 0;
+      const gateBreachBonus = passGateDefender !== undefined && !attackerAdjacentToObjective && target.generalId === passGateDefender.generalId
+        ? 900 + skill * 450 + roundPressure * 900
+        : 0;
       const canStepNextToPrimary = moveCandidates.some((entry) =>
         entry.candidate.generalId === candidate.attackerGeneralId
         && hexDistance(entry.candidate.destination, target.position) === 1
@@ -649,6 +689,7 @@ function chooseFormationCommand(
       const shouldAdvance = factionId === battle.attackerFactionId && skill >= 0.55 && !finishingBlow
         && hexDistance(attacker.position, objective) > 1
         && canAdvanceToEngage.has(candidate.attackerGeneralId) && roundPressure < 0.35
+        && (gateBreachBonus === 0 || canStepNextToPrimary)
         && (openObjectiveRing.length > 0 || !primaryOnObjective || primaryTarget?.generalId !== target.generalId || canStepNextToPrimary)
         && expectedDamage < target.troops * 0.40;
       if (shouldAdvance) {
@@ -660,7 +701,7 @@ function chooseFormationCommand(
           ? 250 + skill * 200
           : 0;
       const collapseBonus = finishingBlow ? skill * 1_400 : 0;
-      return [{ candidate, score: expectedDamage + focusBonus + objectivePriority + collapseBonus }];
+      return [{ candidate, score: expectedDamage + focusBonus + gateBreachBonus + objectivePriority + collapseBonus }];
     }
     if (candidate.type === "useBattleTactic" && candidate.tactic === "fire" && candidate.targetGeneralId !== undefined && skill >= 0.45) {
       const target = battle.units[candidate.targetGeneralId]!;
@@ -716,11 +757,12 @@ function nextAutomatedBattleCommand(
   state: GameState,
   index: number,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  battlefieldRules = true,
 ): GameCommand | null {
   if (state.phase !== "battle" || state.battle === null) return null;
   const { activeFactionId, attackerFactionId, formation } = state.battle;
   if (formation !== undefined) return formation.control === "pending"
-    ? { type: "setBattleControl", control: "automatic" } : chooseFormationCommand(state, activeFactionId, balanceConfig);
+    ? { type: "setBattleControl", control: "automatic" } : chooseFormationCommand(state, activeFactionId, balanceConfig, battlefieldRules);
   if (index >= MAX_AUTOMATED_BATTLE_COMMANDS) {
     return activeFactionId === attackerFactionId ? { type: "retreatBattle" } : { type: "endBattleTurn" };
   }
@@ -771,6 +813,7 @@ function chooseAiCityAction(
   cityId: CityId,
   legal: readonly GameCommand[],
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  battlefieldRules = true,
 ): FactionActionCommand | null {
   const city = state.cities[cityId];
   if (city === undefined || city.factionId !== factionId || city.actedThisTurn || city.delegationPolicy !== null) {
@@ -814,7 +857,7 @@ function chooseAiCityAction(
       action.type === "recruitTroops" && action.cityId === cityId && action.count === 2_000);
     if (reserve !== undefined) return reserve;
   }
-  const march = selectMarch(state, factionId, cityId, legal, balanceConfig);
+  const march = selectMarch(state, factionId, cityId, legal, balanceConfig, battlefieldRules);
   if (march !== undefined) return march;
 
   if (canSustainRecruit && city.troops < (realm && pressure === 0 ? aiInteriorCap : aiFrontierCap)) {
@@ -852,13 +895,18 @@ function chooseAiCityAction(
 }
 
 /** Returns the deterministic force estimates used when the advisor evaluates a march. */
-export function estimateMarchStrength(state: GameState, order: Extract<AdvisorDecisionOrder, { type: "march" }>) {
+export function estimateMarchStrength(
+  state: GameState,
+  order: Extract<AdvisorDecisionOrder, { type: "march" }>,
+  battlefieldRules = true,
+) {
   const city = state.cities[order.sourceCityId];
   const target = state.cities[order.targetCityId];
   const general = state.generals[order.generalId];
   if (city === undefined || target === undefined || general === undefined) return null;
+  const defenseFactor = assessMarchBattlefield(state, order.sourceCityId, order.targetCityId, battlefieldRules).defenseFactor;
   const attack = order.troops * trainingDamageMultiplier(city.training) * (city.morale + 100) * (general.stats.might + 100);
-  const defense = Math.max(1, target.troops) * trainingDamageMultiplier(target.training) * (target.morale + 100) * 195;
+  const defense = Math.max(1, target.troops) * trainingDamageMultiplier(target.training) * (target.morale + 100) * 195 * defenseFactor;
   return { attack, defense };
 }
 
@@ -868,6 +916,7 @@ function selectMarch(
   cityId: CityId,
   legal: readonly GameCommand[],
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  battlefieldRules = true,
 ) {
   const city = state.cities[cityId]!;
   const realm = state.campaignRules.strategy === "realm";
@@ -934,7 +983,7 @@ function selectMarch(
       ? 1 + 0.04 * availableWingCount * decisionProfile.tacticalSkill
       : 1;
     const unsuppliedBonus = target.isSupplied ? 1 : 1 + 0.12 * decisionProfile.tacticalSkill;
-    const { attack, defense } = estimateMarchStrength(state, command)!;
+    const { attack, defense } = estimateMarchStrength(state, command, battlefieldRules)!;
     const rawRatio = attack / (attack + defense);
     // Common safety filter blocks suicidal attacks even at low intellect.
     if (rawRatio < 0.415) return [];

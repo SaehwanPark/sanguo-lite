@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DIPLOMACY_COST, estimateMarchFoodCost, planStrategyPolicy, previewGeneralRecruitment, previewNegotiation, strategyAdvisor } from "../../core/src/game.js";
 import { estimateMarchStrength } from "../../core/src/automation.js";
+import { assessMarchBattlefield } from "../../core/src/battle-map.js";
 import { assessStrategyPolicies } from "../../core/src/strategy.js";
 import type { StepGameOptions } from "../../core/src/game.js";
 import { strategistEligible } from "../../core/src/advisor-court.js";
 import { recaptureTarget } from "../../core/src/recapture-memory.js";
 import type { AdvisorDecisionOrder, AdvisorStyle, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
 import { advisorStyleLabels, describeCourtDirective, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
+import { battlefieldArchetypeLabel } from "./BattleDeployment.js";
 import { CourtDirectiveEditor } from "./CourtDirectiveEditor.js";
 
 const number = new Intl.NumberFormat("ko-KR");
@@ -172,15 +174,26 @@ export function describeAdvisorDecision(current: GameState, order: AdvisorDecisi
     case "march": {
       const source = state.cities[order.sourceCityId];
       const target = state.cities[order.targetCityId];
-      const estimate = estimateMarchStrength(state, order);
+      const battlefieldRules = rules.battlefieldRules !== false;
+      const assessment = assessMarchBattlefield(state, order.sourceCityId, order.targetCityId, battlefieldRules);
+      const terrainLabel = battlefieldArchetypeLabel(assessment.kind, state.campaignRules.battlefieldArchetypes !== undefined && battlefieldRules);
+      const estimate = estimateMarchStrength(state, order, battlefieldRules);
       const remembered = recaptureTarget(state)?.cityId === order.targetCityId ? "최근 잃은 거점의 탈환 · " : "";
       const committedFromSource = order.troops - (order.reinforcements?.reduce((sum, entry) => sum + entry.troops, 0) ?? 0);
+      const bypassNames = assessment.alternateRoutes
+        .map((route) => `${state.cities[route.sourceCityId]?.name ?? route.sourceCityId}(${battlefieldArchetypeLabel(route.kind, true)})`)
+        .join(" · ");
+      const chokepointNote = assessment.isChokepoint
+        ? bypassNames.length > 0
+          ? ` ${terrainLabel} 요충지로 수비가 유리합니다(우회로: ${bypassNames}).`
+          : ` ${terrainLabel} 요충지로 정면 돌파 시 수비가 유리합니다.`
+        : "";
       return {
         order: `${source?.name} → ${target?.name} · ${number.format(order.troops)}명 출진`,
-        reason: `${remembered}적 주둔 병력 ${number.format(target?.troops ?? 0)}명${estimate === null || intellect < 90 ? "" : ` · 관측 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`}`,
+        reason: `${remembered}${assessment.isChokepoint ? `${terrainLabel} · ` : ""}적 주둔 병력 ${number.format(target?.troops ?? 0)}명${estimate === null || intellect < 90 ? "" : ` · 관측 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`}`,
         cost: `군량 ${number.format(estimateMarchFoodCost(state, order.sourceCityId, order.targetCityId, order.troops, rules.simulationModelingRules !== false))} · 출진 도시 행동력`,
         approved: `${target?.name ?? "상대 거점"}을 확보하기 위해 출진합니다.`,
-        risk: `${source?.name ?? "출진 도시"}에 주둔 ${number.format(Math.max(0, (source?.troops ?? 0) - committedFromSource))}명이 남습니다. 교전에서 병력을 잃을 수 있습니다.`,
+        risk: `${source?.name ?? "출진 도시"}에 주둔 ${number.format(Math.max(0, (source?.troops ?? 0) - committedFromSource))}명이 남습니다.${chokepointNote} 교전에서 병력을 잃을 수 있습니다.`,
         declined: "제안한 도시에 출진하지 않고 나머지 월 명령을 검토합니다.",
       };
     }

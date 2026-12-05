@@ -15,7 +15,7 @@ const player = "fac_cao";
 test("a committed loss survives a compact restore and MCP audit under the opt-in rules", async () => {
   const campaign = catalog.get("scen_guandu_realm_200");
   const { sessionId } = manager.createSession(campaign.scenario.id, 809, player).value;
-  for (let step = 0; step < 4; step += 1) {
+  for (let step = 0; step < 5; step += 1) {
     const state = manager.getGameState(sessionId).value;
     const result = state.phase === "event"
       ? manager.applyCommand(sessionId, manager.listLegalCommands(sessionId, player).value[0])

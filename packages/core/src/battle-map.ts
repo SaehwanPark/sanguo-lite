@@ -1,8 +1,102 @@
-import type { BattleState, BattleTerrain, BattleUnit, FactionId, FormationBattle, GameCommand, GameState, GeneralId, HexCoordinate } from "./model.js";
+import type { BattlefieldKind, BattleState, BattleTerrain, BattleTile, BattleUnit, CityId, FactionId, FormationBattle, GameCommand, GameState, GeneralId, HexCoordinate } from "./model.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 
 type BattleMove = Extract<GameCommand, { type: "moveBattleUnit" }>;
 export type EnvelopmentKind = "none" | "flank" | "surround";
+
+export interface MarchBattlefieldAssessment {
+  readonly kind: BattlefieldKind;
+  readonly defenseFactor: number;
+  readonly isChokepoint: boolean;
+  readonly alternateRoutes: readonly {
+    readonly sourceCityId: CityId;
+    readonly kind: BattlefieldKind;
+    readonly defenseFactor: number;
+  }[];
+}
+
+/** Returns true when P1 battlefield archetype rules are active for the campaign state. */
+export function battlefieldArchetypesEnabled(state: GameState, battlefieldRules = true): boolean {
+  return battlefieldRules && state.campaignRules.battlefieldArchetypes !== undefined;
+}
+
+/** Resolves the battlefield archetype configured for the road connecting two cities. */
+export function battlefieldKindForRoad(state: GameState, sourceCityId: CityId, targetCityId: CityId): BattlefieldKind {
+  return state.campaignRules.tactics?.roadKinds[[sourceCityId, targetCityId].sort().join(":")] ?? "plain";
+}
+
+/** Returns the strategic march defense multiplier for a battlefield archetype. */
+export function marchDefenseFactorForKind(kind: BattlefieldKind, battlefieldRules = true): number {
+  return battlefieldRules ? MODELING_CONFIG.combat.geopolitics.marchDefenseFactor[kind] : 1;
+}
+
+/**
+ * Evaluates battlefield chokepoint difficulty and flatter friendly bypass routes for a march.
+ * Uses only public map road topology and cities owned by the marching faction.
+ */
+export function assessMarchBattlefield(
+  state: GameState,
+  sourceCityId: CityId,
+  targetCityId: CityId,
+  battlefieldRules = true,
+): MarchBattlefieldAssessment {
+  const kind = battlefieldKindForRoad(state, sourceCityId, targetCityId);
+  const active = battlefieldArchetypesEnabled(state, battlefieldRules);
+  const defenseFactor = marchDefenseFactorForKind(kind, active);
+  const sourceFactionId = state.cities[sourceCityId]?.factionId;
+  const target = state.cities[targetCityId];
+  const alternateRoutes = !active || sourceFactionId === undefined || target === undefined
+    ? []
+    : target.adjacentCityIds
+      .filter((neighborId) => neighborId !== sourceCityId && state.cities[neighborId]?.factionId === sourceFactionId)
+      .map((neighborId) => {
+        const altKind = battlefieldKindForRoad(state, neighborId, targetCityId);
+        return {
+          sourceCityId: neighborId,
+          kind: altKind,
+          defenseFactor: marchDefenseFactorForKind(altKind, true),
+        };
+      })
+      .filter((route) => route.defenseFactor < defenseFactor)
+      .sort((left, right) => left.defenseFactor - right.defenseFactor || left.sourceCityId.localeCompare(right.sourceCityId));
+  return {
+    kind,
+    defenseFactor,
+    isChokepoint: active && defenseFactor > 1,
+    alternateRoutes,
+  };
+}
+
+/** Checks whether a passable tile path exists between two hex coordinates under battle terrain rules. */
+export function battlefieldHasPassableRoute(
+  tiles: readonly BattleTile[],
+  from: HexCoordinate,
+  to: HexCoordinate,
+  fortified: boolean,
+): boolean {
+  const passable = new Set(
+    tiles
+      .filter((tile) => Number.isFinite(battleTerrainMovementCost(tile.terrain, fortified)))
+      .map((tile) => coordinateKey(tile.position)),
+  );
+  const startKey = coordinateKey(from);
+  const targetKey = coordinateKey(to);
+  if (!passable.has(startKey) || !passable.has(targetKey)) return false;
+  if (startKey === targetKey) return true;
+  const visited = new Set<string>([startKey]);
+  const queue: HexCoordinate[] = [from];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const next of adjacentHexes(current)) {
+      const key = coordinateKey(next);
+      if (key === targetKey) return true;
+      if (!passable.has(key) || visited.has(key)) continue;
+      visited.add(key);
+      queue.push(next);
+    }
+  }
+  return false;
+}
 
 /** Returns the victory objective tile (main castle) for a formation battle. */
 export function findVictoryObjective(formation: FormationBattle | undefined): HexCoordinate | undefined {

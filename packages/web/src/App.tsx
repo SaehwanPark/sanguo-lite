@@ -53,7 +53,8 @@ import { CampaignTitle, difficultyLabels } from "./CampaignTitle.js";
 import { RealmFronts } from "./RealmFronts.js";
 import { StrategyBriefing } from "./StrategyBriefing.js";
 import { RecruitmentPanel } from "./RecruitmentPanel.js";
-import { BattleDeployment, battlefieldLabels } from "./BattleDeployment.js";
+import { BattleDeployment, battlefieldArchetypeLabel } from "./BattleDeployment.js";
+import { assessMarchBattlefield } from "../../core/src/battle-map.js";
 import { BattleSummaryModal } from "./BattleSummaryModal.js";
 import { battlePlayback, confirmBattleReport, restoreBattleReport, type BattleReport } from "./battle-watch.js";
 import {
@@ -646,6 +647,7 @@ export function App() {
     uiBlocked,
   });
   const siegeRules = session?.replay === undefined ? true : siegeRulesActive(session.replay.simulationModelingRulesVersion);
+  const battlefieldRules = session?.replay === undefined ? true : session.replay.battlefieldRulesVersion === 1;
   const legalCommands = useMemo(() => state === null || pageMode === "audit"
     ? [] : listLegalCommands(state, state.phase === "battle" ? state.battle?.activeFactionId ?? state.playerFactionId : state.playerFactionId, siegeRules),
   [state, pageMode, siegeRules]);
@@ -1570,6 +1572,7 @@ export function App() {
                         openAudit={openAudit}
                         delegation={delegationView}
                         siegeRules={siegeRules}
+                        battlefieldRules={battlefieldRules}
                       />}
         </aside>
       </main>
@@ -2148,7 +2151,7 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
   );
 }
 
-function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, firstCommand, remainingDirectCityCount, nextActionCity, nextOtherActionCity, generalId, legal, recruitCount, onRecruitCount, apply, saveReplay, downloadReplay, savedReplay, openAudit, delegation, siegeRules = true }: {
+function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, firstCommand, remainingDirectCityCount, nextActionCity, nextOtherActionCity, generalId, legal, recruitCount, onRecruitCount, apply, saveReplay, downloadReplay, savedReplay, openAudit, delegation, siegeRules = true, battlefieldRules = true }: {
   state: GameState;
   cityId: CityId | undefined;
   onSelectCity: (cityId: CityId) => void;
@@ -2169,6 +2172,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
   openAudit: (replay: ReplayDocument) => void;
   delegation: AdvisorDelegationView | null;
   siegeRules?: boolean;
+  battlefieldRules?: boolean;
 }) {
   const city = cityId === undefined ? undefined : state.cities[cityId];
   const owner = city === undefined ? undefined : state.factions[city.factionId];
@@ -2238,8 +2242,13 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
     : { ...soloMarch, wings: orderedWings.map(({ id: generalId }) => ({ generalId, troops: share })) };
   const marchError = marchCommand === null ? null : validateCommand(state, marchCommand, { siegeRules });
   const marchLegal = marchCommand !== null && marchError === null;
+  const archetypesActive = battlefieldRules !== false && state.campaignRules.battlefieldArchetypes !== undefined;
   const terrain = city === undefined || marchTarget === undefined ? undefined
     : tactics?.roadKinds[[city.id, marchTarget.id].sort().join(":")];
+  const marchAssessment = city === undefined || marchTarget === undefined
+    ? null
+    : assessMarchBattlefield(state, city.id, marchTarget.id, battlefieldRules !== false);
+  const marchTerrainLabel = terrain === undefined ? "평야" : battlefieldArchetypeLabel(terrain, archetypesActive);
   const marchUnavailableReason = marchLegal
     ? undefined
     : actionPointsReason(city, "march", marchCount) ?? cityActionReason ?? (marchCommanders.length === 0 ? "이번 달 지휘 장수 행동 완료 · 다음 달 가능." : undefined)
@@ -2284,7 +2293,14 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
       {marchTarget !== undefined && marchCount > 0 && marchTarget.troops > marchCount * 2 && <p className="march-risk-warning" role="status">수비 병력이 출진 병력의 두 배를 넘습니다. 출진 병력을 확인하세요.</p>}
       <div className="march-select-row">
         <label className="compact-select"><span>목표 도시</span><select value={marchTarget?.id ?? ""} onChange={(event) => setMarchTargetCityId(event.currentTarget.value as CityId)} data-testid="march-target">
-          {marchTargets.map((targetCity) => <option value={targetCity.id}>{targetCity.name} · {formatNumber(targetCity.troops)}명</option>)}
+          {marchTargets.map((targetCity) => {
+            const targetRoadKind = city === undefined || tactics === undefined ? undefined
+              : tactics.roadKinds[[city.id, targetCity.id].sort().join(":")];
+            const targetRoadText = archetypesActive && targetRoadKind !== undefined
+              ? ` · ${battlefieldArchetypeLabel(targetRoadKind, true)}`
+              : "";
+            return <option value={targetCity.id}>{targetCity.name} · {formatNumber(targetCity.troops)}명{targetRoadText}</option>;
+          })}
         </select></label>
         <label className="compact-select"><span>지휘 장수</span><select value={marchCommander?.id ?? ""} onChange={(event) => setMarchCommanderId(event.currentTarget.value as GeneralId)} data-testid="march-general">
           {marchCommanders.map((commander) => <option value={commander.id}>{commander.name}</option>)}
@@ -2299,7 +2315,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
         </button>
       </div>
       {tactics !== undefined && <div className="formation-controls">
-        <span>{terrain === undefined ? "평야" : battlefieldLabels[terrain]} · 주력 {formatNumber(marchCount - share * orderedWings.length)}명</span>
+        <span><strong className={`march-battlefield-badge ${marchAssessment?.isChokepoint ? "is-chokepoint" : ""}`} data-testid="march-battlefield-badge" data-terrain={terrain ?? "plain"}>{marchTerrainLabel}</strong> · 주력 {formatNumber(marchCount - share * orderedWings.length)}명</span>
         {wingOfficers.map((general) => {
           const assigned = orderedWings.some(({ id }) => id === general.id);
           return <label key={general.id}><input type="checkbox" checked={assigned}
@@ -2308,6 +2324,14 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
             }} /> {general.name}{assigned ? ` · 지원 ${formatNumber(share)}명` : " 지원"}</label>;
         })}
       </div>}
+      {marchAssessment?.isChokepoint && (
+        <p className="march-terrain-risk" data-testid="march-terrain-risk" data-terrain={marchAssessment.kind} role="status">
+          {marchTerrainLabel} 요충지 — 좁은 관문 돌파 시 수비 방어 유리.{" "}
+          {marchAssessment.alternateRoutes.length > 0
+            ? `우회로: ${marchAssessment.alternateRoutes.map((route) => `${state.cities[route.sourceCityId]?.name ?? route.sourceCityId}(${battlefieldArchetypeLabel(route.kind, true)})`).join(" · ")}.`
+            : "충분한 병력 우세 또는 인접 집결을 권장합니다."}
+        </p>
+      )}
       {city !== undefined && marchTarget !== undefined && marchCount > 0 && (
         <div className="march-force-preview" data-testid="march-force-preview" aria-label="출진 병력 비교">
           <div><small>출진</small><strong>{formatNumber(marchCount)}명</strong></div>

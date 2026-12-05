@@ -114,6 +114,7 @@ export class GameSessionManager {
       nestedCommandRulesVersion: 1,
       strategicDecisionsRulesVersion: 1,
       recaptureMemoryRulesVersion: 1,
+      battlefieldRulesVersion: 1,
       ...(state.supplyEconomyRulesVersion === 1 ? { supplyEconomyRulesVersion: 1 as const } : {}),
       commands: [],
       domainEvents: [],
@@ -237,7 +238,10 @@ export class GameSessionManager {
   }
 
   private nextTacticalCommand(session: GameSession): GameCommand | null {
-    return nextRequestedAutoBattleCommand(session.state) ?? nextPlayerBattleCommand(session.state) ?? nextOpponentBattleCommand(session.state);
+    const battlefieldRules = session.replay.battlefieldRulesVersion === 1;
+    return nextRequestedAutoBattleCommand(session.state, undefined, battlefieldRules)
+      ?? nextPlayerBattleCommand(session.state)
+      ?? nextOpponentBattleCommand(session.state, undefined, battlefieldRules);
   }
 
   private recordCommand(session: GameSession, command: GameCommand): AppliedCommand {
@@ -265,7 +269,7 @@ export class GameSessionManager {
     let applied: AppliedCommand | null = null;
     while (progress !== null) {
       const next = nextMonthCommand(session.state, progress, undefined, siegeRulesActive(session.replay.simulationModelingRulesVersion),
-        session.replay.strategicDecisionsRulesVersion === 1);
+        session.replay.strategicDecisionsRulesVersion === 1, session.replay.battlefieldRulesVersion === 1);
       if (next === null) break;
       applied = this.recordCommand(session, next.command);
       if (!applied.outcome.ok) {
@@ -538,6 +542,7 @@ const replaySchema = z.object({
   supplyEconomyRulesVersion: z.literal(1).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
   recaptureMemoryRulesVersion: z.literal(1).optional(),
+  battlefieldRulesVersion: z.literal(1).optional(),
   advisorBalanceRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   commands: z.array(z.object({
     index: z.number().int().nonnegative(),

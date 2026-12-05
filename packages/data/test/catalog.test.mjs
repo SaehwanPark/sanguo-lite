@@ -39,7 +39,8 @@ test("the world map has 40 distinct playable positions and the same rules in the
 });
 
 test("a scheduled free general appears and a chosen envoy and terms replay identically in browser and MCP", async () => {
-  const prior = (await readCampaignCatalog()).get("scen_guandu_realm_200").previousRules.at(-1);
+  const prior = (await readCampaignCatalog()).get("scen_guandu_realm_200").previousRules.find(({ scenario }) =>
+    scenario.campaignRules.advisorStyles !== undefined && scenario.campaignRules.advisorCourt === undefined);
   const { scenario, source } = prior;
   const manager = new GameSessionManager(new Map([[scenario.id, { scenario, digest: createHash("sha256").update(source).digest("hex") }]]));
   const created = manager.createSession(scenario.id, 2400, "fac_cao");
