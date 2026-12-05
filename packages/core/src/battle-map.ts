@@ -20,14 +20,25 @@ export function battlefieldArchetypesEnabled(state: GameState, battlefieldRules 
   return battlefieldRules && state.campaignRules.battlefieldArchetypes !== undefined;
 }
 
+/** Returns true when P1-1B river crossing archetype rules are active for the campaign state. */
+export function crossingArchetypeActive(state: GameState, battlefieldRules = true): boolean {
+  return battlefieldRules && state.campaignRules.battlefieldArchetypes === "archetypes-v2";
+}
+
 /** Resolves the battlefield archetype configured for the road connecting two cities. */
 export function battlefieldKindForRoad(state: GameState, sourceCityId: CityId, targetCityId: CityId): BattlefieldKind {
   return state.campaignRules.tactics?.roadKinds[[sourceCityId, targetCityId].sort().join(":")] ?? "plain";
 }
 
-/** Returns the strategic march defense multiplier for a battlefield archetype. */
-export function marchDefenseFactorForKind(kind: BattlefieldKind, battlefieldRules = true): number {
-  return battlefieldRules ? MODELING_CONFIG.combat.geopolitics.marchDefenseFactor[kind] : 1;
+/** Returns the strategic march defense multiplier for a battlefield archetype under the active campaign rules. */
+export function marchDefenseFactorForKind(
+  kind: BattlefieldKind,
+  battlefieldRules = true,
+  crossingActive = battlefieldRules,
+): number {
+  if (!battlefieldRules) return 1;
+  if (kind === "crossing" && !crossingActive) return 1;
+  return MODELING_CONFIG.combat.geopolitics.marchDefenseFactor[kind];
 }
 
 /**
@@ -42,7 +53,8 @@ export function assessMarchBattlefield(
 ): MarchBattlefieldAssessment {
   const kind = battlefieldKindForRoad(state, sourceCityId, targetCityId);
   const active = battlefieldArchetypesEnabled(state, battlefieldRules);
-  const defenseFactor = marchDefenseFactorForKind(kind, active);
+  const crossingActive = crossingArchetypeActive(state, battlefieldRules);
+  const defenseFactor = marchDefenseFactorForKind(kind, active, crossingActive);
   const sourceFactionId = state.cities[sourceCityId]?.factionId;
   const target = state.cities[targetCityId];
   const alternateRoutes = !active || sourceFactionId === undefined || target === undefined
@@ -54,7 +66,7 @@ export function assessMarchBattlefield(
         return {
           sourceCityId: neighborId,
           kind: altKind,
-          defenseFactor: marchDefenseFactorForKind(altKind, true),
+          defenseFactor: marchDefenseFactorForKind(altKind, true, crossingActive),
         };
       })
       .filter((route) => route.defenseFactor < defenseFactor)

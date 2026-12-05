@@ -193,9 +193,13 @@
 .road-chokepoint-badge { pointer-events: none; }
 .road-chokepoint-badge circle { fill: #261f16; fill-opacity: .92; stroke: #e0bc81; stroke-width: 1.8; }
 .road-chokepoint-badge text { fill: #f5dfb2; font-size: 15px; font-weight: 700; text-anchor: middle; }
+.road-chokepoint-crossing circle { fill: #152b34; stroke: #7cc0cf; }
+.road-chokepoint-crossing text { fill: #d8f4fa; }
 .march-battlefield-badge { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #1d292f; border: 1px solid #3f5258; color: var(--gold-bright); font-weight: 600; }
 .march-battlefield-badge.is-chokepoint { background: #332515; border-color: #c99d58; color: #f6dfb2; }
+.march-battlefield-badge.is-chokepoint[data-terrain="crossing"] { background: #152d36; border-color: #6ab2c2; color: #d4f2f8; }
 .march-terrain-risk { margin: 6px 0 8px; padding: 6px 8px; border-radius: 5px; background: rgba(201, 157, 88, 0.12); border: 1px solid rgba(201, 157, 88, 0.42); color: #f1d8aa; font-size: var(--text-support); line-height: 1.45; }
+.march-terrain-risk[data-terrain="crossing"] { background: rgba(106, 178, 194, 0.13); border-color: rgba(106, 178, 194, 0.45); color: #cdeef5; }
 .capital-mark { fill: #f7ecd7; stroke: #121b20; stroke-width: 1.5; }
 @media (max-width: 750px) {
   .title-grid { grid-template-columns: 1fr; }

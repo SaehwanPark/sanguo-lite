@@ -175,18 +175,21 @@ export function describeAdvisorDecision(current: GameState, order: AdvisorDecisi
       const source = state.cities[order.sourceCityId];
       const target = state.cities[order.targetCityId];
       const battlefieldRules = rules.battlefieldRules !== false;
+      const crossingActive = battlefieldRules && state.campaignRules.battlefieldArchetypes === "archetypes-v2";
       const assessment = assessMarchBattlefield(state, order.sourceCityId, order.targetCityId, battlefieldRules);
-      const terrainLabel = battlefieldArchetypeLabel(assessment.kind, state.campaignRules.battlefieldArchetypes !== undefined && battlefieldRules);
+      const terrainLabel = battlefieldArchetypeLabel(assessment.kind, state.campaignRules.battlefieldArchetypes !== undefined && battlefieldRules, crossingActive);
       const estimate = estimateMarchStrength(state, order, battlefieldRules);
       const remembered = recaptureTarget(state)?.cityId === order.targetCityId ? "최근 잃은 거점의 탈환 · " : "";
       const committedFromSource = order.troops - (order.reinforcements?.reduce((sum, entry) => sum + entry.troops, 0) ?? 0);
       const bypassNames = assessment.alternateRoutes
-        .map((route) => `${state.cities[route.sourceCityId]?.name ?? route.sourceCityId}(${battlefieldArchetypeLabel(route.kind, true)})`)
+        .map((route) => `${state.cities[route.sourceCityId]?.name ?? route.sourceCityId}(${battlefieldArchetypeLabel(route.kind, true, crossingActive)})`)
         .join(" · ");
       const chokepointNote = assessment.isChokepoint
         ? bypassNames.length > 0
           ? ` ${terrainLabel} 요충지로 수비가 유리합니다(우회로: ${bypassNames}).`
-          : ` ${terrainLabel} 요충지로 정면 돌파 시 수비가 유리합니다.`
+          : assessment.kind === "crossing"
+            ? ` ${terrainLabel} 요충지로 도하 중 원거리·화계 피해가 커 수비가 유리합니다.`
+            : ` ${terrainLabel} 요충지로 정면 돌파 시 수비가 유리합니다.`
         : "";
       return {
         order: `${source?.name} → ${target?.name} · ${number.format(order.troops)}명 출진`,

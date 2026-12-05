@@ -4,8 +4,13 @@ import type { BattlefieldKind, BattleControl, GeneralId, GameCommand, GameState 
 
 export const battlefieldLabels = { plain: "평야", mountain: "산지", crossing: "도하", fortress: "성채" } as const;
 
-export function battlefieldArchetypeLabel(kind: BattlefieldKind, archetypesActive: boolean): string {
+export function battlefieldArchetypeLabel(
+  kind: BattlefieldKind,
+  archetypesActive: boolean,
+  crossingActive = false,
+): string {
   if (archetypesActive && kind === "mountain") return "관문·협곡";
+  if (crossingActive && kind === "crossing") return "수전·도하";
   return battlefieldLabels[kind];
 }
 
@@ -13,6 +18,7 @@ export function BattleDeployment({ state, apply, attritionEnabled }: { state: Ga
   const battle = state.battle!;
   const { kind, stronghold } = battle.formation!;
   const archetypesActive = state.campaignRules.battlefieldArchetypes !== undefined;
+  const crossingActive = state.campaignRules.battlefieldArchetypes === "archetypes-v2";
   const playerDefends = state.playerFactionId === battle.defenderFactionId;
   const units = Object.values(battle.units);
   const maxDefenders = Math.min(3, Math.max(1, Math.floor(battle.initialDefenderTroops / 1_000)));
@@ -26,7 +32,7 @@ export function BattleDeployment({ state, apply, attritionEnabled }: { state: Ga
   });
   const share = Math.floor(battle.initialDefenderTroops / Math.max(1, defenders.length));
   return <section className="context-content" data-testid="battle-deployment">
-    <p className="eyebrow">{playerDefends ? "수비전" : "출진"} · {battlefieldArchetypeLabel(kind, archetypesActive)}</p>
+    <p className="eyebrow">{playerDefends ? "수비전" : "출진"} · {battlefieldArchetypeLabel(kind, archetypesActive, crossingActive)}</p>
     <h3>{state.cities[battle.targetCityId]?.name} 전투 편성</h3>
     <p className="panel-copy">승리 조건: 적 부대 전멸 또는 수비 측 본성 점령(1라운드 유지). 전술 거점은 엄폐·사기 효과를 제공합니다. {defenseRuleCopy} {attritionEnabled && attritionRuleCopy}</p>
     <div className="deployment-armies" aria-label="공격과 수비 병력">
@@ -49,7 +55,7 @@ export function BattleDeployment({ state, apply, attritionEnabled }: { state: Ga
           </li>)}</ul>
       </div>
     </div>
-    <p className="muted-note">{battle.initialAttackerTroops > battle.initialDefenderTroops ? "공격군 병력 우세" : battle.initialAttackerTroops === battle.initialDefenderTroops ? "양군 병력 대등" : "수비군 병력 우세"} · {kind === "fortress" ? "성채는 공격 피해를 줄입니다." : kind === "crossing" ? "강에서는 이동 비용이 늘어납니다." : kind === "mountain" ? archetypesActive ? "능선이 전장을 가로막고 중앙 관문 거점만 열려 있어 정면 포위가 어렵습니다. 관문을 돌파하거나 우회·집결을 준비해야 합니다." : stronghold === undefined ? "산지에서는 이동이 느리고 엄폐가 유리합니다." : "산지는 통과할 수 없어 길목 확보가 중요합니다." : "이동으로 거점을 선점할 수 있습니다."}</p>
+    <p className="muted-note">{battle.initialAttackerTroops > battle.initialDefenderTroops ? "공격군 병력 우세" : battle.initialAttackerTroops === battle.initialDefenderTroops ? "양군 병력 대등" : "수비군 병력 우세"} · {kind === "fortress" ? "성채는 공격 피해를 줄입니다." : kind === "crossing" ? crossingActive ? "강을 건너는 동안 이동 비용이 늘고, 강 위 부대는 원거리(+18%)·화계(+20%) 피해가 커집니다. 동쪽 교두보 거점을 돌파하거나 우회·집결을 준비해야 합니다." : "강에서는 이동 비용이 늘어납니다." : kind === "mountain" ? archetypesActive ? "능선이 전장을 가로막고 중앙 관문 거점만 열려 있어 정면 포위가 어렵습니다. 관문을 돌파하거나 우회·집결을 준비해야 합니다." : stronghold === undefined ? "산지에서는 이동이 느리고 엄폐가 유리합니다." : "산지는 통과할 수 없어 길목 확보가 중요합니다." : "이동으로 거점을 선점할 수 있습니다."}</p>
     {stronghold !== undefined && <p className="muted-note">수비 주력은 수비 성에 배치됩니다. 수비군은 성에서 받는 공격 피해가 줄고 라운드마다 사기를 5 회복합니다.</p>}
     <p className="muted-note">{playerDefends ? "출전 장수에게 수비 병력을 균등 배분합니다." : "전장 전투와 주둔 병력 손실은 점령 후에도 반영됩니다."} 자동 해결 시 같은 전장 규칙으로 양측이 지휘합니다.</p>
     <div className="replace-actions">

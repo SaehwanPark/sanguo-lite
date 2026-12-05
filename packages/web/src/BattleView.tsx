@@ -129,7 +129,7 @@ export function BattleMap({ advice, state, attritionEnabled, playerColor, select
 
   return (
     <div className="battle-map-wrap" data-testid="battle-map" data-state={isActivePlayer ? "player-turn" : "opponent-turn"} onKeyDown={(event) => { if (event.key === "Escape") onCancelTarget(); }}>
-      <div className="battle-map-meta"><div><span className="battle-round">{String(battle.round).padStart(2, "0")}</span><span><small>ROUND</small><strong>{battle.formation === undefined ? "전술 라운드" : `${battlefieldArchetypeLabel(battle.formation.kind, state.campaignRules.battlefieldArchetypes !== undefined)} · ${battle.round}/${FORMATION_ROUND_LIMIT}`}</strong></span></div><div className="battle-frontline"><span>{state.cities[battle.sourceCityId]?.name ?? "출진지"}</span><i /><span>{state.cities[battle.targetCityId]?.name ?? "전장"}</span></div><span className={`state-pill ${isActivePlayer ? "ready" : "muted"}`}>{isActivePlayer ? "아군 차례" : "상대 차례"}</span></div>
+      <div className="battle-map-meta"><div><span className="battle-round">{String(battle.round).padStart(2, "0")}</span><span><small>ROUND</small><strong>{battle.formation === undefined ? "전술 라운드" : `${battlefieldArchetypeLabel(battle.formation.kind, state.campaignRules.battlefieldArchetypes !== undefined, state.campaignRules.battlefieldArchetypes === "archetypes-v2")} · ${battle.round}/${FORMATION_ROUND_LIMIT}`}</strong></span></div><div className="battle-frontline"><span>{state.cities[battle.sourceCityId]?.name ?? "출진지"}</span><i /><span>{state.cities[battle.targetCityId]?.name ?? "전장"}</span></div><span className={`state-pill ${isActivePlayer ? "ready" : "muted"}`}>{isActivePlayer ? "아군 차례" : "상대 차례"}</span></div>
       <div className="battle-victory-bar" data-testid="battle-victory-condition">
         <strong>적 전멸 또는 본성 점령</strong>
         {attrition !== null
@@ -154,13 +154,17 @@ export function BattleMap({ advice, state, attritionEnabled, playerColor, select
           const isFocused = isFire || isRecommended || inspectedHex === key;
           const isAvailable = isMove || candidate !== undefined || isObjective || isOutpost || isStronghold;
           const terrainName = battleTerrainName(tile.terrain, fortified);
-          const terrainDetail = battleTerrainDetails(tile.terrain, fortified);
+          const crossingActive = state.campaignRules.battlefieldArchetypes === "archetypes-v2" && battle.formation?.kind === "crossing";
+          const terrainDetail = battleTerrainDetails(tile.terrain, fortified, crossingActive);
           const isPassGate = isOutpost && state.campaignRules.battlefieldArchetypes !== undefined && battle.formation?.kind === "mountain";
-          const siteName = isObjective ? "본성 · 점령 시 승리" : isPassGate ? "관문 거점 · 엄폐·사기 +3" : isOutpost ? "전술 거점 · 엄폐·사기 +3" : isStronghold ? "수비 성" : null;
+          const isBridgehead = isOutpost && crossingActive;
+          const siteName = isObjective ? "본성 · 점령 시 승리" : isPassGate ? "관문 거점 · 엄폐·사기 +3" : isBridgehead ? "교두보 거점 · 엄폐·사기 +3" : isOutpost ? "전술 거점 · 엄폐·사기 +3" : isStronghold ? "수비 성" : null;
           const tileLabel = isObjective
             ? (occupied ? `본성 · ${terrainName}` : "본성 · 점령 시 승리")
             : isPassGate
               ? "관문 거점"
+              : isBridgehead
+                ? "교두보 거점"
               : isOutpost
                 ? "전술 거점"
                 : isStronghold

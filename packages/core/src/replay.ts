@@ -49,7 +49,7 @@ export interface ReplayDocument {
   readonly supplyEconomyRulesVersion?: 1;
   readonly strategicDecisionsRulesVersion?: 1;
   readonly recaptureMemoryRulesVersion?: 1;
-  readonly battlefieldRulesVersion?: 1;
+  readonly battlefieldRulesVersion?: 1 | 2;
   readonly commands: readonly ReplayCommand[];
   readonly domainEvents: readonly ReplayEvent[];
   readonly snapshots: readonly ReplaySnapshot[];
@@ -77,7 +77,8 @@ export function replayStepOptions(replay: ReplayDocument): StepGameOptions {
     siegeRules: siegeRulesActive(replay.simulationModelingRulesVersion),
     advisorBalanceConfig: replayBalanceConfig(replay),
     legacyNestedRules: replay.nestedCommandRulesVersion !== 1,
-    battlefieldRules: replay.battlefieldRulesVersion === 1,
+    battlefieldRules: replay.battlefieldRulesVersion !== undefined,
+    battlefieldRulesVersion: replay.battlefieldRulesVersion ?? 0,
   };
 }
 

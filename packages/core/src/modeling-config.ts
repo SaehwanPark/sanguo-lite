@@ -62,8 +62,17 @@ export const MODELING_CONFIG = {
       marchDefenseFactor: {
         plain: 1.0,
         mountain: 1.28,
-        crossing: 1.0,
+        crossing: 1.15,
         fortress: 1.0,
+      },
+      /**
+       * River crossing tactical exposure modifiers (active under battlefieldRulesVersion >= 2).
+       * Crossing formations on river tiles lose land-stream cover and take heightened ranged/fire damage.
+       */
+      crossing: {
+        riverDefenseMultiplier: 1.0,
+        riverRangedVulnerability: 1.18,
+        riverFireMultiplier: 1.20,
       },
     },
   },

@@ -15,7 +15,7 @@ import { courtDirectiveAllows, courtDirectiveFor, validCourtDirective } from "./
 import { recordRecaptureMemory } from "./recapture-memory.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining,  resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier } from "./city-actions.js";
-import { analyzeEnvelopment, coordinateKey, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
+import { analyzeEnvelopment, coordinateKey, crossingArchetypeActive, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
 import { drawCityEvent } from "./city-events.js";
 import { cityAdministrativeEfficiency, monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
 import { adjustFactionReputation, applyQuarterlyReputationUpdates, factionReputation, identifyHegemon } from "./diplomacy.js";
@@ -325,7 +325,19 @@ function battleUnitUnstable(state: GameState, battle: BattleState, unit: BattleU
   return !targetSupplied;
 }
 
+function crossingRiverExposed(
+  state: GameState,
+  battle: BattleState,
+  terrain: BattleTerrain,
+  battlefieldRules = true,
+): boolean {
+  return terrain === "river"
+    && battle.formation?.kind === "crossing"
+    && crossingArchetypeActive(state, battlefieldRules);
+}
+
 function battlePreviewReasonTags(
+  state: GameState,
   battle: BattleState,
   attacker: BattleUnit,
   target: BattleUnit,
@@ -337,6 +349,12 @@ function battlePreviewReasonTags(
     const envelopment = analyzeEnvelopment(battle, target.position, attacker.factionId);
     if (envelopment.kind === "surround") tags.push("포위 섬멸(+25%)");
     else if (envelopment.kind === "flank") tags.push("양면 협공(+15%)");
+  }
+  const riverExposed = crossingRiverExposed(state, battle, targetTerrain);
+  if (riverExposed && action === "shootBattleUnit") {
+    tags.push("도하 원거리 취약(+18%)");
+  } else if (riverExposed && action === "fire") {
+    tags.push("수상 화계(+20%)");
   }
   const { shakenThreshold, normalThreshold } = MODELING_CONFIG.combat.moraleCohesion;
   if (attacker.morale < shakenThreshold || target.morale < shakenThreshold) {
@@ -359,6 +377,7 @@ export function estimateBattleAttackCasualties(
   attackerGeneralId: GeneralId,
   targetGeneralId: GeneralId,
   ranged = false,
+  battlefieldRules = true,
 ): { readonly minimum: number; readonly maximum: number } | null {
   const battle = state.battle;
   const attacker = battle?.units[attackerGeneralId];
@@ -366,7 +385,9 @@ export function estimateBattleAttackCasualties(
   const general = state.generals[attackerGeneralId];
   if (battle === null || battle === undefined || attacker === undefined || target === undefined || general === undefined) return null;
   const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
-  const defense = battleTileDefense(battle, target.position, terrain);
+  const riverExposed = crossingRiverExposed(state, battle, terrain, battlefieldRules);
+  const defense = battleTileDefense(battle, target.position, terrain, riverExposed);
+  const rangedExposure = ranged && riverExposed ? MODELING_CONFIG.combat.geopolitics.crossing.riverRangedVulnerability : 1;
   const envelopment = ranged ? { kind: "none" as const, directions: 0 } : analyzeEnvelopment(battle, target.position, attacker.factionId);
   const envelopmentMultiplier = 1 + (envelopment.kind === "surround"
     ? MODELING_CONFIG.combat.envelopment.surround.damageBonus
@@ -378,11 +399,11 @@ export function estimateBattleAttackCasualties(
   return {
     minimum: calculateBattleAttackCasualties(
       attacker.troops, general.stats.might, attacker.morale, target.troops, terrain, defense,
-      1 - delta, ranged, attacker.training, envelopmentMultiplier, supplyMultiplier,
+      1 - delta, ranged, attacker.training, envelopmentMultiplier, supplyMultiplier, rangedExposure,
     ),
     maximum: calculateBattleAttackCasualties(
       attacker.troops, general.stats.might, attacker.morale, target.troops, terrain, defense,
-      1 + delta, ranged, attacker.training, envelopmentMultiplier, supplyMultiplier,
+      1 + delta, ranged, attacker.training, envelopmentMultiplier, supplyMultiplier, rangedExposure,
     ),
   };
 }
@@ -405,6 +426,7 @@ export function estimateBattleFireCasualties(
   state: GameState,
   generalId: GeneralId,
   targetGeneralId: GeneralId,
+  battlefieldRules = true,
 ): { readonly minimum: number; readonly maximum: number } | null {
   const battle = state.battle;
   const attacker = battle?.units[generalId];
@@ -412,15 +434,16 @@ export function estimateBattleFireCasualties(
   const general = state.generals[generalId];
   if (battle === null || battle === undefined || attacker === undefined || target === undefined || general === undefined) return null;
   const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
+  const riverExposed = crossingRiverExposed(state, battle, terrain, battlefieldRules);
   const bonus = traitBonus(state, general, "tactics");
   const supplyMultiplier = expeditionEfficiencyMultiplier(battle, attacker.factionId);
   const delta = frictionHalfWidth(attacker.training, battleUnitUnstable(state, battle, attacker));
   return {
     minimum: calculateBattleFireCasualties(
-      attacker.troops, general.stats.intellect, attacker.morale, bonus, target.troops, terrain, 1 - delta, attacker.training, supplyMultiplier,
+      attacker.troops, general.stats.intellect, attacker.morale, bonus, target.troops, terrain, 1 - delta, attacker.training, supplyMultiplier, riverExposed,
     ),
     maximum: calculateBattleFireCasualties(
-      attacker.troops, general.stats.intellect, attacker.morale, bonus, target.troops, terrain, 1 + delta, attacker.training, supplyMultiplier,
+      attacker.troops, general.stats.intellect, attacker.morale, bonus, target.troops, terrain, 1 + delta, attacker.training, supplyMultiplier, riverExposed,
     ),
   };
 }
@@ -439,7 +462,7 @@ export function listBattleTargets(state: GameState, generalId: GeneralId, action
     .map((target) => {
       const targetGeneralId = target.generalId;
       const targetTerrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
-      const reasonTags = battlePreviewReasonTags(battle, unit, target, targetTerrain, action);
+      const reasonTags = battlePreviewReasonTags(state, battle, unit, target, targetTerrain, action);
       if (action === "fire" || action === "confuse") {
         return {
           generalId: targetGeneralId, position: target.position,
@@ -712,11 +735,13 @@ export interface StepGameOptions {
   readonly legacyNestedRules?: boolean;
   /** P1 battlefield archetype geopolitics rules. Omitted means on; legacy replays pass false. */
   readonly battlefieldRules?: boolean;
+  readonly battlefieldRulesVersion?: 0 | 1 | 2;
 }
 
 type RuleSet = Required<StepGameOptions>;
 
 function resolveRules(options: StepGameOptions): RuleSet {
+  const battlefieldRulesVersion = options.battlefieldRulesVersion ?? (options.battlefieldRules === false ? 0 : 2);
   return {
     recaptureMemory: options.recaptureMemory === true,
     diplomacyRetryCooldown: options.diplomacyRetryCooldown !== false,
@@ -726,7 +751,8 @@ function resolveRules(options: StepGameOptions): RuleSet {
     siegeRules: options.siegeRules !== false,
     advisorBalanceConfig: options.advisorBalanceConfig ?? ADVISOR_BALANCE_CONFIG,
     legacyNestedRules: options.legacyNestedRules === true,
-    battlefieldRules: options.battlefieldRules !== false,
+    battlefieldRules: battlefieldRulesVersion > 0,
+    battlefieldRulesVersion,
   };
 }
 
@@ -811,7 +837,7 @@ function applyCommand(
     case "setBattleControl":
       return setBattleControl(state, command.control, command.defenders, rng);
     case "shootBattleUnit":
-      return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng, true, prisonerLoyaltyRules, simulationModelingRules);
+      return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng, true, prisonerLoyaltyRules, simulationModelingRules, rules.battlefieldRules);
     case "moveGeneral":
       return moveGeneral(state, command.sourceCityId, command.targetCityId, command.generalId, rng);
     case "setCitiesDelegation":
@@ -854,9 +880,9 @@ function applyCommand(
     case "waitBattleUnit":
       return waitBattleUnit(state, command.generalId, rng);
     case "attackBattleUnit":
-      return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng, false, prisonerLoyaltyRules, simulationModelingRules);
+      return attackBattleUnit(state, command.attackerGeneralId, command.targetGeneralId, rng, false, prisonerLoyaltyRules, simulationModelingRules, rules.battlefieldRules);
     case "useBattleTactic":
-      return useBattleTactic(state, command.generalId, command.tactic, command.targetGeneralId, rng, prisonerLoyaltyRules, simulationModelingRules);
+      return useBattleTactic(state, command.generalId, command.tactic, command.targetGeneralId, rng, prisonerLoyaltyRules, simulationModelingRules, rules.battlefieldRules);
     case "endBattleTurn":
       return endBattleTurn(state, rng, prisonerLoyaltyRules, simulationModelingRules, siegeRules);
     case "retreatBattle":
@@ -1915,6 +1941,7 @@ function attackBattleUnit(
   ranged = false,
   prisonerLoyaltyRules = true,
   simulationModelingRules = true,
+  battlefieldRules = true,
 ): StepGameResult {
   const context = getActiveBattleUnit(state, attackerGeneralId);
   if ("result" in context) {
@@ -1927,7 +1954,9 @@ function attackBattleUnit(
 
   const attackerGeneral = state.generals[attackerGeneralId]!;
   const targetTerrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(target.position))?.terrain ?? "plain";
-  const defense = battleTileDefense(battle, target.position, targetTerrain);
+  const riverExposed = crossingRiverExposed(state, battle, targetTerrain, battlefieldRules);
+  const defense = battleTileDefense(battle, target.position, targetTerrain, riverExposed);
+  const rangedExposure = ranged && riverExposed ? MODELING_CONFIG.combat.geopolitics.crossing.riverRangedVulnerability : 1;
 
   let casualties: number;
   let moraleLoss: number;
@@ -1969,9 +1998,10 @@ function attackBattleUnit(
       attacker.training,
       envelopmentDamageMultiplier,
       supplyMultiplier,
+      rangedExposure,
     );
     moraleLoss = expectedAttackMoraleLoss(battle, attacker, target, casualties, ranged);
-    counterCasualties = ranged ? 0 : battleCounterCasualties(state, battle, attacker, target, casualties, true);
+    counterCasualties = ranged ? 0 : battleCounterCasualties(state, battle, attacker, target, casualties, true, battlefieldRules);
     const { shakenThreshold, collapseExtraMoraleDamageMultiplier } = MODELING_CONFIG.combat.moraleCohesion;
     const baseCounterMoraleLoss = battleMoraleLoss(counterCasualties, attacker.training);
     const attackerCollapseMultiplier = attacker.morale < shakenThreshold ? collapseExtraMoraleDamageMultiplier : 1;
@@ -2017,6 +2047,7 @@ function battleCounterCasualties(
   target: BattleUnit,
   casualties: number,
   simulationModelingRules = true,
+  battlefieldRules = true,
 ): number {
   const survivors = target.troops - casualties;
   const expectedMoraleLoss = simulationModelingRules
@@ -2025,21 +2056,22 @@ function battleCounterCasualties(
   if (battle.formation?.stronghold === undefined || survivors <= 0 || target.morale <= expectedMoraleLoss
     || target.confusedUntilRound === battle.round) return 0;
   const terrain = battle.tiles.find((tile) => coordinateKey(tile.position) === coordinateKey(attacker.position))?.terrain ?? "plain";
+  const riverExposed = crossingRiverExposed(state, battle, terrain, battlefieldRules);
   const might = state.generals[target.generalId]!.stats.might;
   if (!simulationModelingRules) {
-    return Math.min(attacker.troops, Math.floor(survivors * (50 + might) / 1_000 * 0.35 * battleTileDefense(battle, attacker.position, terrain) * trainingDamageMultiplier(target.training)));
+    return Math.min(attacker.troops, Math.floor(survivors * (50 + might) / 1_000 * 0.35 * battleTileDefense(battle, attacker.position, terrain, riverExposed) * trainingDamageMultiplier(target.training)));
   }
   const effectiveSurvivors = effectiveLanchesterTroops(survivors, lanchesterAlpha(terrain, false));
   const cohesion = moraleCohesionMultiplier(target.morale);
   const supplyMultiplier = expeditionEfficiencyMultiplier(battle, target.factionId);
   return Math.min(
     attacker.troops,
-    Math.floor(effectiveSurvivors * (50 + might) / 1_000 * 0.35 * battleTileDefense(battle, attacker.position, terrain) * trainingDamageMultiplier(target.training) * cohesion * supplyMultiplier),
+    Math.floor(effectiveSurvivors * (50 + might) / 1_000 * 0.35 * battleTileDefense(battle, attacker.position, terrain, riverExposed) * trainingDamageMultiplier(target.training) * cohesion * supplyMultiplier),
   );
 }
 
-function battleTileDefense(battle: BattleState, position: HexCoordinate, terrain: BattleTerrain): number {
-  const base = terrainDefense(terrain);
+function battleTileDefense(battle: BattleState, position: HexCoordinate, terrain: BattleTerrain, riverExposed = false): number {
+  const base = riverExposed ? MODELING_CONFIG.combat.geopolitics.crossing.riverDefenseMultiplier : terrainDefense(terrain);
   return isTacticalOutpost(battle.formation, position) ? Math.min(base, 0.85) : base;
 }
 
@@ -2065,6 +2097,7 @@ function calculateBattleAttackCasualties(
   training?: number,
   envelopmentDamageMultiplier = 1,
   supplyEfficiencyMultiplier = 1,
+  rangedExposureMultiplier = 1,
 ): number {
   const effectiveTroops = effectiveLanchesterTroops(attackerTroops, lanchesterAlpha(targetTerrain, ranged));
   const melee = effectiveTroops * (50 + attackerMight) / 1_000;
@@ -2081,7 +2114,8 @@ function calculateBattleAttackCasualties(
         * trainingDamageMultiplier(training)
         * cohesion
         * envelopmentDamageMultiplier
-        * supplyEfficiencyMultiplier,
+        * supplyEfficiencyMultiplier
+        * rangedExposureMultiplier,
       ),
     ),
   );
@@ -2097,8 +2131,11 @@ function calculateBattleFireCasualties(
   frictionMultiplier: number,
   training?: number,
   supplyEfficiencyMultiplier = 1,
+  riverExposed = false,
 ): number {
-  const terrainBonus = targetTerrain === "forest" ? 1.25 : targetTerrain === "river" ? 0.9 : 1;
+  const terrainBonus = riverExposed
+    ? MODELING_CONFIG.combat.geopolitics.crossing.riverFireMultiplier
+    : targetTerrain === "forest" ? 1.25 : targetTerrain === "river" ? 0.9 : 1;
   const effectiveTroops = effectiveLanchesterTroops(attackerTroops, lanchesterAlpha(targetTerrain, true));
   const baseCasualties = effectiveTroops * (25 + Math.floor(attackerIntellect / 2) + tacticsBonus * 2) / 1_000;
   const cohesion = moraleCohesionMultiplier(attackerMorale);
@@ -2156,6 +2193,7 @@ function useBattleTactic(
   rng: RngState,
   prisonerLoyaltyRules = true,
   simulationModelingRules = true,
+  battlefieldRules = true,
 ): StepGameResult {
   const context = getActiveBattleUnit(state, generalId);
   if ("result" in context) {
@@ -2208,6 +2246,7 @@ function useBattleTactic(
       nextRng = frictionRoll.nextState;
       powerRollValue = Math.round(frictionRoll.value * 100);
       const supplyMultiplier = expeditionEfficiencyMultiplier(battle, unit.factionId);
+      const riverExposed = crossingRiverExposed(state, battle, terrain, battlefieldRules);
       casualties = calculateBattleFireCasualties(
         unit.troops,
         general.stats.intellect,
@@ -2218,6 +2257,7 @@ function useBattleTactic(
         frictionRoll.value,
         unit.training,
         supplyMultiplier,
+        riverExposed,
       );
       const baseFireMoraleLoss = Math.max(1, Math.ceil(casualties / 200 * (1 - (target.training ?? 0) / 400)));
       const { shakenThreshold, collapseExtraMoraleDamageMultiplier } = MODELING_CONFIG.combat.moraleCohesion;
