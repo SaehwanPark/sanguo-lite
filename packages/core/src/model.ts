@@ -413,7 +413,7 @@ export interface AdvisorQuarter {
 export interface GameState {
   readonly recaptureMemory?: { readonly cityId: CityId; readonly lostAtMonth: number };
   readonly supplyEconomyRulesVersion?: 1;
-  /** Realm-economy rules: 1 adds occupation; 2 adds agriculture; absent means historical settlement behavior. */
+  /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade; absent means historical settlement behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
   readonly scenarioId: ScenarioId;
@@ -826,6 +826,8 @@ export type DomainEvent =
       readonly foodShortage: number;
       readonly harvestLoss?: number;
       readonly spoiledFood?: number;
+      readonly tradeGoldIncome?: number;
+      readonly tradeRouteCount?: number;
       readonly troopAttrition: number;
     }
   | {

@@ -91,6 +91,22 @@ export const MODELING_CONFIG = {
       /** Irrigation can prevent up to this share of a localized harvest loss. */
       maxIrrigationDisasterMitigation: 0.8,
     },
+    trade: {
+      /** Initial v3 hypothesis: each active cross-border city road earns a share of its smaller market. */
+      commerceGoldPercent: 40,
+      /** Count only the strongest supplied roads between a bilateral trading pair. */
+      maxRoutesPerFactionPair: 2,
+      /** Each faction receives full value for its first monthly trade income band. */
+      fullValueMonthlyGold: 240,
+      /** The next band is discounted before the broader market receives a lower marginal return. */
+      reducedValueMonthlyGold: 240,
+      reducedValueRatePercent: 50,
+      surplusValueRatePercent: 25,
+      maxMonthlyGold: 600,
+      /** Monthly gold delta used to adjust advisor diplomacy scores. */
+      advisorGoldPerScorePoint: 40,
+      advisorMaxScoreAdjustment: 8,
+    },
     recruitment: {
       /** Morale burden per recruitment action scaled by recruit count. */
       minMoraleCost: 3,

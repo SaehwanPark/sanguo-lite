@@ -28,7 +28,7 @@ function stateWithMorale(state, cityId, morale, overrides = {}) {
 test("occupation morale affects new realm economy while legacy captures retain their old loss", () => {
   const state = createInitialState(scenario, "fac_cao");
   const city = state.cities.city_xuchang;
-  assert.equal(state.realmEconomyRulesVersion, 2);
+  assert.equal(state.realmEconomyRulesVersion, 3);
   assert.equal(capturedCityMorale(state, city), Math.min(45, city.morale - 30));
 
   const versionOne = createInitialState(scenario, "fac_cao", "normal", undefined, true, 1);

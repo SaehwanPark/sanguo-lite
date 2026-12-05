@@ -1595,7 +1595,7 @@ export function App() {
           </div>
           {monthOutcome !== null && <div className="month-outcome" data-testid="month-outcome" data-state="latest">
             <strong>{monthOutcome.year}년 {monthOutcome.month}월 결산 · {monthOutcome.factionName}</strong>
-            <span>금 {formatSigned(monthOutcome.goldChange)} (정산 수입 +{formatNumber(monthOutcome.goldIncome)}) · 군량 순증 {formatSigned(monthOutcome.foodChange)} (수입 +{formatNumber(monthOutcome.foodIncome)} · 유지비 −{formatNumber(monthOutcome.maintenance)}{monthOutcome.spoiledFood > 0 && ` · 부패 −${formatNumber(monthOutcome.spoiledFood)}`})</span>
+            <span>금 {formatSigned(monthOutcome.goldChange)} (정산 수입 +{formatNumber(monthOutcome.goldIncome)}{monthOutcome.tradeGoldIncome === undefined ? "" : ` · 교역 +${formatNumber(monthOutcome.tradeGoldIncome)} (${monthOutcome.tradeRouteCount ?? 0}개 경로)`}) · 군량 순증 {formatSigned(monthOutcome.foodChange)} (수입 +{formatNumber(monthOutcome.foodIncome)} · 유지비 −{formatNumber(monthOutcome.maintenance)}{monthOutcome.spoiledFood > 0 && ` · 부패 −${formatNumber(monthOutcome.spoiledFood)}`})</span>
             <span>금 지출 · 징병 {formatNumber(monthOutcome.spend.recruitment)} · 개발 {formatNumber(monthOutcome.spend.development)} · 외교 {formatNumber(monthOutcome.spend.diplomacy)} · 기타 {formatNumber(monthOutcome.spend.other)}</span>
             <span>출진 {monthOutcome.marches}회 · {monthOutcome.outcome}</span>
             {historyScope === "own" && <span>타 세력 명령 {monthOutcome.otherFactionOrders}건 · 타 세력 간 전투 {monthOutcome.otherFactionBattles}건</span>}

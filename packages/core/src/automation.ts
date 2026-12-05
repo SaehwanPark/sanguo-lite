@@ -7,6 +7,7 @@ import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
 import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
+import { projectedTradeIncomeChange } from "./trade.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, crossingArchetypeActive, findBattleObjectiveMove, findVictoryObjective, fortressArchetypeActive, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import { nextUnitFloat, normalizeDecisionScores, seededDecisionRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
@@ -48,6 +49,24 @@ const MAX_AUTOMATED_BATTLE_COMMANDS = 40;
 function decisionRng(state: GameState, factionId: FactionId, salt: string): RngState {
   const cityCount = Object.values(state.cities).filter((city) => city.factionId === factionId).length;
   return seededDecisionRng(state.year, state.month, `${factionId}:${salt}:${cityCount}`);
+}
+
+function tradeDiplomacyScore(
+  state: GameState,
+  factionId: FactionId,
+  targetFactionId: FactionId,
+  status: "allied" | "hostile" | "neutral",
+): number {
+  const settlementMonth = absoluteMonth(state.year, state.month) + 1;
+  const expiresAtMonth = status === "neutral" ? settlementMonth + 1 : null;
+  const trade = MODELING_CONFIG.economy.trade;
+  const incomeChange = projectedTradeIncomeChange(
+    state, factionId, targetFactionId, status, expiresAtMonth, settlementMonth,
+  );
+  return Math.max(-trade.advisorMaxScoreAdjustment, Math.min(
+    trade.advisorMaxScoreAdjustment,
+    Math.round(incomeChange / trade.advisorGoldPerScorePoint),
+  ));
 }
 
 function boundedRationalityTemperature(
@@ -1104,8 +1123,13 @@ function chooseAiDiplomacyAction(
         (command.type === "declareHostility" || command.type === "breakAlliance") && borders.has(command.targetFactionId)
         && strength >= troopCount(command.targetFactionId) * ratioRequired
         && (enemies.length === 0 || own.length >= 20 || command.type === "declareHostility"));
-      const focus = openings.find((command) => command.targetFactionId === directive?.rivalFactionId);
-      if (focus !== undefined || openings[0] !== undefined) return focus ?? openings[0]!;
+      const rankedOpenings = openings.map((command) => ({
+        command,
+        score: (command.targetFactionId === directive?.rivalFactionId ? 100 : 0)
+          + tradeDiplomacyScore(state, factionId, command.targetFactionId, "hostile"),
+      })).sort((left, right) => right.score - left.score
+        || left.command.targetFactionId.localeCompare(right.command.targetFactionId));
+      if (rankedOpenings[0] !== undefined) return rankedOpenings[0].command;
     }
 
     for (const command of legal) {
@@ -1123,23 +1147,24 @@ function chooseAiDiplomacyAction(
         const targetStrength = troopCount(command.targetFactionId);
         const worthAllying = isCourtPlayer ? (!borders.has(command.targetFactionId) && targetStrength >= strength * 0.8) : targetStrength >= strength * 0.45;
         if (!worthAllying) continue;
+        const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "alliance") ?? 0;
         if (isCourtPlayer) {
-          const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "alliance") ?? 0;
           if (chance < 45) continue;
         }
+        const tradeBonus = Math.round(tradeDiplomacyScore(state, factionId, command.targetFactionId, "allied") * chance / 100);
         if (hegemon !== null && (isCourtPlayer || hegemon.score >= 74)) {
           const targetThreatToHegemon = evaluateFactionThreat(state, command.targetFactionId, hegemon.targetFactionId);
           if (targetThreatToHegemon.isHegemon || borders.has(command.targetFactionId)) {
             candidates.push({
               item: command,
               score: (70 + (hegemon.score - 65) * 0.9 + (targetThreatToHegemon.isHegemon ? 18 : 0) + (borders.has(command.targetFactionId) ? 10 : 0))
-                * diplomacyWeight,
+                * diplomacyWeight + tradeBonus,
             });
           }
         } else if (state.campaignRules.advisorCourt !== undefined && enemies.length > 1 && strength < troopCount(enemies[0]!) * 2
           && borders.has(command.targetFactionId) && !enemies.includes(command.targetFactionId)
           && targetStrength >= strength / diplomacyWeight) {
-          candidates.push({ item: command, score: 74 * diplomacyWeight });
+          candidates.push({ item: command, score: 74 * diplomacyWeight + tradeBonus });
         }
       } else if (command.type === "negotiate" && command.objective === "truce") {
         if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "truce")) continue;
@@ -1153,7 +1178,8 @@ function chooseAiDiplomacyAction(
           });
           const chance = directThreat ? (estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "truce") ?? 0) : 0;
           if (chance >= 55) {
-            candidates.push({ item: command, score: 104 + (chance - 55) / 10 });
+            const tradeBonus = Math.round(tradeDiplomacyScore(state, factionId, command.targetFactionId, "neutral") * chance / 100);
+            candidates.push({ item: command, score: 104 + (chance - 55) / 10 + tradeBonus });
             continue;
           }
         }
@@ -1174,38 +1200,39 @@ function chooseAiDiplomacyAction(
           && targetCities >= Math.floor(cities.length * 0.55);
         const overwhelmedRatio = isCourtPlayer && own.length >= 3 ? 3.2 : (expansion ? 2.75 : 2);
         const overwhelmed = !blockHoldoutSpam && targetStrength >= strength * overwhelmedRatio / diplomacyWeight;
-        if (isCourtPlayer) {
-          const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "truce") ?? 0;
-          if (chance < 55) continue;
-        }
+        const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "truce") ?? 0;
+        if (isCourtPlayer && chance < 55) continue;
         if (secondaryFrontUnderHegemon || overwhelmed || multiFrontRelief) {
           const baseScore = overwhelmed ? (isCourtPlayer ? 86 : 66)
             : secondaryFrontUnderHegemon ? 72
             : decisionProfile.lookaheadDepth >= 3 ? 74 : 62;
+          const tradeBonus = Math.round(tradeDiplomacyScore(state, factionId, command.targetFactionId, "neutral") * chance / 100);
           candidates.push({
             item: command,
-            score: baseScore + Math.min(20, targetStrength / Math.max(1, strength) * 6),
+            score: baseScore + Math.min(20, targetStrength / Math.max(1, strength) * 6) + tradeBonus,
           });
         }
       } else if (command.type === "breakAlliance") {
         const targetCities = cities.filter((city) => city.factionId === command.targetFactionId).length;
         if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId
           && hegemon.score >= 78 && strength >= troopCount(command.targetFactionId) * 0.5) {
-          candidates.push({ item: command, score: 65 });
+          candidates.push({ item: command, score: 65 + tradeDiplomacyScore(state, factionId, command.targetFactionId, "hostile") });
         } else if ((enemies.length === 0 || (own.length >= 8 && targetCities <= 3))
           && (hegemon === null || hegemon.score < 74)
           && borders.has(command.targetFactionId) && strength >= troopCount(command.targetFactionId) * 0.85) {
-          candidates.push({ item: command, score: 58 });
+          candidates.push({ item: command, score: 58 + tradeDiplomacyScore(state, factionId, command.targetFactionId, "hostile") });
         }
       } else if (command.type === "declareHostility") {
         if (!borders.has(command.targetFactionId)) continue;
         const targetStrength = troopCount(command.targetFactionId);
         if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId
           && strength >= targetStrength * 0.85) {
-          candidates.push({ item: command, score: 64 + (hegemon.score - 65) * 0.6 });
+          candidates.push({ item: command, score: 64 + (hegemon.score - 65) * 0.6
+            + tradeDiplomacyScore(state, factionId, command.targetFactionId, "hostile") });
         } else if ((hegemon === null || command.targetFactionId === hegemon.targetFactionId || (enemies.length === 0 && hegemon.score < 74))
           && enemies.length === 0 && strength >= targetStrength * (decisionProfile.lookaheadDepth >= 2 ? 0.85 : 1.15)) {
-          candidates.push({ item: command, score: 60 + Math.min(18, strength / Math.max(1, targetStrength) * 8) });
+          candidates.push({ item: command, score: 60 + Math.min(18, strength / Math.max(1, targetStrength) * 8)
+            + tradeDiplomacyScore(state, factionId, command.targetFactionId, "hostile") });
         }
       }
     }
