@@ -99,7 +99,17 @@ export function StrategicMap({ campaign, state, activeFactionId, selectedCityId,
           const from = positions.get(a);
           const to = positions.get(b);
           if (from === undefined || to === undefined) return null;
-          return <line key={`${a}-${b}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} className={`route-line road-${terrain}`} />;
+          const showPassBadge = campaign.world && state.campaignRules.battlefieldArchetypes !== undefined && terrain === "mountain";
+          const midX = (from.x + to.x) / 2;
+          const midY = (from.y + to.y) / 2;
+          return <g key={`${a}-${b}`}>
+            <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} className={`route-line road-${terrain}`} />
+            {showPassBadge && <g className="road-chokepoint-badge road-chokepoint-mountain" transform={`translate(${midX} ${midY})`} data-testid={`road-badge-${a}-${b}`} data-terrain="mountain" aria-hidden="true">
+              <title>관문·협곡 요충지 — 정면 돌파 시 수비 유리</title>
+              <circle r="13" />
+              <text y=".35em">關</text>
+            </g>}
+          </g>;
         })}
         {cities.map((city) => {
           const position = positions.get(city.id);

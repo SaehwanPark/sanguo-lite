@@ -710,6 +710,8 @@ export interface StepGameOptions {
   readonly advisorBalanceConfig?: AdvisorBalanceConfig;
   /** Preserve nested command behavior for replays recorded before rule propagation was fixed. */
   readonly legacyNestedRules?: boolean;
+  /** P1 battlefield archetype geopolitics rules. Omitted means on; legacy replays pass false. */
+  readonly battlefieldRules?: boolean;
 }
 
 type RuleSet = Required<StepGameOptions>;
@@ -724,6 +726,7 @@ function resolveRules(options: StepGameOptions): RuleSet {
     siegeRules: options.siegeRules !== false,
     advisorBalanceConfig: options.advisorBalanceConfig ?? ADVISOR_BALANCE_CONFIG,
     legacyNestedRules: options.legacyNestedRules === true,
+    battlefieldRules: options.battlefieldRules !== false,
   };
 }
 
