@@ -67,8 +67,10 @@ function estimateRange(minimum: number, maximum: number, intellect: number, unit
 }
 
 export function cityAdvice(state: GameState, city: City, legal: readonly GameCommand[], intellect: number): Advice | null {
+  const agricultureRules = (state.realmEconomyRulesVersion ?? 0) >= 2;
   const options = state.factions[state.playerFactionId]?.food === 0
-    ? ["irrigation", "commerce", "development"] as const : ["commerce", "irrigation", "development"] as const;
+    ? agricultureRules ? ["development", "irrigation", "commerce"] as const : ["irrigation", "commerce", "development"] as const
+    : ["commerce", "irrigation", "development"] as const;
   for (const stat of options) {
     const type = stat === "commerce" ? "improveCityCommerce" : stat === "irrigation" ? "improveCityIrrigation" : "developCity";
     const command = legal.find((candidate) => candidate.type === type && candidate.cityId === city.id);
@@ -77,9 +79,14 @@ export function cityAdvice(state: GameState, city: City, legal: readonly GameCom
     const quantity = income.gold || income.food;
     if (quantity === 0) continue;
     const resource = income.gold > 0 ? "금" : "군량";
-    const action = stat === "commerce" ? "상업 확충" : stat === "irrigation" ? "치수 정비" : "도시 개발";
-    let detail = `매달 들어오는 ${resource}을 늘립니다.`;
-    if (intellect >= 70) detail = `금 ${DEVELOPMENT_COST} · 월 ${resource} 수입 +${estimateRange(quantity, quantity, intellect, "")}`;
+    const action = stat === "commerce" ? "상업 확충" : stat === "irrigation" ? "치수 정비"
+      : agricultureRules ? "농업 개간" : "도시 개발";
+    let detail = agricultureRules && stat === "irrigation"
+      ? "치수로 수확 재해 때 군량 손실을 줄입니다."
+      : `매달 들어오는 ${resource}을 늘립니다.`;
+    if (intellect >= 70) detail = agricultureRules && stat !== "commerce"
+      ? `금 ${DEVELOPMENT_COST} · 월 기대 군량 +${estimateRange(quantity, quantity, intellect, "")}`
+      : `금 ${DEVELOPMENT_COST} · 월 ${resource} 수입 +${estimateRange(quantity, quantity, intellect, "")}`;
     if (intellect >= 90) detail += city.isSupplied ? " · 보급 연결 기준" : " · 미보급 상태 기준";
     return { action: `${city.name} ${action}`, detail, command };
   }

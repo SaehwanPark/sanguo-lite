@@ -28,7 +28,7 @@ export function StrategyBriefing({ state, disabled, apply, recruits, onRecruit }
   const plan = plans.find(({ id }) => id === policy)!;
   const labels = plan.events.flatMap((event) => {
     switch (event.type) {
-      case "cityDevelopmentImproved": return [`${state.cities[event.cityId]!.name} 개발 +${event.newDevelopment - event.previousDevelopment}`];
+      case "cityDevelopmentImproved": return [`${state.cities[event.cityId]!.name} ${(state.realmEconomyRulesVersion ?? 0) >= 2 ? "농업" : "개발"} +${event.newDevelopment - event.previousDevelopment}`];
       case "cityCommerceImproved": return [`${state.cities[event.cityId]!.name} 상업 +${event.newCommerce - event.previousCommerce}`];
       case "cityIrrigationImproved": return [`${state.cities[event.cityId]!.name} 치수 +${event.newIrrigation - event.previousIrrigation}`];
       case "cityStabilized": return [`${state.cities[event.cityId]!.name} 민충성 +${event.newMorale - event.previousMorale}`];

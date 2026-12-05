@@ -195,7 +195,7 @@ export function summarizeDomainEvent(
     const foodChange = factionBefore === undefined || factionAfter === undefined
       ? event.foodIncome - event.maintenance - (event.spoiledFood ?? 0)
       : factionAfter.food - factionBefore.food;
-    return `${factionName(event.factionId)} · 금 ${signed(event.goldIncome)} · 군량 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)} · 유지비 ${signed(-event.maintenance)}${event.spoiledFood ? ` · 부패 ${signed(-event.spoiledFood)}` : ""})`;
+    return `${factionName(event.factionId)} · 금 ${signed(event.goldIncome)} · 군량 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)}${event.harvestLoss ? ` · 수확 재해 ${signed(-event.harvestLoss)}` : ""} · 유지비 ${signed(-event.maintenance)}${event.spoiledFood ? ` · 부패 ${signed(-event.spoiledFood)}` : ""})`;
   }
   if (event.type === "battleStarted") {
     return `${factionName(event.attackerFactionId)} · ${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)} · ${formatNumber(event.attackerTroops)} vs ${formatNumber(event.defenderTroops)}명`;
@@ -226,7 +226,7 @@ export function summarizeDomainEvent(
     const target = event.targetGeneralId === null ? "" : ` → ${generalName(event.targetGeneralId)}`;
     return `${generalName(event.generalId)}${target} ${tacticName} ${result} · 피해 ${formatNumber(event.casualties)}명 · 사기 ${signed(event.moraleChange)}`;
   }
-  if (event.type === "cityDevelopmentImproved") return `${cityName(event.cityId)} · 개발 ${event.previousDevelopment} → ${event.newDevelopment}`;
+  if (event.type === "cityDevelopmentImproved") return `${cityName(event.cityId)} · ${((stateBefore?.realmEconomyRulesVersion ?? stateAfter?.realmEconomyRulesVersion ?? 0) >= 2) ? "농업" : "개발"} ${event.previousDevelopment} → ${event.newDevelopment}`;
   if (event.type === "cityCommerceImproved") return `${cityName(event.cityId)} · 상업 ${event.previousCommerce} → ${event.newCommerce}`;
   if (event.type === "cityIrrigationImproved") return `${cityName(event.cityId)} · 치수 ${event.previousIrrigation} → ${event.newIrrigation}`;
   if (event.type === "cityStabilized") return `${cityName(event.cityId)} · 민충성 ${event.previousMorale} → ${event.newMorale}`;

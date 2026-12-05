@@ -335,6 +335,16 @@ test("extractDomesticTurnSteps and deriveManualDomesticHighlight track manual, a
     { actorMode: "advisor", cityId: "city_xuchang", index: 1, total: 2 },
     { actorMode: "advisor", cityId: "city_guandu", index: 2, total: 2 },
   ]);
+  assert.equal(advisorSteps[0]?.actionSummary, "농업 +4");
+
+  const versionOne = { ...initial, realmEconomyRulesVersion: 1 };
+  const historicalSteps = extractDomesticTurnSteps(
+    { type: "delegatedAction" },
+    versionOne,
+    { ...commerceResult.nextState, realmEconomyRulesVersion: 1 },
+    delegatedEvents,
+  );
+  assert.equal(historicalSteps[0]?.actionSummary, "도시 개발 +4");
 
   // AI domestic action marks actorMode="ai".
   const aiSteps = extractDomesticTurnSteps(

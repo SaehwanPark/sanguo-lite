@@ -42,6 +42,14 @@ test("month outcome uses the prior month's settlement and event dates preserve s
   assert.equal(summary.foodChange, settlement.event.foodIncome - settlement.event.maintenance);
   assert.equal(summary.foodIncome, settlement.event.foodIncome);
   assert.equal(summary.maintenance, settlement.event.maintenance);
+  const stateAfterSettlement = session.replay.snapshots.at(-1).state;
+  const legacySettlementSummary = summarizeDomainEvent(settlement.event, stateAfterSettlement);
+  assert.doesNotMatch(legacySettlementSummary, /수확 재해/);
+  const v2SettlementSummary = summarizeDomainEvent(
+    { ...settlement.event, harvestLoss: 1234 },
+    { ...stateAfterSettlement, realmEconomyRulesVersion: 2 },
+  );
+  assert.match(v2SettlementSummary, /수확 재해 −1,234/);
   assert.match(summary.outcome, /^낙양 방어 성공 · 병력 -[0-9,]+명$/);
   assert.ok(advanced);
   assert.ok(triggered);
