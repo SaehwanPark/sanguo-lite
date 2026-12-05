@@ -551,7 +551,11 @@ test("manual formation can retreat with the quoted losses or delegate the remain
 
 test("interactive court asks about a major march even after using the quarter's discretionary decision", async () => {
   const { scenario: realm, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
-  const browser = await createBrowserSession(realm, source, 809, "fac_cao");
+  let browser = await createBrowserSession(realm, source, 809, "fac_cao");
+  browser = apply(browser, {
+    type: "setCourtDirective",
+    directive: { version: 1, objective: "expand", risk: "bold", rivalFactionId: "fac_yuan" },
+  }).session;
   const options = { manualPlayerDefense: true };
   const first = applyBrowserCommand(browser, { type: "endTurn" }, options);
   assert.equal(first.ok, true);

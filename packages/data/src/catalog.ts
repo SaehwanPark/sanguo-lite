@@ -16,6 +16,7 @@ const indexSchema = z.object({
     generals: fileName,
     battlefields: fileName.optional(),
     battlefieldGeopolitics: fileName.optional(),
+    battlefieldCrossing: fileName.optional(),
     cityEvents: fileName.optional(),
     cityActions: z.literal("ap5").optional(),
     advisorStyles: z.literal("styles-v1").optional(),
@@ -185,11 +186,18 @@ function buildWorld(
   const geopoliticsRawLayouts = files.battlefieldGeopolitics === undefined
     ? null
     : readBattlefieldLayouts(sources, files.battlefieldGeopolitics, true);
+  const crossingRawLayouts = files.battlefieldCrossing === undefined
+    ? null
+    : readBattlefieldLayouts(sources, files.battlefieldCrossing, true);
   const layouts = rawLayouts?.map((layout) => {
     const victory = layout.objectives.find((entry) => entry.isVictoryObjective)!;
     return { ...layout, objective: { q: victory.q, r: victory.r } };
   }) ?? null;
   const geopoliticsLayouts = geopoliticsRawLayouts?.map((layout) => {
+    const victory = layout.objectives.find((entry) => entry.isVictoryObjective)!;
+    return { ...layout, objective: { q: victory.q, r: victory.r } };
+  }) ?? null;
+  const crossingLayouts = crossingRawLayouts?.map((layout) => {
     const victory = layout.objectives.find((entry) => entry.isVictoryObjective)!;
     return { ...layout, objective: { q: victory.q, r: victory.r } };
   }) ?? null;
@@ -221,12 +229,20 @@ function buildWorld(
   };
   const courtScenario: ScenarioData = files.advisorCourt === undefined ? styledScenario
     : { ...styledScenario, campaignRules: { ...styledScenario.campaignRules, advisorCourt: files.advisorCourt } };
-  const scenario: ScenarioData = geopoliticsLayouts === null ? courtScenario : {
+  const geopoliticsScenario: ScenarioData = geopoliticsLayouts === null ? courtScenario : {
     ...courtScenario,
     campaignRules: {
       ...courtScenario.campaignRules,
       battlefieldArchetypes: "archetypes-v1",
       tactics: { layouts: geopoliticsLayouts, roadKinds },
+    },
+  };
+  const scenario: ScenarioData = crossingLayouts === null ? geopoliticsScenario : {
+    ...geopoliticsScenario,
+    campaignRules: {
+      ...geopoliticsScenario.campaignRules,
+      battlefieldArchetypes: "archetypes-v2",
+      tactics: { layouts: crossingLayouts, roadKinds },
     },
   };
   const capitals: Record<string, CityId> = {};
@@ -291,14 +307,18 @@ function buildWorld(
   const geopoliticsFiles = files.battlefieldGeopolitics === undefined
     ? courtFiles
     : [...courtFiles, sources[files.battlefieldGeopolitics], { battlefieldArchetypes: "archetypes-v1" }];
+  const crossingFiles = files.battlefieldCrossing === undefined
+    ? geopoliticsFiles
+    : [...geopoliticsFiles, sources[files.battlefieldCrossing], { battlefieldArchetypes: "archetypes-v2" }];
   return {
     scenario,
-    source: JSON.stringify(geopoliticsFiles),
+    source: JSON.stringify(crossingFiles),
     previousRules: [
       ...(files.cityActions === undefined ? [] : [{ scenario: baseScenario, source: JSON.stringify(legacyFiles) }]),
       ...(files.advisorStyles === undefined ? [] : [{ scenario: apScenario, source: JSON.stringify([...legacyFiles, ...apRules]) }]),
       ...(files.advisorCourt === undefined ? [] : [{ scenario: styledScenario, source: JSON.stringify(styledFiles) }]),
       ...(files.battlefieldGeopolitics === undefined ? [] : [{ scenario: courtScenario, source: JSON.stringify(courtFiles) }]),
+      ...(files.battlefieldCrossing === undefined ? [] : [{ scenario: geopoliticsScenario, source: JSON.stringify(geopoliticsFiles) }]),
     ],
     world: true, description: start.description, epilogue: start.epilogue ?? null, map, roads: map.roads, briefings, capitals,
   };

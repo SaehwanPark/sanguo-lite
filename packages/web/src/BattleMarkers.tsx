@@ -16,12 +16,16 @@ export function battleTerrainName(terrain: BattleTerrain, fortified: boolean): s
   return terrain === "hill" && fortified ? "산지" : terrainLabels[terrain];
 }
 
-export function battleTerrainDetails(terrain: BattleTerrain, fortified: boolean): string {
+export function battleTerrainDetails(terrain: BattleTerrain, fortified: boolean, crossingExposed = false): string {
   const cost = battleTerrainMovementCost(terrain, fortified);
   if (!Number.isFinite(cost)) return "통과 불가";
   const movement = `이동 비용 ${cost}`;
   if (terrain === "forest") return `${movement} · 일반 피해 감소 · 화계 피해 증가`;
-  if (terrain === "river") return `${movement} · 일반·화계 피해 감소`;
+  if (terrain === "river") {
+    return crossingExposed
+      ? `${movement} · 도하 중 원거리(+18%)·화계(+20%) 피해 증가`
+      : `${movement} · 일반·화계 피해 감소`;
+  }
   if (terrain === "fort" || terrain === "hill") return `${movement} · 일반 피해 감소`;
   return movement;
 }

@@ -8,7 +8,7 @@ import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-act
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
-import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
+import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, crossingArchetypeActive, findBattleObjectiveMove, findVictoryObjective, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import { nextUnitFloat, normalizeDecisionScores, seededDecisionRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
 import {
   REWARD_GENERAL_GOLD,
@@ -510,8 +510,10 @@ function chooseFormationCommand(
   }
 
   const archetypesActive = battlefieldArchetypesEnabled(state, battlefieldRules);
+  const crossingActive = crossingArchetypeActive(state, battlefieldRules);
   const fortified = formation.stronghold !== undefined;
   const isPassBattle = archetypesActive && formation.kind === "mountain";
+  const isCrossingBattle = crossingActive && formation.kind === "crossing";
   const tileByKey = new Map(battle.tiles.map((tile) => [coordinateKey(tile.position), tile.terrain]));
   const rawMoves = legal.filter((candidate): candidate is Extract<GameCommand, { type: "moveBattleUnit" }> =>
     candidate.type === "moveBattleUnit");
@@ -529,7 +531,7 @@ function chooseFormationCommand(
     .map((tile) => tile.position);
   const attackerAdjacentToObjective = ownUnits.some((unit) => hexDistance(unit.position, objective) <= 1);
   const attackerAdvanceDist = ownUnits.length === 0 ? 0 : Math.min(...ownUnits.map((unit) => hexDistance(unit.position, objective)));
-  const passGateDefender = isPassBattle && factionId === battle.attackerFactionId
+  const passGateDefender = (isPassBattle || isCrossingBattle) && factionId === battle.attackerFactionId
     ? enemies.find((enemy) => isTacticalOutpost(formation, enemy.position))
     : undefined;
   const defenderCastleHeld = factionId === battle.defenderFactionId
@@ -565,9 +567,12 @@ function chooseFormationCommand(
     const stronghold = formation.stronghold;
     if (factionId === battle.defenderFactionId && stronghold !== undefined
       && hexDistance(unit.position, stronghold) === 0 && hexDistance(stronghold, objective) <= 2) return [];
-    // A defender already holding the mountain pass gate keeps the choke sealed while the castle holds.
-    if (isPassBattle && factionId === battle.defenderFactionId && defenderCastleHeld
+    // A defender already holding the mountain pass gate or river bridgehead holds the line while the castle stands.
+    if ((isPassBattle || isCrossingBattle) && factionId === battle.defenderFactionId && defenderCastleHeld
       && isTacticalOutpost(formation, unit.position)) return [];
+    // Crossing defenders hold the east bank instead of wading west into river tiles while the castle holds.
+    if (isCrossingBattle && factionId === battle.defenderFactionId && defenderCastleHeld
+      && tileByKey.get(coordinateKey(candidate.destination)) === "river") return [];
 
     if (factionId === battle.attackerFactionId && hexDistance(candidate.destination, objective) === 0) {
       return [{ candidate, score: 4_500 + skill * 2_000 + roundPressure * 3_000 }];
@@ -582,8 +587,8 @@ function chooseFormationCommand(
     if (factionId === battle.defenderFactionId && remaining > 2 && hexDistance(unit.position, objective) <= 2) {
       return [];
     }
-    // Non-stronghold defenders proactively seal a vacant forward mountain pass gate before skirmishing.
-    if (isPassBattle && factionId === battle.defenderFactionId && defenderCastleHeld && remaining <= 2
+    // Non-stronghold defenders proactively seal a vacant mountain pass gate or river bridgehead before skirmishing.
+    if ((isPassBattle || isCrossingBattle) && factionId === battle.defenderFactionId && defenderCastleHeld && remaining <= 2
       && isTacticalOutpost(formation, candidate.destination)) {
       const attackersWestOfGate = enemies.every((enemy) => enemy.position.q <= candidate.destination.q);
       return [{ candidate, score: (attackersWestOfGate ? 3_600 : 360) + skill * 800 + unit.troops / 1_000 }];
@@ -625,8 +630,14 @@ function chooseFormationCommand(
       && hexDistance(candidate.destination, passGateDefender.position) === 1
       ? 140 + skill * 80
       : 0;
+    // Attackers caught on river tiles in a crossing battle push off the water onto the east bank.
+    const unitOnRiver = tileByKey.get(coordinateKey(unit.position)) === "river";
+    const bankLandingBonus = isCrossingBattle && factionId === battle.attackerFactionId
+      && unitOnRiver && terrain !== "river" && candidate.destination.q > unit.position.q
+      ? 220 + skill * 120
+      : 0;
 
-    if (gain < 1 && ringGain < 1 && pathBonus === 0 && flankBonus === 0 && gateApproachBonus === 0
+    if (gain < 1 && ringGain < 1 && pathBonus === 0 && flankBonus === 0 && gateApproachBonus === 0 && bankLandingBonus === 0
       && !((skill >= 0.55 || passGateDefender !== undefined) && factionId === battle.attackerFactionId && enemyGain >= 1)) {
       return [];
     }
@@ -635,7 +646,7 @@ function chooseFormationCommand(
     const advanceUrgency = factionId === battle.attackerFactionId
       ? (0.5 + 0.65 * skill) * (1 + roundPressure)
       : 0.8;
-    const score = (effectiveGain * 110 + enemyGain * (65 * skill) + spreadBonus - remaining * 12 + pathBonus + outpostBonus + terrainBonus + flankBonus + gateApproachBonus)
+    const score = (effectiveGain * 110 + enemyGain * (65 * skill) + spreadBonus - remaining * 12 + pathBonus + outpostBonus + terrainBonus + flankBonus + gateApproachBonus + bankLandingBonus)
       * advanceUrgency + unit.troops / 1_000;
     return [{ candidate, score }];
   });
@@ -648,7 +659,7 @@ function chooseFormationCommand(
     if (candidate.type === "attackBattleUnit") {
       const attacker = battle.units[candidate.attackerGeneralId]!;
       const target = battle.units[candidate.targetGeneralId]!;
-      const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, false);
+      const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, false, battlefieldRules);
       const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
       const focusBonus = skill >= 0.60 && primaryTarget?.generalId === target.generalId ? 2_200 * skill : 0;
       const gateBreachBonus = passGateDefender !== undefined && !attackerAdjacentToObjective && target.generalId === passGateDefender.generalId
@@ -675,10 +686,13 @@ function chooseFormationCommand(
     if (candidate.type === "shootBattleUnit") {
       const attacker = battle.units[candidate.attackerGeneralId]!;
       const target = battle.units[candidate.targetGeneralId]!;
-      const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, true);
+      const damage = estimateBattleAttackCasualties(state, candidate.attackerGeneralId, candidate.targetGeneralId, true, battlefieldRules);
       const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
       const finishingBlow = expectedDamage >= target.troops * 0.75 || target.morale < 30;
       const focusBonus = skill >= 0.60 && primaryTarget?.generalId === target.generalId ? 1_600 * skill : 0;
+      const riverVolleyBonus = isCrossingBattle && tileByKey.get(coordinateKey(target.position)) === "river"
+        ? 300 * skill
+        : 0;
       const gateBreachBonus = passGateDefender !== undefined && !attackerAdjacentToObjective && target.generalId === passGateDefender.generalId
         ? 900 + skill * 450 + roundPressure * 900
         : 0;
@@ -701,22 +715,23 @@ function chooseFormationCommand(
           ? 250 + skill * 200
           : 0;
       const collapseBonus = finishingBlow ? skill * 1_400 : 0;
-      return [{ candidate, score: expectedDamage + focusBonus + gateBreachBonus + objectivePriority + collapseBonus }];
+      return [{ candidate, score: expectedDamage + focusBonus + gateBreachBonus + objectivePriority + collapseBonus + riverVolleyBonus }];
     }
     if (candidate.type === "useBattleTactic" && candidate.tactic === "fire" && candidate.targetGeneralId !== undefined && skill >= 0.45) {
       const target = battle.units[candidate.targetGeneralId]!;
       const actor = state.generals[candidate.generalId];
       const targetGeneral = state.generals[candidate.targetGeneralId];
-      const damage = estimateBattleAttackCasualties(state, candidate.generalId, candidate.targetGeneralId, true);
+      const damage = estimateBattleAttackCasualties(state, candidate.generalId, candidate.targetGeneralId, true, battlefieldRules);
       const expectedDamage = damage === null ? 0 : (damage.minimum + damage.maximum) / 2;
       const successProb = Math.min(0.90, Math.max(0.10,
         (40 + Math.floor((actor?.stats.intellect ?? 50) / 2) - Math.floor((targetGeneral?.stats.might ?? 50) / 6)) / 100));
       const terrain = tileByKey.get(coordinateKey(target.position));
       const forestBonus = terrain === "forest" ? 450 * skill : 0;
+      const riverFireBonus = isCrossingBattle && terrain === "river" ? 550 * skill : 0;
       const moraleBonus = target.morale < 45 ? 450 * skill : 0;
       const skirmishScale = factionId === battle.attackerFactionId && canAdvanceToEngage.has(candidate.generalId)
-        && terrain !== "forest" && target.morale >= 45 ? 0.35 : 0.65 + 0.45 * skill;
-      return [{ candidate, score: expectedDamage * successProb * skirmishScale + forestBonus + moraleBonus }];
+        && terrain !== "forest" && !(isCrossingBattle && terrain === "river") && target.morale >= 45 ? 0.35 : 0.65 + 0.45 * skill;
+      return [{ candidate, score: expectedDamage * successProb * skirmishScale + forestBonus + riverFireBonus + moraleBonus }];
     }
     if (candidate.type === "useBattleTactic" && candidate.tactic === "confuse" && candidate.targetGeneralId !== undefined && skill >= 0.55) {
       const target = battle.units[candidate.targetGeneralId]!;

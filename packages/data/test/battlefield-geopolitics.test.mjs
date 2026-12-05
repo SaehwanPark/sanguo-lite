@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { estimateMarchStrength, nextRequestedAutoBattleCommand } from "../../../dist/packages/core/src/automation.js";
 import { analyzeEnvelopment, assessMarchBattlefield, battlefieldHasPassableRoute, lanchesterAlpha } from "../../../dist/packages/core/src/battle-map.js";
-import { stepGame } from "../../../dist/packages/core/src/game.js";
+import { estimateBattleAttackCasualties, estimateBattleFireCasualties, listBattleTargets, stepGame } from "../../../dist/packages/core/src/game.js";
 import { compactReplay, replayStepOptions } from "../../../dist/packages/core/src/replay.js";
 import { createRng } from "../../../dist/packages/core/src/rng.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
@@ -184,12 +184,12 @@ test("mountain pass holds balanced assaults, yields to overwhelming force, and r
   assert.equal(overwhelming.gateOccupiedByDefender, true);
   assert.equal(overwhelming.resolved.winnerFactionId, "fac_cao");
 
-  // Browser and MCP produce identical battlefieldRulesVersion=1 replays.
+  // Browser and MCP produce identical battlefieldRulesVersion=2 replays.
   const manager = new GameSessionManager(await loadScenarioCatalog());
   const created = manager.createSession(guandu.scenario.id, 809, "fac_ma");
   assert.equal(created.ok, true);
   const browser = await createBrowserSession(guandu.scenario, guandu.source, 809, "fac_ma");
-  assert.equal(browser.replay.battlefieldRulesVersion, 1);
+  assert.equal(browser.replay.battlefieldRulesVersion, 2);
   const commander = Object.values(browser.state.generals).find((g) => g.cityId === "city_changan" && g.factionId === "fac_ma");
   const march = { type: "march", sourceCityId: "city_changan", targetCityId: "city_hanzhong", generalId: commander.id, troops: 8_000 };
   const webOpened = applyBrowserCommand(browser, march);
@@ -202,20 +202,265 @@ test("mountain pass holds balanced assaults, yields to overwhelming force, and r
   assert.equal(audited.value.matches, true);
 });
 
-test("legacy v1.34.0 replays without battlefieldRulesVersion restore with battlefields-v1 geometry", async () => {
-  const legacyRule = guandu.previousRules.at(-1);
-  assert.ok(legacyRule);
-  assert.equal(legacyRule.scenario.campaignRules.battlefieldArchetypes, undefined);
-  const legacySession = await createBrowserSession(legacyRule.scenario, legacyRule.source, 809, "fac_ma");
+test("legacy v1.34.0 and v1.35.0 replays restore with their historical battlefield geometry and rules", async () => {
+  const v134Rule = guandu.previousRules.at(-2);
+  assert.ok(v134Rule);
+  assert.equal(v134Rule.scenario.campaignRules.battlefieldArchetypes, undefined);
+  const legacySession = await createBrowserSession(v134Rule.scenario, v134Rule.source, 809, "fac_ma");
   const legacyReplay = { ...legacySession.replay };
   delete legacyReplay.battlefieldRulesVersion;
   assert.equal(replayStepOptions(legacyReplay).battlefieldRules, false);
 
-  const restored = await restoreBrowserSession(legacyRule.scenario, legacyRule.source, compactReplay(legacyReplay));
-  assert.ok(restored);
-  assert.equal(restored.state.campaignRules.battlefieldArchetypes, undefined);
+  const restoredV134 = await restoreBrowserSession(v134Rule.scenario, v134Rule.source, compactReplay(legacyReplay));
+  assert.ok(restoredV134);
+  assert.equal(restoredV134.state.campaignRules.battlefieldArchetypes, undefined);
   const manager = new GameSessionManager(await loadScenarioCatalog());
-  const audited = manager.auditReplay(JSON.stringify(compactReplay(legacyReplay)));
-  assert.equal(audited.ok, true);
-  assert.equal(audited.value.matches, true);
+  const auditedV134 = manager.auditReplay(JSON.stringify(compactReplay(legacyReplay)));
+  assert.equal(auditedV134.ok, true);
+  assert.equal(auditedV134.value.matches, true);
+
+  const v135Rule = guandu.previousRules.at(-1);
+  assert.ok(v135Rule);
+  assert.equal(v135Rule.scenario.campaignRules.battlefieldArchetypes, "archetypes-v1");
+  const v135Session = await createBrowserSession(v135Rule.scenario, v135Rule.source, 809, "fac_ma");
+  const v135Replay = { ...v135Session.replay, battlefieldRulesVersion: 1 };
+  assert.equal(replayStepOptions(v135Replay).battlefieldRules, true);
+  assert.equal(replayStepOptions(v135Replay).battlefieldRulesVersion, 1);
+  const restoredV135 = await restoreBrowserSession(v135Rule.scenario, v135Rule.source, compactReplay(v135Replay));
+  assert.ok(restoredV135);
+  assert.equal(restoredV135.state.campaignRules.battlefieldArchetypes, "archetypes-v1");
+  assert.equal(assessMarchBattlefield(restoredV135.state, "city_guandu", "city_ye", true).defenseFactor, 1);
+  const auditedV135 = manager.auditReplay(JSON.stringify(compactReplay(v135Replay)));
+  assert.equal(auditedV135.ok, true);
+  assert.equal(auditedV135.value.matches, true);
+});
+
+test("battlefields-v3 crossing forms a continuous river channel with passable bank exits and east-bank bridgehead", () => {
+  assert.equal(guandu.scenario.campaignRules.battlefieldArchetypes, "archetypes-v2");
+  const crossing = guandu.scenario.campaignRules.tactics.layouts.find((layout) => layout.kind === "crossing");
+  assert.ok(crossing);
+  const byKey = new Map(crossing.terrain.map((tile) => [`${tile.q},${tile.r}`, tile.terrain]));
+  const tiles = [];
+  for (let r = 0; r < 7; r += 1) {
+    for (let q = 0; q < 7; q += 1) {
+      tiles.push({ position: { q, r }, terrain: byKey.get(`${q},${r}`) ?? "plain" });
+    }
+  }
+
+  // Every row along q=3 is river, and every river tile connects to passable land on both banks.
+  for (let r = 0; r < 7; r += 1) {
+    assert.equal(byKey.get(`3,${r}`), "river");
+    const westPassable = tiles.some((tile) => tile.position.q === 2 && Math.abs(tile.position.r - r) <= 1 && tile.terrain !== "hill");
+    const eastPassable = tiles.some((tile) => tile.position.q === 4 && Math.abs(tile.position.r - r) <= 1 && tile.terrain !== "hill");
+    assert.equal(westPassable, true, `river tile (3,${r}) must have a west bank land exit`);
+    assert.equal(eastPassable, true, `river tile (3,${r}) must have an east bank land exit`);
+  }
+  assert.equal(byKey.get("4,3"), "fort");
+  assert.equal(byKey.get("5,3"), "fort");
+  assert.equal(crossing.stronghold.q, 5);
+  assert.equal(crossing.stronghold.r, 3);
+  assert.equal(crossing.objectives.some((entry) => !entry.isVictoryObjective && entry.q === 4 && entry.r === 3), true);
+  assert.equal(battlefieldHasPassableRoute(tiles, crossing.attacker[0], crossing.stronghold, true), true);
+});
+
+test("crossing river exposure raises ranged and fire casualties identically in preview and execution", () => {
+  const redCliffs = catalog.get("scen_red_cliffs_realm_208");
+  const v135RedCliffs = redCliffs.previousRules.at(-1);
+  assert.ok(v135RedCliffs);
+
+  function buildRiverTargetBattle(scenario) {
+    const initial = createInitialState(scenario, "fac_cao");
+    const cityMoling = initial.cities.city_moling;
+    const cityHefei = initial.cities.city_hefei;
+    const sunGenerals = Object.values(initial.generals).filter((g) => g.factionId === "fac_sun_quan").slice(0, 2);
+    const caoGeneral = Object.values(initial.generals).find((g) => g.factionId === "fac_cao");
+    const prepared = {
+      ...initial,
+      factions: {
+        ...initial.factions,
+        fac_cao: { ...initial.factions.fac_cao, food: 500_000 },
+        fac_sun_quan: { ...initial.factions.fac_sun_quan, food: 500_000 },
+      },
+      cities: {
+        ...initial.cities,
+        city_hefei: { ...cityHefei, factionId: "fac_cao", troops: 12_000, morale: 85, training: 65, actedThisTurn: false },
+        city_moling: { ...cityMoling, factionId: "fac_sun_quan", troops: 10_000, morale: 85, training: 65 },
+      },
+      generals: {
+        ...initial.generals,
+        [caoGeneral.id]: { ...caoGeneral, cityId: "city_hefei", factionId: "fac_cao", status: "active", actedThisTurn: false, stats: { might: 82, intellect: 80, politics: 70 } },
+        [sunGenerals[0].id]: { ...sunGenerals[0], cityId: "city_moling", factionId: "fac_sun_quan", status: "active", actedThisTurn: false, stats: { might: 86, intellect: 92, politics: 75 } },
+        [sunGenerals[1].id]: { ...sunGenerals[1], cityId: "city_moling", factionId: "fac_sun_quan", status: "active", actedThisTurn: false, stats: { might: 84, intellect: 88, politics: 75 } },
+      },
+    };
+    const marchRes = stepGame(prepared, {
+      type: "march", sourceCityId: "city_hefei", targetCityId: "city_moling", generalId: caoGeneral.id, troops: 10_000,
+    }, createRng(701), { battlefieldRules: true });
+    assert.equal(marchRes.ok, true);
+    const battle = marchRes.nextState.battle;
+    const defenderId = Object.values(battle.units).find((u) => u.factionId === "fac_sun_quan").generalId;
+    const attackerId = caoGeneral.id;
+    const placed = {
+      ...marchRes.nextState,
+      battle: {
+        ...battle,
+        activeFactionId: "fac_sun_quan",
+        formation: { ...battle.formation, control: "manual" },
+        units: {
+          ...battle.units,
+          [defenderId]: { ...battle.units[defenderId], position: { q: 4, r: 3 }, actedThisRound: false, morale: 85, troops: 5_000 },
+          [attackerId]: { ...battle.units[attackerId], position: { q: 3, r: 3 }, actedThisRound: false, morale: 85, troops: 8_000 },
+        },
+      },
+    };
+    return { state: placed, defenderId, attackerId };
+  }
+
+  const current = buildRiverTargetBattle(redCliffs.scenario);
+  const legacy = buildRiverTargetBattle(v135RedCliffs.scenario);
+
+  const curRanged = estimateBattleAttackCasualties(current.state, current.defenderId, current.attackerId, true, true);
+  const oldRanged = estimateBattleAttackCasualties(legacy.state, legacy.defenderId, legacy.attackerId, true, true);
+  assert.ok(curRanged && oldRanged);
+  assert.ok(curRanged.minimum > oldRanged.minimum && curRanged.maximum > oldRanged.maximum);
+
+  const curFire = estimateBattleFireCasualties(current.state, current.defenderId, current.attackerId, true);
+  const oldFire = estimateBattleFireCasualties(legacy.state, legacy.defenderId, legacy.attackerId, true);
+  assert.ok(curFire && oldFire);
+  assert.ok(curFire.minimum > oldFire.minimum && curFire.maximum > oldFire.maximum);
+
+  const shootTargets = listBattleTargets(current.state, current.defenderId, "shootBattleUnit");
+  assert.ok(shootTargets.some((t) => t.generalId === current.attackerId && t.reasonTags.includes("도하 원거리 취약(+18%)")));
+  const fireTargets = listBattleTargets(current.state, current.defenderId, "fire");
+  assert.ok(fireTargets.some((t) => t.generalId === current.attackerId && t.reasonTags.includes("수상 화계(+20%)")));
+
+  const legacyShootTargets = listBattleTargets(legacy.state, legacy.defenderId, "shootBattleUnit");
+  assert.equal(legacyShootTargets.some((t) => t.reasonTags.includes("도하 원거리 취약(+18%)")), false);
+
+  // Executed ranged attack casualties fall inside the quoted preview range.
+  const shot = stepGame(current.state, {
+    type: "shootBattleUnit", attackerGeneralId: current.defenderId, targetGeneralId: current.attackerId,
+  }, createRng(701), { battlefieldRules: true });
+  assert.equal(shot.ok, true);
+  const attackEvent = shot.events.find((event) => event.type === "battleAttackResolved");
+  assert.ok(attackEvent);
+  assert.ok(attackEvent.casualties >= curRanged.minimum && attackEvent.casualties <= curRanged.maximum);
+});
+
+test("assessMarchBattlefield flags river crossing chokepoints, finds flatter bypasses, and informs court preview", () => {
+  const redCliffs = catalog.get("scen_red_cliffs_realm_208");
+  const state = createInitialState(redCliffs.scenario, "fac_cao");
+  const yangtze = assessMarchBattlefield(state, "city_hefei", "city_moling", true);
+  assert.equal(yangtze.kind, "crossing");
+  assert.equal(yangtze.isChokepoint, true);
+  assert.equal(yangtze.defenseFactor, 1.15);
+
+  const legacyYangtze = assessMarchBattlefield(state, "city_hefei", "city_moling", false);
+  assert.equal(legacyYangtze.isChokepoint, false);
+  assert.equal(legacyYangtze.defenseFactor, 1);
+
+  // If Cao Cao also holds Wu (plain route to Moling), assessMarchBattlefield surfaces it as a bypass.
+  const withBypass = {
+    ...state,
+    cities: {
+      ...state.cities,
+      city_wu: { ...state.cities.city_wu, factionId: "fac_cao" },
+    },
+  };
+  const bypass = assessMarchBattlefield(withBypass, "city_hefei", "city_moling", true);
+  assert.equal(bypass.alternateRoutes.some((route) => route.sourceCityId === "city_wu" && route.kind === "plain"), true);
+
+  const hefeiCommander = Object.values(withBypass.generals).find((g) => g.cityId === "city_hefei" && g.factionId === "fac_cao");
+  const marchOrder = {
+    type: "march", sourceCityId: "city_hefei", targetCityId: "city_moling", generalId: hefeiCommander.id, troops: 8_000,
+  };
+  const withRules = estimateMarchStrength(withBypass, marchOrder, true);
+  const withoutRules = estimateMarchStrength(withBypass, marchOrder, false);
+  assert.ok(withRules && withoutRules && withRules.defense > withoutRules.defense);
+
+  const courtPreview = describeAdvisorDecision(withBypass, marchOrder, { battlefieldRules: true });
+  assert.match(courtPreview.reason, /수전·도하/);
+  assert.match(courtPreview.risk, /수전·도하 요충지/);
+  assert.match(courtPreview.risk, /우회로/);
+});
+
+test("crossing bridgehead holds balanced assaults without wading into water and yields to overwhelming force", () => {
+  const redCliffs = catalog.get("scen_red_cliffs_realm_208");
+
+  function runCrossingBattle(attackerTroops) {
+    const initial = createInitialState(redCliffs.scenario, "fac_cao");
+    const caoGenerals = Object.values(initial.generals).filter((g) => g.factionId === "fac_cao").slice(0, 3);
+    const sunGenerals = Object.values(initial.generals).filter((g) => g.factionId === "fac_sun_quan").slice(0, 3);
+    const generals = { ...initial.generals };
+    for (const general of caoGenerals) {
+      generals[general.id] = { ...general, cityId: "city_hefei", status: "active", actedThisTurn: false, traitId: null, stats: { might: 80, intellect: 80, politics: 70 } };
+    }
+    for (const general of sunGenerals) {
+      generals[general.id] = { ...general, cityId: "city_moling", status: "active", actedThisTurn: false, traitId: null, stats: { might: 80, intellect: 80, politics: 70 } };
+    }
+    let state = {
+      ...initial,
+      factions: {
+        ...initial.factions,
+        fac_cao: { ...initial.factions.fac_cao, food: 500_000 },
+        fac_sun_quan: { ...initial.factions.fac_sun_quan, food: 500_000 },
+      },
+      cities: {
+        ...initial.cities,
+        city_hefei: { ...initial.cities.city_hefei, factionId: "fac_cao", troops: attackerTroops + 2_000, morale: 85, training: 65, actedThisTurn: false },
+        city_moling: { ...initial.cities.city_moling, factionId: "fac_sun_quan", troops: 10_000, morale: 85, training: 65, actedThisTurn: false },
+      },
+      generals,
+    };
+    let rng = createRng(709);
+    const wingShare = Math.floor(attackerTroops / 3_000) * 1_000;
+    const opened = stepGame(state, {
+      type: "march",
+      sourceCityId: "city_hefei",
+      targetCityId: "city_moling",
+      generalId: caoGenerals[0].id,
+      troops: attackerTroops,
+      wings: [
+        { generalId: caoGenerals[1].id, troops: wingShare },
+        { generalId: caoGenerals[2].id, troops: wingShare },
+      ],
+    }, rng, { battlefieldRules: true });
+    assert.equal(opened.ok, true);
+    state = opened.nextState;
+    rng = opened.nextRng;
+    const autoStart = stepGame(state, { type: "setBattleControl", control: "automatic" }, rng, { battlefieldRules: true });
+    assert.equal(autoStart.ok, true);
+    state = autoStart.nextState;
+    rng = autoStart.nextRng;
+
+    let bridgeheadOccupied = false;
+    let defenderWadedIntoRiver = false;
+    let resolved = null;
+    for (let guard = 0; guard < 240 && state.battle !== null; guard += 1) {
+      const cmd = nextRequestedAutoBattleCommand(state, undefined, true);
+      assert.ok(cmd);
+      const next = stepGame(state, cmd, rng, { battlefieldRules: true });
+      assert.equal(next.ok, true);
+      state = next.nextState;
+      rng = next.nextRng;
+      if (state.battle !== null) {
+        const defenders = Object.values(state.battle.units).filter((u) => u.factionId === "fac_sun_quan" && u.troops > 0 && u.morale > 0);
+        if (defenders.some((u) => u.position.q === 4 && u.position.r === 3)) bridgeheadOccupied = true;
+        if (defenders.some((u) => u.position.q === 3)) defenderWadedIntoRiver = true;
+      }
+      const endEvent = next.events.find((event) => event.type === "battleResolved");
+      if (endEvent) resolved = endEvent;
+    }
+    assert.ok(resolved);
+    return { resolved, bridgeheadOccupied, defenderWadedIntoRiver };
+  }
+
+  const balanced = runCrossingBattle(10_000);
+  assert.equal(balanced.bridgeheadOccupied, true);
+  assert.equal(balanced.defenderWadedIntoRiver, false);
+  assert.equal(balanced.resolved.winnerFactionId, "fac_sun_quan");
+
+  const overwhelming = runCrossingBattle(24_000);
+  assert.equal(overwhelming.bridgeheadOccupied, true);
+  assert.equal(overwhelming.resolved.winnerFactionId, "fac_cao");
 });

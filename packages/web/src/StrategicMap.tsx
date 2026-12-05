@@ -100,6 +100,7 @@ export function StrategicMap({ campaign, state, activeFactionId, selectedCityId,
           const to = positions.get(b);
           if (from === undefined || to === undefined) return null;
           const showPassBadge = campaign.world && state.campaignRules.battlefieldArchetypes !== undefined && terrain === "mountain";
+          const showCrossingBadge = campaign.world && state.campaignRules.battlefieldArchetypes === "archetypes-v2" && terrain === "crossing";
           const midX = (from.x + to.x) / 2;
           const midY = (from.y + to.y) / 2;
           return <g key={`${a}-${b}`}>
@@ -108,6 +109,11 @@ export function StrategicMap({ campaign, state, activeFactionId, selectedCityId,
               <title>관문·협곡 요충지 — 정면 돌파 시 수비 유리</title>
               <circle r="13" />
               <text y=".35em">關</text>
+            </g>}
+            {showCrossingBadge && <g className="road-chokepoint-badge road-chokepoint-crossing" transform={`translate(${midX} ${midY})`} data-testid={`road-badge-${a}-${b}`} data-terrain="crossing" aria-hidden="true">
+              <title>수전·도하 요충지 — 도하 중 원거리·화계 피해 증가</title>
+              <circle r="13" />
+              <text y=".35em">渡</text>
             </g>}
           </g>;
         })}

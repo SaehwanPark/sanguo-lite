@@ -33,7 +33,7 @@ export interface CampaignRules {
   readonly cityActions?: "ap5";
   readonly advisorStyles?: "styles-v1";
   readonly advisorCourt?: "court-v1";
-  readonly battlefieldArchetypes?: "archetypes-v1";
+  readonly battlefieldArchetypes?: "archetypes-v1" | "archetypes-v2";
   readonly tactics?: TacticalRules;
 }
 
