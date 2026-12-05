@@ -14,7 +14,7 @@ export function CampaignIntroduction({ onDelegate, onManual }: { onDelegate: () 
     <ol>
       <li>지도에서 내 도시를 고릅니다.</li>
       <li>상업 확충이나 군사 훈련에 도시 행동력을 씁니다.</li>
-      <li>이번 달을 마치면 다른 세력이 행동하고 수입·유지비가 정산됩니다.</li>
+      <li>이번 달을 마치면 다른 세력이 행동하고 수입·유지비가 정산됩니다. 동맹·휴전 세력과 보급 도로가 연결되면 교역 수입도 생깁니다.</li>
       <li>결재에서는 제안의 근거와 예상 결과를 보고 승인하거나 보류합니다.</li>
     </ol>
     <div className="replace-actions">

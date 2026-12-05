@@ -45,6 +45,12 @@ test("new realm economy sessions record the rules version in browser and MCP rep
   assert.equal(browser.replay.realmEconomyRulesVersion, 3);
   assert.deepEqual((await restoreBrowserSession(scenario, source, browser.replay)).state, browser.state);
 
+  const versionTwoBrowser = await createBrowserSession(scenario, source, 1_380, "fac_cao",
+    undefined, undefined, undefined, true, 2);
+  assert.equal(versionTwoBrowser.state.realmEconomyRulesVersion, 2);
+  assert.equal(versionTwoBrowser.replay.realmEconomyRulesVersion, 2);
+  assert.deepEqual((await restoreBrowserSession(scenario, source, versionTwoBrowser.replay)).state, versionTwoBrowser.state);
+
   const versionOneBrowser = await createBrowserSession(scenario, source, 1_380, "fac_cao",
     undefined, undefined, undefined, true, 1);
   assert.equal(versionOneBrowser.replay.realmEconomyRulesVersion, 1);
