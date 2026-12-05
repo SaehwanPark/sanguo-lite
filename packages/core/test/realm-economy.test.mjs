@@ -4,7 +4,14 @@ import { createRng } from "../../../dist/packages/core/src/rng.js";
 import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
 import { createInitialState } from "../../../dist/packages/core/src/state.js";
 import { drawCityEvent } from "../../../dist/packages/core/src/city-events.js";
-import { capturedCityMorale, cityAdministrativeEfficiency, cityMoraleEfficiency, settleMonthlyEconomy } from "../../../dist/packages/core/src/economy.js";
+import {
+  capturedCityMorale,
+  cityAdministrativeEfficiency,
+  cityMoraleEfficiency,
+  expectedHarvestRetention,
+  monthlyIncomeForCity,
+  settleMonthlyEconomy,
+} from "../../../dist/packages/core/src/economy.js";
 import { recruitmentResourceCost } from "../../../dist/packages/core/src/city-economy.js";
 import { estimateMarchFoodCost, listLegalCommands, planStrategyPolicy, stepGame } from "../../../dist/packages/core/src/game.js";
 
@@ -21,12 +28,68 @@ function stateWithMorale(state, cityId, morale, overrides = {}) {
 test("occupation morale affects new realm economy while legacy captures retain their old loss", () => {
   const state = createInitialState(scenario, "fac_cao");
   const city = state.cities.city_xuchang;
-  assert.equal(state.realmEconomyRulesVersion, 1);
+  assert.equal(state.realmEconomyRulesVersion, 2);
   assert.equal(capturedCityMorale(state, city), Math.min(45, city.morale - 30));
+
+  const versionOne = createInitialState(scenario, "fac_cao", "normal", undefined, true, 1);
+  assert.equal(versionOne.realmEconomyRulesVersion, 1);
+  assert.equal(capturedCityMorale(versionOne, city), Math.min(45, city.morale - 30));
 
   const legacy = createInitialState(scenario, "fac_cao", "normal", undefined, true, 0);
   assert.equal(legacy.realmEconomyRulesVersion, undefined);
   assert.equal(capturedCityMorale(legacy, city), Math.max(30, city.morale - 15));
+});
+
+test("realm economy v2 moves development income to expected food while v1 keeps historical formulas", () => {
+  const state = createInitialState(scenario, "fac_cao");
+  const city = { ...state.cities.city_xuchang, isSupplied: true };
+  assert.deepEqual(monthlyIncomeForCity(city, true, 1, 1, 1), {
+    gold: city.commerce * 10 + city.development * 2,
+    food: city.irrigation * 60,
+  });
+  assert.deepEqual(monthlyIncomeForCity(city, true, 1, 2, 1), {
+    gold: city.commerce * 10,
+    food: city.development * 60,
+  });
+  assert.deepEqual(monthlyIncomeForCity(city, true, 0.75, 1, 1), {
+    gold: Math.floor((city.commerce * 10 + city.development * 2) * 0.75),
+    food: Math.floor(city.irrigation * 60 * 0.75),
+  });
+});
+
+test("higher irrigation increases expected harvest retention and reduces equal-seed disaster losses", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const cityId = "city_xuchang";
+  const city = initial.cities[cityId];
+  const lowIrrigationCity = { ...city, development: 80, irrigation: 0 };
+  const highIrrigationCity = { ...city, development: 80, irrigation: 100 };
+  assert.equal(expectedHarvestRetention(lowIrrigationCity), 0.95);
+  assert.equal(expectedHarvestRetention(highIrrigationCity), 0.99);
+
+  const lowState = { ...initial, cities: { ...initial.cities, [cityId]: lowIrrigationCity } };
+  const highState = { ...initial, cities: { ...initial.cities, [cityId]: highIrrigationCity } };
+  const settlementFor = (state, seed) => settleMonthlyEconomy(state, ["fac_cao"], true, undefined, seed);
+  const seed = Array.from({ length: 1_000 }, (_, index) => index)
+    .find((candidate) => {
+      const low = settlementFor(lowState, candidate).events.find((event) =>
+        event.type === "monthlySettlement" && event.factionId === "fac_cao");
+      const high = settlementFor(highState, candidate).events.find((event) =>
+        event.type === "monthlySettlement" && event.factionId === "fac_cao");
+      return (low?.harvestLoss ?? 0) > (high?.harvestLoss ?? 0);
+    });
+  assert.notEqual(seed, undefined);
+
+  const low = settlementFor(lowState, seed).events.find((event) =>
+    event.type === "monthlySettlement" && event.factionId === "fac_cao");
+  const high = settlementFor(highState, seed).events.find((event) =>
+    event.type === "monthlySettlement" && event.factionId === "fac_cao");
+  assert.ok(low.harvestLoss > high.harvestLoss);
+  assert.deepEqual(settlementFor(lowState, seed), settlementFor(lowState, seed));
+
+  const versionOne = { ...lowState, realmEconomyRulesVersion: 1 };
+  const legacy = settlementFor(versionOne, seed).events.find((event) =>
+    event.type === "monthlySettlement" && event.factionId === "fac_cao");
+  assert.equal(legacy.harvestLoss, undefined);
 });
 
 test("low morale lowers administration and raises recruitment cost without unbounded penalties", () => {

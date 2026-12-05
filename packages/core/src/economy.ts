@@ -1,6 +1,7 @@
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import type { City, CityId, DomainEvent, FactionId, GameState } from "./model.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
+import { nextUnitFloat, seededDecisionRng } from "./rng.js";
 
 function factionSupplyOrigin(
   state: GameState,
@@ -105,6 +106,30 @@ export function cityMoraleEfficiency(state: GameState, city: City): number {
   return minAdministrativeEfficiency + (1 - minAdministrativeEfficiency) * moraleRatio;
 }
 
+/** Returns the share of a harvest disruption prevented by the city's irrigation. */
+export function irrigationDisasterMitigation(city: City): number {
+  const maximum = MODELING_CONFIG.economy.agriculture.maxIrrigationDisasterMitigation;
+  return Math.min(1, Math.max(0, city.irrigation) / 100) * maximum;
+}
+
+/** Returns the average harvest retained across normal and disrupted months. */
+export function expectedHarvestRetention(city: City): number {
+  const { monthlyDisasterChance, disasterFoodLossRate } = MODELING_CONFIG.economy.agriculture;
+  return 1 - monthlyDisasterChance * disasterFoodLossRate * (1 - irrigationDisasterMitigation(city));
+}
+
+function realizedHarvestRetention(state: GameState, city: City, seed: number): number {
+  const { monthlyDisasterChance, disasterFoodLossRate } = MODELING_CONFIG.economy.agriculture;
+  const roll = nextUnitFloat(seededDecisionRng(
+    state.year,
+    state.month,
+    `${state.scenarioId}:${city.id}`,
+    seed,
+  )).value;
+  if (roll >= monthlyDisasterChance) return 1;
+  return 1 - disasterFoodLossRate * (1 - irrigationDisasterMitigation(city));
+}
+
 /** Returns post-capture morale while keeping historical campaigns on their original loss rule. */
 export function capturedCityMorale(state: GameState, city: City): number {
   if (state.campaignRules.strategy !== "realm" || (state.realmEconomyRulesVersion ?? 0) < 1) {
@@ -118,13 +143,20 @@ export function monthlyIncomeForCity(
   city: City,
   realm: boolean,
   administrativeEfficiency = 1,
+  realmEconomyRulesVersion = 0,
+  harvestRetention = expectedHarvestRetention(city),
 ): { readonly gold: number; readonly food: number } {
   const incomeRate = city.isSupplied ? 10 : 5;
-  const rawGold = city.commerce * incomeRate + (realm ? city.development * (city.isSupplied ? 2 : 1) : 0);
-  const rawFood = Math.floor(city.irrigation * incomeRate * 6);
+  const agricultureRules = realm && realmEconomyRulesVersion >= 2;
+  const rawGold = city.commerce * incomeRate
+    + (realm && !agricultureRules ? city.development * (city.isSupplied ? 2 : 1) : 0);
+  const rawFood = agricultureRules
+    ? Math.floor(city.development * incomeRate * MODELING_CONFIG.economy.agriculture.foodPerAgriculturePoint)
+    : Math.floor(city.irrigation * incomeRate * 6);
+  const administratedFood = Math.floor(rawFood * administrativeEfficiency);
   return {
     gold: Math.floor(rawGold * administrativeEfficiency),
-    food: Math.floor(rawFood * administrativeEfficiency),
+    food: agricultureRules ? Math.floor(administratedFood * harvestRetention) : administratedFood,
   };
 }
 
@@ -144,6 +176,7 @@ export function settleMonthlyEconomy(
   factionIds = Object.keys(state.factions).sort(),
   simulationModelingRules = true,
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
+  harvestSeed?: number,
 ): { readonly state: GameState; readonly events: readonly DomainEvent[] } {
   const cities = { ...state.cities };
   const factions = { ...state.factions };
@@ -166,6 +199,8 @@ export function settleMonthlyEconomy(
     let foodIncome = 0;
     let maintenance = 0;
     let totalTroops = 0;
+    let harvestLoss = 0;
+    const agricultureRules = state.campaignRules.strategy === "realm" && (state.realmEconomyRulesVersion ?? 0) >= 2;
     for (const city of ownedCities) {
       const isSupplied = distances.has(city.id);
       if (city.isSupplied !== isSupplied) {
@@ -174,7 +209,14 @@ export function settleMonthlyEconomy(
       const suppliedCity = { ...city, isSupplied };
       cities[city.id] = suppliedCity;
       const efficiency = cityAdministrativeEfficiency(state, suppliedCity, simulationModelingRules, distances.get(city.id));
-      const income = monthlyIncomeForCity(suppliedCity, state.campaignRules.strategy === "realm", efficiency);
+      const realm = state.campaignRules.strategy === "realm";
+      const rulesVersion = state.realmEconomyRulesVersion ?? 0;
+      const normalIncome = agricultureRules ? monthlyIncomeForCity(suppliedCity, realm, efficiency, rulesVersion, 1) : null;
+      const retention = agricultureRules && harvestSeed !== undefined
+        ? realizedHarvestRetention(state, suppliedCity, harvestSeed)
+        : undefined;
+      const income = monthlyIncomeForCity(suppliedCity, realm, efficiency, rulesVersion, retention);
+      if (normalIncome !== null) harvestLoss += Math.max(0, normalIncome.food - income.food);
       goldIncome += income.gold;
       foodIncome += income.food;
       maintenance += Math.ceil(city.troops / 10 * garrisonMultiplier);
@@ -208,7 +250,9 @@ export function settleMonthlyEconomy(
     };
     events.push({
       type: "monthlySettlement", factionId: faction.id, goldIncome, foodIncome,
-      maintenance, foodShortage, troopAttrition, ...(spoiledFood > 0 ? { spoiledFood } : {}),
+      maintenance, foodShortage, troopAttrition,
+      ...(harvestLoss > 0 ? { harvestLoss } : {}),
+      ...(spoiledFood > 0 ? { spoiledFood } : {}),
     });
   }
   return { state: { ...state, cities, factions }, events };

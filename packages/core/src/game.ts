@@ -164,8 +164,9 @@ export function estimateCityImprovementIncomeChange(state: GameState, cityId: Ci
   const gain = diminishingImprovementGain(suppliedCity, suppliedCity[stat], efficiency);
   const nextCity = { ...suppliedCity, [stat]: Math.min(MAX_DEVELOPMENT, suppliedCity[stat] + gain) };
   const realm = state.campaignRules.strategy === "realm";
-  const currentIncome = monthlyIncomeForCity(suppliedCity, realm, efficiency);
-  const nextIncome = monthlyIncomeForCity(nextCity, realm, efficiency);
+  const rulesVersion = state.realmEconomyRulesVersion ?? 0;
+  const currentIncome = monthlyIncomeForCity(suppliedCity, realm, efficiency, rulesVersion);
+  const nextIncome = monthlyIncomeForCity(nextCity, realm, efficiency, rulesVersion);
   return { gold: nextIncome.gold - currentIncome.gold, food: nextIncome.food - currentIncome.food };
 }
 
@@ -1106,7 +1107,7 @@ function endTurn(
       ]),
     ),
   };
-  const settlement = settleMonthlyEconomy(nextState, undefined, simulationModelingRules, advisorBalanceConfig);
+  const settlement = settleMonthlyEconomy(nextState, undefined, simulationModelingRules, advisorBalanceConfig, delegatedActions.rng.seed);
   const reputationUpdatedState = simulationModelingRules && month % 3 === 1
     ? applyQuarterlyReputationUpdates(settlement.state)
     : settlement.state;

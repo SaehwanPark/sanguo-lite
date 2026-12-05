@@ -90,7 +90,7 @@ function assess(
     const effectiveTroops = city.troops * (0.5 + city.morale / 200) * trainingDamageMultiplier(styled ? city.training : undefined);
     const shortage = Math.max(0, Math.ceil(enemy - effectiveTroops));
     const efficiency = cityAdministrativeEfficiency(state, city);
-    const income = monthlyIncomeForCity(city, realm, efficiency);
+    const income = monthlyIncomeForCity(city, realm, efficiency, state.realmEconomyRulesVersion ?? 0);
     netFoodFlow += income.food - Math.ceil(city.troops / 10);
     const development = (city.development + city.commerce + city.irrigation) * (city.isSupplied ? 4 : 2) * efficiency;
     score += styled

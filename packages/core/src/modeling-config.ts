@@ -81,6 +81,16 @@ export const MODELING_CONFIG = {
   economy: {
     /** Concave diminishing-returns exponent for domestic investments (0..100). */
     diminishingReturnsGamma: 0.65,
+    agriculture: {
+      /** Food produced per agriculture point before supply, administration, and harvest losses. */
+      foodPerAgriculturePoint: 6,
+      /** Initial v2 hypothesis: a localized monthly harvest disruption affects one city in five. */
+      monthlyDisasterChance: 0.2,
+      /** Fraction of a city's monthly harvest lost when a disruption occurs without irrigation. */
+      disasterFoodLossRate: 0.25,
+      /** Irrigation can prevent up to this share of a localized harvest loss. */
+      maxIrrigationDisasterMitigation: 0.8,
+    },
     recruitment: {
       /** Morale burden per recruitment action scaled by recruit count. */
       minMoraleCost: 3,

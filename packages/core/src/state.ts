@@ -12,7 +12,7 @@ export function createInitialState(
   difficulty: CampaignDifficulty = "normal",
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   supplyEconomy = true,
-  realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 1,
+  realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 2,
 ): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;

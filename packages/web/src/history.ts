@@ -195,7 +195,7 @@ export function summarizeDomainEvent(
     const foodChange = factionBefore === undefined || factionAfter === undefined
       ? event.foodIncome - event.maintenance - (event.spoiledFood ?? 0)
       : factionAfter.food - factionBefore.food;
-    return `${factionName(event.factionId)} · 금 ${signed(event.goldIncome)} · 군량 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)} · 유지비 ${signed(-event.maintenance)}${event.spoiledFood ? ` · 부패 ${signed(-event.spoiledFood)}` : ""})`;
+    return `${factionName(event.factionId)} · 금 ${signed(event.goldIncome)} · 군량 순증 ${signed(foodChange)} (수입 ${signed(event.foodIncome)}${event.harvestLoss ? ` · 수확 재해 ${signed(-event.harvestLoss)}` : ""} · 유지비 ${signed(-event.maintenance)}${event.spoiledFood ? ` · 부패 ${signed(-event.spoiledFood)}` : ""})`;
   }
   if (event.type === "battleStarted") {
     return `${factionName(event.attackerFactionId)} · ${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)} · ${formatNumber(event.attackerTroops)} vs ${formatNumber(event.defenderTroops)}명`;
