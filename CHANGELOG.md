@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [1.51.5]
+
+- MCP 감사 실행기(`scripts/lib/mcp-audit-client.mjs`)에서 수동 `march` 명령 후 `formation.control === "pending"` 전투 단계가 열릴 때 `setBattleControl({ control: "automatic" })`로 자동 전투를 완료하도록 보완해 `intervene` 모드 MCP 감사를 구조 실패 없이 지원한다.
+
 ## [1.51.4]
 
 - 2도시 이하 약소국 위임 책사(`lookaheadDepth >= 2`)가 과도한 예비병력 잠금으로 명확한 약점 거점 공략을 놓치지 않도록 기회 포착 출진 기준을 보완했다. 중견국·강대국 기존 회귀 기준선은 그대로 유지하면서 쉬움 약소국의 장기 고립을 해소했고, 일반 도시 내정 평가에 책사 성향의 경제 가중치를 연결했다.

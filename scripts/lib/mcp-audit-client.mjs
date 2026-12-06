@@ -183,7 +183,11 @@ export async function runCampaignViaMcp(client, job, { applyIntervention = null 
 
   const apply = async (command) => {
     const started = performance.now();
-    const applied = await client.applyCommand(sessionId, command);
+    const applied = await client.applyCommand(
+      sessionId,
+      command,
+      command.type === "march" ? { playerBattleAutomation: true } : {},
+    );
     commandLatencyMs.push(performance.now() - started);
     if (!applied.outcome?.ok) {
       throw new Error(`MCP command ${JSON.stringify(command)} rejected ${JSON.stringify(applied.outcome?.error)} for ${job.powerTier}/${job.intellectTier}/${job.difficulty}/seed=${job.seed}`);
@@ -195,6 +199,17 @@ export async function runCampaignViaMcp(client, job, { applyIntervention = null 
     }
     state = applied.state;
     recordEvents(applied.events ?? []);
+    if (command.type === "march" && state.phase === "battle") {
+      const autoBattleCmd = state.battle?.formation?.control === "pending"
+        ? { type: "setBattleControl", control: "automatic" }
+        : { type: "delegateBattle" };
+      const resolved = await client.applyCommand(sessionId, autoBattleCmd);
+      if (resolved.outcome?.ok) {
+        totalCommands += 1;
+        state = resolved.state;
+        recordEvents(resolved.events ?? []);
+      }
+    }
     return applied;
   };
 
@@ -227,6 +242,12 @@ export async function runCampaignViaMcp(client, job, { applyIntervention = null 
     if (safetyCounter > 40_000) {
       throw new Error(`Step limit exceeded in ${job.powerTier}/${job.intellectTier}/${job.difficulty}/seed=${job.seed}`);
     }
+    if (state.phase === "battle") {
+      await apply(state.battle?.formation?.control === "pending"
+        ? { type: "setBattleControl", control: "automatic" }
+        : { type: "delegateBattle" });
+      continue;
+    }
     if (state.phase === "event") {
       const event = state.events.find((candidate) => candidate.id === state.pendingEventId);
       assert.ok(event, `Missing pending event ${state.pendingEventId}`);
@@ -247,7 +268,15 @@ export async function runCampaignViaMcp(client, job, { applyIntervention = null 
     if ((job.policy === "ruler_intervene" || job.policy === "naive_intervene") && state.phase === "strategy" && applyIntervention !== null) {
       recordInterventionCommand = true;
       await applyIntervention(state, job, apply, () => state, sessionId);
+      if (state.phase === "battle") {
+        await apply(state.battle?.formation?.control === "pending"
+          ? { type: "setBattleControl", control: "automatic" }
+          : { type: "delegateBattle" });
+      }
       recordInterventionCommand = false;
+    }
+    if (state.phase !== "strategy" || state.pendingDecision != null) {
+      continue;
     }
 
     const beforeMonthKey = state.year * 12 + state.month;
