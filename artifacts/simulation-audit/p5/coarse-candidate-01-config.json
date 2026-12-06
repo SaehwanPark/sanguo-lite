@@ -1,0 +1,41 @@
+{
+  "anchors": {
+    "lowMaxIntellect": 79,
+    "midMinIntellect": 85,
+    "midMaxIntellect": 92,
+    "highMinIntellect": 95
+  },
+  "levers": {
+    "low": {
+      "lookaheadDepth": 1,
+      "policyTemperature": 9,
+      "tacticalSkill": 0.25,
+      "attackMarginNoise": 0.18
+    },
+    "mid": {
+      "lookaheadDepth": 2,
+      "policyTemperature": 2,
+      "tacticalSkill": 0.72,
+      "attackMarginNoise": 0.06
+    },
+    "high": {
+      "lookaheadDepth": 3,
+      "policyTemperature": 0.3,
+      "tacticalSkill": 0.95,
+      "attackMarginNoise": 0
+    }
+  },
+  "aiEffectiveInt": {
+    "easy": 76,
+    "normal": 88.5,
+    "hard": 92
+  },
+  "aiResourceScale": {
+    "easy": 0.85,
+    "normal": 0.97,
+    "hard": 1.03
+  },
+  "aiAdvisorBlendWeight": 0.15,
+  "aiNeutralIntellectAnchor": 89,
+  "baseMarchThreshold": 0.56
+}
