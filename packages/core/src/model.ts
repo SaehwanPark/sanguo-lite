@@ -448,6 +448,8 @@ export interface AdvisorQuarter {
 export interface GameState {
   readonly recaptureMemory?: { readonly cityId: CityId; readonly lostAtMonth: number };
   readonly supplyEconomyRulesVersion?: 1;
+  /** Older snapshots omit this marker; gate support commands and AI on it to preserve their diplomacy behavior. */
+  readonly supportContractsRulesVersion?: 1;
   /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade, 4 city specialization; absent means historical behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
@@ -630,7 +632,7 @@ export type DomainError =
   | { readonly code: "key-retainer-unavailable"; readonly generalId: GeneralId }
   | { readonly code: "insufficient-food"; readonly required: number; readonly available: number }
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number }
-  | { readonly code: "support-request-unavailable"; readonly reason: "phase" | "faction" | "relationship" | "amount" | "request-id" | "active-contract" | "cooldown" | "debt-limit" | "diplomacy-action" }
+  | { readonly code: "support-request-unavailable"; readonly reason: "phase" | "faction" | "relationship" | "amount" | "request-id" | "active-contract" | "cooldown" | "debt-limit" | "diplomacy-action" | "rules" }
   | { readonly code: "support-contract-unavailable"; readonly requestId: string }
   | { readonly code: "support-contract-state"; readonly requestId: string; readonly status: SupportContractStatus }
   | { readonly code: "support-transfer-unaffordable"; readonly requestId: string; readonly goldAvailable: number; readonly foodAvailable: number }

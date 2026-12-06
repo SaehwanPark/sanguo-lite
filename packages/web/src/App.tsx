@@ -2126,6 +2126,7 @@ function supportRequestUnavailableLabel(error: DomainError | undefined): string 
   switch (error.reason) {
     case "phase": return "우리 세력이 행동하는 달에 요청할 수 있습니다.";
     case "faction": return "지원할 세력이 생존 중이어야 합니다.";
+    case "rules": return "이 저장 기록에는 지원 계약 규칙이 없습니다.";
     case "relationship": return "동맹 세력 또는 인접한 중립 세력에 요청할 수 있습니다.";
     case "amount": return `금 ${formatNumber(SUPPORT_CONTRACT_CONFIG.maxGold)} 이하, 군량 ${formatNumber(SUPPORT_CONTRACT_CONFIG.maxFood)} 이하로 요청하세요.`;
     case "request-id": return "지원 요청 식별자를 만들지 못했습니다. 다시 시도하세요.";
@@ -2228,7 +2229,7 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
           {diplomacyUsed && <p className="muted-note">이번 달 외교 행동을 사용했습니다. 다음 달에 다시 교섭할 수 있습니다.</p>}
         </section>
       )}
-      <section className="support-contract-panel" aria-label="금·군량 지원 계약" data-testid="support-contract-panel">
+      {state.supportContractsRulesVersion === 1 && <section className="support-contract-panel" aria-label="금·군량 지원 계약" data-testid="support-contract-panel">
         <div className="subsection-heading"><span>금·군량 지원</span><small>요청·수락은 월 외교 행동 1회</small></div>
         <p className="support-contract-guidance">동맹은 원거리까지, 중립은 인접 세력만 요청할 수 있습니다. 자원은 이행할 때 옮기며, 수락 후에도 잔액과 관계를 다시 확인합니다. 지원 채무는 금과 군량(10:1 환산)으로 쌍방 관리합니다.</p>
         {(owedToTarget > 0 || owedByTarget > 0) && <p className="support-contract-debt" data-testid="support-contract-debt">
@@ -2283,7 +2284,7 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
           최근 계약: {supportContracts[0]!.status === "fulfilled" ? "이행 완료" : supportContracts[0]!.status === "rejected" ? "거절" : supportContracts[0]!.status === "expired" ? "만료" : "취소"}
           {supportContracts[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(supportContracts[0]!.closedAtMonth)}`}
         </p>}
-      </section>
+      </section>}
     </div>
   );
 }

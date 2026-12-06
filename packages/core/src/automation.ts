@@ -271,7 +271,8 @@ export function nextMonthCommand(
         },
       };
     }
-    const supportPriority = chooseAiSupportPriorityAction(aiState, factionId);
+    const supportPriority = aiState.supportContractsRulesVersion === 1
+      ? chooseAiSupportPriorityAction(aiState, factionId) : null;
     if (supportPriority !== null) {
       return {
         command: { type: "aiAction", factionId, command: supportPriority },
@@ -324,7 +325,8 @@ export function nextMonthCommand(
         progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }), factionIndex: factionIndex + 1, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
       };
     }
-    const supportRequest = chooseAiSupportRequest(aiState, factionId);
+    const supportRequest = aiState.supportContractsRulesVersion === 1
+      ? chooseAiSupportRequest(aiState, factionId) : null;
     if (supportRequest !== null) {
       return {
         command: { type: "aiAction", factionId, command: supportRequest },

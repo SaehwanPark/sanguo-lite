@@ -113,6 +113,7 @@ export class GameSessionManager {
       simulationModelingRulesVersion: 2,
       advisorBalanceRulesVersion: 4,
       nestedCommandRulesVersion: 1,
+      ...(state.supportContractsRulesVersion === 1 ? { supportContractsRulesVersion: 1 as const } : {}),
       strategicDecisionsRulesVersion: 1,
       recaptureMemoryRulesVersion: 1,
       battlefieldRulesVersion: 3,
@@ -366,7 +367,8 @@ export class GameSessionManager {
     }
 
     let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay),
-      replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0);
+      replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
+      replay.supportContractsRulesVersion ?? 0);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -561,6 +563,7 @@ const replaySchema = z.object({
   simulationModelingRulesVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   nestedCommandRulesVersion: z.literal(1).optional(),
   supplyEconomyRulesVersion: z.literal(1).optional(),
+  supportContractsRulesVersion: z.literal(1).optional(),
   realmEconomyRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
   recaptureMemoryRulesVersion: z.literal(1).optional(),

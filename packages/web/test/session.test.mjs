@@ -71,6 +71,22 @@ test("browser commands and player delegation produce an auditable replay", async
   await auditBrowserReplay(endTurn.session.replay);
 });
 
+test("legacy saves omit support contracts and preserve their original replay state", async () => {
+  const fresh = await createBrowserSession(scenario, scenarioSource, 1_429, "fac_cao");
+  const { supportContractsRulesVersion: _removed, ...legacyInitialState } = fresh.state;
+  const { supportContractsRulesVersion: _legacyMarker, ...legacyHeader } = fresh.replay;
+  const legacyReplay = {
+    ...legacyHeader,
+    snapshots: [{ ...fresh.replay.snapshots[0], state: legacyInitialState }],
+  };
+
+  const restored = await restoreBrowserSession(scenario, scenarioSource, legacyReplay);
+  assert.ok(restored);
+  assert.equal(restored.state.supportContractsRulesVersion, undefined);
+  assert.equal(restored.replay.supportContractsRulesVersion, undefined);
+  await auditBrowserReplay(legacyReplay);
+});
+
 test("city specialization requests survive browser restore and MCP replay audit", async () => {
   const { scenario: realm, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
   const initial = await createBrowserSession(realm, source, 1_410, "fac_cao");

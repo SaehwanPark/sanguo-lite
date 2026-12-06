@@ -595,7 +595,7 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
   }
 
   const commands: GameCommand[] = [];
-  for (const contract of state.supportContracts ?? []) {
+  for (const contract of state.supportContractsRulesVersion === 1 ? state.supportContracts ?? [] : []) {
     if (contract.providerFactionId === faction.id && contract.status === "pending") {
       if (canAcceptSupport(state, faction.id, contract.requestId)) {
         commands.push({ type: "respondSupport", requestId: contract.requestId, response: "accept" });

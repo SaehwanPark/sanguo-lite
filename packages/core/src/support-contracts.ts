@@ -114,6 +114,7 @@ export function previewSupportRequest(
   if (state.phase !== "strategy" || state.activeFactionId !== requesterId) {
     return fail({ code: "support-request-unavailable", reason: "phase" });
   }
+  if (state.supportContractsRulesVersion !== 1) return fail({ code: "support-request-unavailable", reason: "rules" });
   if (!isActiveFaction(state, requesterId) || !isActiveFaction(state, providerId) || requesterId === providerId) {
     return fail({ code: "support-request-unavailable", reason: "faction" });
   }
@@ -140,6 +141,7 @@ export function previewSupportRequest(
 }
 
 export function canAcceptSupport(state: GameState, providerId: FactionId, requestId: string): boolean {
+  if (state.supportContractsRulesVersion !== 1) return false;
   const contract = contractsOf(state).find((candidate) => candidate.requestId === requestId);
   if (contract === undefined || contract.status !== "pending" || contract.providerFactionId !== providerId
     || state.phase !== "strategy" || state.activeFactionId !== providerId
@@ -152,6 +154,7 @@ export function canAcceptSupport(state: GameState, providerId: FactionId, reques
 }
 
 export function canFulfillSupport(state: GameState, providerId: FactionId, requestId: string): boolean {
+  if (state.supportContractsRulesVersion !== 1) return false;
   const contract = contractsOf(state).find((candidate) => candidate.requestId === requestId);
   if (contract === undefined || contract.status !== "accepted" || contract.providerFactionId !== providerId
     || state.phase !== "strategy" || state.activeFactionId !== providerId
@@ -265,10 +268,9 @@ export function respondSupport(
   const rejected: SupportContract = { ...contract, status: "rejected", closedAtMonth: currentMonth(state) };
   return {
     ok: true,
-    nextState: {
+    nextState: cost === 0 ? replaceContract(state, rejected) : {
       ...replaceContract(state, rejected),
-      factions: { ...state.factions,
-        [provider.id]: adjustFactionReputation(provider, -cost) },
+      factions: { ...state.factions, [provider.id]: adjustFactionReputation(provider, -cost) },
     },
     nextRng: rng,
       events: [{ type: "supportRejected", requestId, requesterFactionId: contract.requesterFactionId,
@@ -359,7 +361,8 @@ function withoutContractPenalty(state: GameState, contract: SupportContract, sta
 
 /** Closes contracts after a successful command so relationship, elimination, and month-boundary changes are immediate. */
 export function reconcileSupportContracts(result: StepGameResult): StepGameResult {
-  if (!result.ok || result.nextState.supportContracts === undefined || result.nextState.supportContracts.length === 0) return result;
+  if (!result.ok || result.nextState.supportContractsRulesVersion !== 1
+    || result.nextState.supportContracts === undefined || result.nextState.supportContracts.length === 0) return result;
   let state = result.nextState;
   const events = [...result.events];
   for (const contract of state.supportContracts ?? []) {

@@ -153,6 +153,16 @@ test("rejection applies a context-scaled trust cost, cooldown, and explicit canc
   assert.equal(cancelled.ok, true);
   assert.equal(cancelled.nextState.supportContracts[0].status, "cancelled");
   assert.equal(cancelled.nextState.supportContracts[0].cancelReason, "requester-cancelled");
+
+  const unaffordableRequest = request(alliedState(), "support-no-cost");
+  const providerCannotPay = { ...unaffordableRequest.nextState, factions: { ...unaffordableRequest.nextState.factions,
+    [provider]: { ...unaffordableRequest.nextState.factions[provider], gold: 0 } } };
+  const noCostRejection = stepGame(providerTurn(providerCannotPay), {
+    type: "respondSupport", requestId: "support-no-cost", response: "reject",
+  }, unaffordableRequest.nextRng);
+  assert.equal(noCostRejection.ok, true);
+  assert.equal(noCostRejection.events[0].reputationCost, 0);
+  assert.equal(noCostRejection.nextState.factions[provider].reputation, providerCannotPay.factions[provider].reputation);
 });
 
 test("relationship loss cancels immediately and expiry closes accepted promises once", () => {
@@ -229,4 +239,9 @@ test("AI fulfills accepted support before domestic commands and creates a determ
   assert.equal(created.ok, true);
   assert.equal(created.nextState.activeFactionId, provider);
   assert.equal(created.nextState.supportContracts[0].status, "pending");
+
+  const legacy = { ...depleted, activeFactionId: requester, supportContractsRulesVersion: undefined };
+  assert.equal(previewSupportRequest(legacy, requester, provider, { gold: 1_000, food: 10_000 }).error.reason, "rules");
+  const legacyRequestAction = nextMonthCommand(legacy, requestProgress);
+  assert.notEqual(legacyRequestAction?.command?.command?.type, "requestSupport");
 });
