@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 src-tauri/target/
+.tmp/
 .DS_Store
 
 # User-provided Pixabay tracks are incorporated by Vite when available.

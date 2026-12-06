@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -150,4 +150,15 @@ test("the compiler keeps the strict flags the codebase relies on", () => {
   for (const flag of ["strict", "noUncheckedIndexedAccess", "exactOptionalPropertyTypes", "noUnusedLocals", "noUnusedParameters", "noFallthroughCasesInSwitch"]) {
     assert.equal(compilerOptions[flag], true, `tsconfig.json must keep ${flag}`);
   }
+});
+
+test("simulation audit artifacts avoid untracked-scale binary or JSON bloat", () => {
+  const allowedLargeFixtures = new Set([
+    "artifacts/simulation-audit/release/red-cliffs-conquest.json.gz",
+    "artifacts/simulation-audit/city-events/guandu-2404.json.gz",
+  ]);
+  const offenders = tracked
+    .filter((path) => path.startsWith("artifacts/simulation-audit/") && !allowedLargeFixtures.has(path))
+    .filter((path) => statSync(join(root, path)).size > 512 * 1024);
+  assert.deepEqual(offenders, []);
 });
