@@ -2508,7 +2508,7 @@ dependencies = [
 
 [[package]]
 name = "sanguo-lite"
-version = "1.51.2"
+version = "1.51.3"
 dependencies = [
  "tauri",
  "tauri-build",

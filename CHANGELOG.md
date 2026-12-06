@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [1.51.3]
+
+- MCP 서버에 감사·실험용 가상 책사 지정(`advisorOverride`), `advance_turns` 플레이어 가시 이벤트 반환, `audit_replay` 재현 지원을 추가하고 공용 headless MCP 감사 클라이언트(`scripts/lib/mcp-audit-client.mjs`)를 구축했다. `scripts/audit-advisor-balance.mjs`가 기본적으로 워커당 MCP stdio 세션을 경유해 실행하도록 전환했다.
+
 ## [1.51.2]
 
 - 밸런스 감사 스크립트(`scripts/audit-advisor-balance.mjs`)에서 월중 승리·패배 종료 시 마지막 스냅샷이 누락되던 계측 결함을 수정했다. 동일 월 상태 정렬, 96개월 경계 흡수 상태, 종료 후 정체 연장 방지, 이벤트·결재 중단 후 종료 경로의 회귀 테스트를 추가하고 기존 P5 감사 결과에 정오표를 연결했다.

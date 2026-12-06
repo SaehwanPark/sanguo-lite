@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { gunzipSync, gzipSync } from "node:zlib";
 import * as z from "zod/v4";
-import { campaignDifficulties, strategyPolicies, type GameCommand } from "../../core/src/model.js";
+import { advisorStyles, campaignDifficulties, strategyPolicies, type GameCommand } from "../../core/src/model.js";
 import {
   advisorDecisionSchema,
   assignAdvisorSchema,
@@ -98,9 +98,28 @@ function createGameServer(manager: GameSessionManager): McpServer {
         seed: z.number().int().min(0).max(0xffff_ffff),
         activeFactionId: z.string().min(1).optional(),
         difficulty: z.enum(campaignDifficulties).optional(),
+        advisorOverride: z.object({
+          intellect: z.number().int().min(0).max(100),
+          style: z.enum(advisorStyles).optional(),
+        }).optional(),
       }),
     },
-    async ({ scenarioId, seed, activeFactionId, difficulty }) => serviceResult(manager.createSession(scenarioId, seed, activeFactionId, difficulty)),
+    async ({ scenarioId, seed, activeFactionId, difficulty, advisorOverride }) => serviceResult(
+      manager.createSession(
+        scenarioId,
+        seed,
+        activeFactionId,
+        difficulty,
+        advisorOverride === undefined
+          ? {}
+          : {
+            advisorOverride: {
+              intellect: advisorOverride.intellect,
+              ...(advisorOverride.style === undefined ? {} : { style: advisorOverride.style }),
+            },
+          },
+      ),
+    ),
   );
 
   server.registerTool(
@@ -184,10 +203,11 @@ function createGameServer(manager: GameSessionManager): McpServer {
       if (!result.ok) {
         return serviceResult(result);
       }
-      const { turnsAdvanced, state, replay } = result.value;
+      const { turnsAdvanced, state, events, replay } = result.value;
       return jsonResult({
         turnsAdvanced,
         state,
+        events,
         replayMetadata: {
           scenarioId: replay.scenarioId,
           scenarioDigest: replay.scenarioDigest,

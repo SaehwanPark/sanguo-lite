@@ -4,22 +4,25 @@ import { createHash } from "node:crypto";
 import { z } from "zod/v4";
 import { createRng } from "../../core/src/rng.js";
 import { readCampaignCatalog } from "../../data/src/catalog-node.js";
+import { withAuditAdvisor } from "../../core/src/advisor-balance-config.js";
 import { createInitialState } from "../../core/src/state.js";
 import { previewSupportRequest as previewCoreSupportRequest } from "../../core/src/support-contracts.js";
 import { beginMonthClose, nextMonthCommand, nextOpponentBattleCommand, nextPlayerBattleCommand, nextRequestedAutoBattleCommand, type AiPolicy, type MonthProgress } from "../../core/src/automation.js";
 import { estimatePrisonerRecruitChance, listLegalCommands as getLegalCommands, previewPlantInfiltration,
   stepGame } from "../../core/src/game.js";
 import type {
+  AdvisorStyle,
   CampaignDifficulty,
   CityId,
   FactionId,
   GameCommand,
   DomainEvent,
   GameState,
+  GeneralId,
   RngState,
   ScenarioData,
 } from "../../core/src/model.js";
-import { campaignDifficulties, courtObjectives, courtRiskLevels, recruitmentTerms, strategyPolicies } from "../../core/src/model.js";
+import { advisorStyles, campaignDifficulties, courtObjectives, courtRiskLevels, recruitmentTerms, strategyPolicies } from "../../core/src/model.js";
 import { compactReplay, replayBalanceConfig, replayStepOptions, siegeRulesActive, type ReplayCommand, type ReplayDocument, type ReplayEvent, type ReplayOutcome, type ReplaySnapshot } from "../../core/src/replay.js";
 
 export interface ScenarioAsset {
@@ -85,8 +88,16 @@ export class GameSessionManager {
     seed: number,
     activeFactionId?: string,
     difficulty?: CampaignDifficulty,
-    options: { readonly annexationRulesVersion?: 0 | 1; readonly antiHegemonyRulesVersion?: 0 | 1; readonly intelligenceRulesVersion?: 0 | 1; readonly councilRulesVersion?: 0 | 1; readonly intrigueRulesVersion?: 0 | 1; readonly infiltrationRulesVersion?: 0 | 1 } = {},
-  ): ServiceResult<{ readonly sessionId: string; readonly state: GameState; readonly scenarioDigest: string }> {
+    options: {
+      readonly annexationRulesVersion?: 0 | 1;
+      readonly antiHegemonyRulesVersion?: 0 | 1;
+      readonly intelligenceRulesVersion?: 0 | 1;
+      readonly councilRulesVersion?: 0 | 1;
+      readonly intrigueRulesVersion?: 0 | 1;
+      readonly infiltrationRulesVersion?: 0 | 1;
+      readonly advisorOverride?: { readonly intellect: number; readonly style?: AdvisorStyle };
+    } = {},
+  ): ServiceResult<{ readonly sessionId: string; readonly state: GameState; readonly scenarioDigest: string; readonly advisorId?: GeneralId }> {
     const asset = this.catalog.get(scenarioId);
     if (asset === undefined) {
       return { ok: false, error: `Unknown scenario '${scenarioId}'.` };
@@ -100,8 +111,14 @@ export class GameSessionManager {
       return { ok: false, error: `Unknown player faction '${activeFactionId}' in scenario '${scenarioId}'.` };
     }
 
-    const realm = asset.scenario.campaignRules.strategy === "realm";
-    const state = createInitialState(asset.scenario, factionId, difficulty, undefined, true, 4, 1,
+    const targetFactionId = factionId ?? asset.scenario.factions[0]!.id;
+    const injectedAdvisor = options.advisorOverride === undefined
+      ? null
+      : withAuditAdvisor(asset.scenario, targetFactionId, options.advisorOverride.intellect, options.advisorOverride.style ?? "balanced");
+    const effectiveScenario = injectedAdvisor?.scenario ?? asset.scenario;
+
+    const realm = effectiveScenario.campaignRules.strategy === "realm";
+    const state = createInitialState(effectiveScenario, factionId, difficulty, undefined, true, 4, 1,
       realm ? 1 : 0, realm ? 1 : 0, options.annexationRulesVersion ?? (realm ? 1 : 0),
       options.antiHegemonyRulesVersion ?? (realm ? 1 : 0), options.intelligenceRulesVersion ?? (realm ? 1 : 0),
       options.councilRulesVersion ?? (realm ? 1 : 0), options.intrigueRulesVersion ?? (realm ? 1 : 0),
@@ -110,11 +127,18 @@ export class GameSessionManager {
     const sessionId = `session-${this.nextSessionNumber++}`;
     const replay: SessionReplay = {
       formatVersion: 1,
-      scenarioId: asset.scenario.id,
+      scenarioId: effectiveScenario.id,
       scenarioDigest: asset.digest,
       seed,
       activeFactionId: state.activeFactionId,
       ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
+      ...(options.advisorOverride === undefined ? {} : {
+        advisorOverride: {
+          factionId: state.activeFactionId,
+          intellect: options.advisorOverride.intellect,
+          ...(options.advisorOverride.style === undefined ? {} : { style: options.advisorOverride.style }),
+        },
+      }),
       diplomacyRetryRulesVersion: 1,
       prisonerLoyaltyRulesVersion: 1,
       battleObjectiveRulesVersion: 1,
@@ -142,14 +166,22 @@ export class GameSessionManager {
 
     this.sessions.set(sessionId, {
       id: sessionId,
-      scenario: asset.scenario,
+      scenario: effectiveScenario,
       scenarioDigest: asset.digest,
       state,
       rng,
       replay,
       monthProgress: null,
     });
-    return { ok: true, value: { sessionId, state: visibleStateForPlayer(state), scenarioDigest: asset.digest } };
+    return {
+      ok: true,
+      value: {
+        sessionId,
+        state: visibleStateForPlayer(state),
+        scenarioDigest: asset.digest,
+        ...(injectedAdvisor === null ? {} : { advisorId: injectedAdvisor.advisorId }),
+      },
+    };
   }
 
   public getGameState(sessionId: string): ServiceResult<GameState> {
@@ -299,6 +331,7 @@ export class GameSessionManager {
       ...(session.monthProgress ?? beginMonthClose(aiPolicy, defensePolicy, delegateRemaining)), defensePolicy,
     };
     let applied: AppliedCommand | null = null;
+    const accumulatedEvents: DomainEvent[] = [];
     while (progress !== null) {
       const next = nextMonthCommand(session.state, progress, undefined, siegeRulesActive(session.replay.simulationModelingRulesVersion),
         session.replay.strategicDecisionsRulesVersion === 1, session.replay.battlefieldRulesVersion !== undefined);
@@ -307,17 +340,19 @@ export class GameSessionManager {
       if (!applied.outcome.ok) {
         return { ok: false, error: `Automatic command '${next.command.type}' was rejected: ${applied.outcome.error.code}` };
       }
+      accumulatedEvents.push(...applied.events);
       progress = session.state.phase === "ended" ? null : next.progress;
       session.monthProgress = progress;
     }
     return applied === null
       ? { ok: false, error: "Month close is waiting for a player command." }
-      : { ok: true, value: applied };
+      : { ok: true, value: { ...applied, events: accumulatedEvents } };
   }
 
   public advanceTurns(sessionId: string, turns: number, aiPolicy: "auto" | "passive" = "auto"): ServiceResult<{
     readonly turnsAdvanced: number;
     readonly state: GameState;
+    readonly events: readonly DomainEvent[];
     readonly replay: ReplayDocument;
   }> {
     const session = this.sessions.get(sessionId);
@@ -329,6 +364,7 @@ export class GameSessionManager {
     }
 
     let turnsAdvanced = 0;
+    const collectedEvents: DomainEvent[] = [];
     for (let index = 0; index < turns; index += 1) {
       const currentSession = this.sessions.get(sessionId)!;
       if (currentSession.state.phase !== "strategy" || currentSession.state.pendingDecision != null) {
@@ -337,6 +373,7 @@ export class GameSessionManager {
       const before = absoluteMonth(currentSession.state.year, currentSession.state.month);
       const result = this.closeMonth(currentSession, aiPolicy);
       if (!result.ok) return { ok: false, error: `Turn ${index + 1} could not advance: ${result.error}` };
+      collectedEvents.push(...result.value.events);
       if (result.value.state.phase === "ended" || result.value.state.phase === "battle") break;
       turnsAdvanced += Number(absoluteMonth(result.value.state.year, result.value.state.month) > before);
       if (result.value.state.phase !== "strategy" || result.value.state.pendingDecision != null) {
@@ -344,9 +381,15 @@ export class GameSessionManager {
       }
     }
     const current = this.sessions.get(sessionId)!;
+    const visibleState = visibleStateForPlayer(current.state);
     return {
       ok: true,
-      value: { turnsAdvanced, state: visibleStateForPlayer(current.state), replay: copyReplay(current.replay) },
+      value: {
+        turnsAdvanced,
+        state: visibleState,
+        events: eventsVisibleToPlayer(collectedEvents, visibleState),
+        replay: copyReplay(current.replay),
+      },
     };
   }
 
@@ -388,7 +431,11 @@ export class GameSessionManager {
       return { ok: false, error: `Replay references unknown active faction '${replay.activeFactionId}'.` };
     }
 
-    let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay),
+    const effectiveScenario = replay.advisorOverride === undefined
+      ? asset.scenario
+      : withAuditAdvisor(asset.scenario, replay.advisorOverride.factionId, replay.advisorOverride.intellect, replay.advisorOverride.style ?? "balanced").scenario;
+
+    let state = createInitialState(effectiveScenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay),
       replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
       replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0,
       replay.annexationRulesVersion ?? 0, replay.antiHegemonyRulesVersion ?? 0, replay.intelligenceRulesVersion ?? 0,
@@ -645,6 +692,11 @@ const replaySchema = z.object({
   seed: z.number().int().min(0).max(0xffff_ffff),
   activeFactionId: z.string().min(1),
   difficulty: z.enum(campaignDifficulties).optional(),
+  advisorOverride: z.object({
+    factionId: z.string().min(1),
+    intellect: z.number().int().min(0).max(100),
+    style: z.enum(advisorStyles).optional(),
+  }).optional(),
   diplomacyRetryRulesVersion: z.literal(1).optional(),
   prisonerLoyaltyRulesVersion: z.literal(1).optional(),
   battleObjectiveRulesVersion: z.literal(1).optional(),

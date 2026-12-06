@@ -24,6 +24,7 @@ import {
 import { createRng } from "../dist/packages/core/src/rng.js";
 import { createInitialState } from "../dist/packages/core/src/state.js";
 import { readCampaignCatalog } from "../dist/packages/data/src/catalog-node.js";
+import { McpAuditClient, runCampaignViaMcp } from "./lib/mcp-audit-client.mjs";
 import {
   buildSimulationSnapshot,
   longestTerritorialStagnation,
@@ -126,6 +127,7 @@ async function runMain() {
       cells: { type: "string" },
       workers: { type: "string" },
       "mid-faction": { type: "string", default: "liu_biao" },
+      engine: { type: "string", default: "mcp" },
       "verify-replay": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
     },
@@ -133,13 +135,18 @@ async function runMain() {
 
   if (parsed.values.help) {
     process.stdout.write(
-      "Usage: node scripts/audit-advisor-balance.mjs [--mode=coarse|fine|holdout|intervene|style-probe|diagnostic] [--config=PATH] [--output=DIR] [--turns=168] [--comparison-horizon=96] [--seed-start=N] [--seed-count=N] [--cells=easy:weak:mid,hard:major:high] [--workers=N] [--mid-faction=liu_biao|sun_ce] [--verify-replay]\n",
+      "Usage: node scripts/audit-advisor-balance.mjs [--mode=coarse|fine|holdout|intervene|style-probe|diagnostic] [--engine=mcp|core] [--config=PATH] [--output=DIR] [--turns=168] [--comparison-horizon=96] [--seed-start=N] [--seed-count=N] [--cells=easy:weak:mid,hard:major:high] [--workers=N] [--mid-faction=liu_biao|sun_ce] [--verify-replay]\n",
     );
     return;
   }
 
   const mode = parsed.values.mode;
   assert.ok(["coarse", "fine", "holdout", "intervene", "style-probe", "diagnostic"].includes(mode), `Invalid --mode '${mode}'.`);
+  const engine = parsed.values.engine;
+  assert.ok(engine === "mcp" || engine === "core", `Invalid --engine '${engine}'. Expected 'mcp' or 'core'.`);
+  if (engine === "mcp" && parsed.values.config !== undefined) {
+    throw new Error("--config overrides cannot run under --engine=mcp; pass --engine=core explicitly for unshipped config tuning.");
+  }
   const midFaction = parsed.values["mid-faction"];
   assert.ok(MID_FACTION_OVERRIDES[midFaction] !== undefined, `Invalid --mid-faction '${midFaction}'.`);
 
@@ -168,11 +175,12 @@ async function runMain() {
   const workerCount = Math.max(1, Math.min(requestedWorkerCount, jobs.length));
 
   const startedAt = Date.now();
-  const results = await executeJobsInPool(jobs, config, workerCount);
+  const results = await executeJobsInPool(jobs, config, workerCount, engine);
   const elapsedMs = Date.now() - startedAt;
 
   const metadata = await createAuditMetadata(config, {
     mode,
+    engine,
     seedStart,
     seedCount,
     workerCount,
@@ -365,11 +373,27 @@ function validateConfigBounds(config) {
   assert.ok(config.aiResourceScale.easy <= config.aiResourceScale.normal && config.aiResourceScale.normal <= config.aiResourceScale.hard, "aiResourceScale must be monotonic");
 }
 
-async function executeJobsInPool(jobs, config, workerCount) {
+async function executeJobsInPool(jobs, config, workerCount, engine = "mcp") {
   if (workerCount === 1) {
+    if (engine === "mcp") {
+      const client = new McpAuditClient();
+      try {
+        const results = [];
+        for (const job of jobs) {
+          results.push(await runSingleMcpSimulation(client, job));
+        }
+        return results;
+      } finally {
+        await client.close();
+      }
+    }
     const catalog = await readCampaignCatalog();
     const scenario = catalog.get(SCENARIO_ID).scenario;
-    return jobs.map((job) => runSingleSimulation(scenario, job, config));
+    const results = [];
+    for (const job of jobs) {
+      results.push(await runSingleSimulation(scenario, job, config));
+    }
+    return results;
   }
 
   const buckets = Array.from({ length: workerCount }, () => []);
@@ -377,7 +401,7 @@ async function executeJobsInPool(jobs, config, workerCount) {
 
   const workerOutputs = await Promise.all(buckets.map((bucket) => new Promise((resolvePromise, rejectPromise) => {
     const worker = new Worker(new URL(import.meta.url), {
-      workerData: { bucket, config },
+      workerData: { bucket, config, engine },
     });
     worker.on("message", resolvePromise);
     worker.on("error", rejectPromise);
@@ -396,46 +420,80 @@ async function executeJobsInPool(jobs, config, workerCount) {
 }
 
 async function runWorker() {
-  const { bucket, config } = workerData;
+  const { bucket, config, engine = "mcp" } = workerData;
+  if (engine === "mcp") {
+    const client = new McpAuditClient();
+    try {
+      const output = [];
+      for (const { index, job } of bucket) {
+        output.push({ index, result: await runSingleMcpSimulation(client, job) });
+      }
+      parentPort.postMessage(output);
+    } finally {
+      await client.close();
+    }
+    return;
+  }
   const catalog = await readCampaignCatalog();
   const scenario = catalog.get(SCENARIO_ID).scenario;
-  const output = bucket.map(({ index, job }) => ({
-    index,
-    result: runSingleSimulation(scenario, job, config),
-  }));
+  const output = [];
+  for (const { index, job } of bucket) {
+    output.push({ index, result: await runSingleSimulation(scenario, job, config) });
+  }
   parentPort.postMessage(output);
 }
 
-function runSingleSimulation(baseScenario, job, config) {
+function buildStructuralFailure(job, error) {
+  return {
+    ...job,
+    outcome: "structural-failure",
+    unified: false,
+    survived: false,
+    finalCities: 0,
+    finalTroops: 0,
+    cityGrowth: 0,
+    troopGrowth: 0,
+    growthMultiple: 0,
+    unificationMonth: null,
+    turnsCompleted: 0,
+    battlesResolved: 0,
+    playerCaptures: 0,
+    commandCount: 0,
+    replayVerified: false,
+    snapshots: [],
+    comparison: { turn: 0, outcome: "structural-failure", cityCount: 0, troops: 0, gold: 0, food: 0, unified: false, survived: false, growthMultiple: 0 },
+    telemetry: { commandCounts: {}, domainEventCounts: {}, battleResolutions: [], economySettlements: [], diplomacyEvents: [], informationEvents: [], courtEvents: [], performance: {} },
+    maxTerritorialStagnationMonths: 0,
+    structuralFailure: { name: error?.name ?? "Error", message: error?.message ?? String(error) },
+  };
+}
+
+async function runSingleMcpSimulation(client, job) {
   try {
-    return executeSingleSimulation(baseScenario, job, config);
+    return await runCampaignViaMcp(client, { ...job, scenarioId: SCENARIO_ID }, {
+      applyIntervention: async (state, activeJob, apply, getState, sessionId) => {
+        const getLegal = (factionId) => client.listLegalCommands(sessionId, factionId);
+        if (activeJob.policy === "ruler_intervene") {
+          await applyRulerIntervention(state, activeJob.factionId, apply, getState, getLegal);
+        } else {
+          await applyNaiveIntervention(activeJob.factionId, apply, getState, getLegal);
+        }
+      },
+    });
   } catch (error) {
-    return {
-      ...job,
-      outcome: "structural-failure",
-      unified: false,
-      survived: false,
-      finalCities: 0,
-      finalTroops: 0,
-      cityGrowth: 0,
-      troopGrowth: 0,
-      growthMultiple: 0,
-      unificationMonth: null,
-      turnsCompleted: 0,
-      battlesResolved: 0,
-      playerCaptures: 0,
-      commandCount: 0,
-      replayVerified: false,
-      snapshots: [],
-      comparison: { turn: 0, outcome: "structural-failure", cityCount: 0, troops: 0, gold: 0, food: 0, unified: false, survived: false, growthMultiple: 0 },
-      telemetry: { commandCounts: {}, domainEventCounts: {}, battleResolutions: [], economySettlements: [], diplomacyEvents: [], informationEvents: [], courtEvents: [], performance: {} },
-      maxTerritorialStagnationMonths: 0,
-      structuralFailure: { name: error?.name ?? "Error", message: error?.message ?? String(error) },
-    };
+    return buildStructuralFailure(job, error);
   }
 }
 
-export function executeSingleSimulation(baseScenario, job, config) {
+async function runSingleSimulation(baseScenario, job, config) {
+  try {
+    return await executeSingleSimulation(baseScenario, job, config);
+  } catch (error) {
+    return buildStructuralFailure(job, error);
+  }
+}
+
+export async function executeSingleSimulation(baseScenario, job, config) {
   const { scenario, advisorId } = withAuditAdvisor(baseScenario, job.factionId, job.intellect, job.advisorStyle ?? "balanced");
   let state = createInitialState(scenario, job.factionId, job.difficulty, config);
   let rng = createRng(job.seed);
@@ -551,8 +609,9 @@ export function executeSingleSimulation(baseScenario, job, config) {
 
     if ((job.policy === "ruler_intervene" || job.policy === "naive_intervene") && state.phase === "strategy") {
       recordInterventionCommand = true;
-      if (job.policy === "ruler_intervene") applyRulerIntervention(state, job.factionId, apply, () => state);
-      else applyNaiveIntervention(job.factionId, apply, () => state);
+      const getLegal = (factionId) => listLegalCommands(state, factionId);
+      if (job.policy === "ruler_intervene") await applyRulerIntervention(state, job.factionId, apply, () => state, getLegal);
+      else await applyNaiveIntervention(job.factionId, apply, () => state, getLegal);
       recordInterventionCommand = false;
     }
 
@@ -689,7 +748,7 @@ export function executeSingleSimulation(baseScenario, job, config) {
   };
 }
 
-function applyRulerIntervention(state, factionId, apply, getState) {
+async function applyRulerIntervention(state, factionId, apply, getState, getLegalCommands = (fid) => listLegalCommands(getState(), fid)) {
   let current = getState();
   const faction = current.factions[factionId];
   if (faction === undefined) return;
@@ -703,7 +762,7 @@ function applyRulerIntervention(state, factionId, apply, getState) {
         && g.stats.intellect >= Math.max(90, (currentAdvisor?.stats.intellect ?? 0) + 4))
       .sort((a, b) => b.stats.intellect - a.stats.intellect || a.id.localeCompare(b.id))[0];
     if (betterAdvisor !== undefined && betterAdvisor.id !== faction.activeAdvisorId) {
-      apply({ type: "assignAdvisor", generalId: betterAdvisor.id });
+      await apply({ type: "assignAdvisor", generalId: betterAdvisor.id });
       current = getState();
     }
   }
@@ -719,7 +778,7 @@ function applyRulerIntervention(state, factionId, apply, getState) {
         && ((factionA === factionId && factionB === city.factionId) || (factionB === factionId && factionA === city.factionId)))
       && city.adjacentCityIds.some((id) => current.cities[id]?.factionId === factionId));
   if (acuteThreat && !current.factions[factionId].diplomacyUsedThisTurn) {
-    const legalDip = listLegalCommands(current, factionId).filter((c) => c.type === "negotiate");
+    const legalDip = (await getLegalCommands(factionId)).filter((c) => c.type === "negotiate");
     const hostileTruces = legalDip
       .filter((c) => c.objective === "truce")
       .map((c) => {
@@ -729,14 +788,14 @@ function applyRulerIntervention(state, factionId, apply, getState) {
       .filter((x) => x.rivalTroops >= ownTroops * 2.0)
       .sort((a, b) => b.rivalTroops - a.rivalTroops);
     if (hostileTruces[0] !== undefined) {
-      apply(hostileTruces[0].cmd);
+      await apply(hostileTruces[0].cmd);
       current = getState();
     } else {
       const alliance = legalDip
         .filter((c) => c.objective === "alliance")
         .sort((a, b) => a.targetFactionId.localeCompare(b.targetFactionId))[0];
       if (alliance !== undefined && current.factions[factionId].gold >= 1_200) {
-        apply(alliance);
+        await apply(alliance);
         current = getState();
       }
     }
@@ -760,10 +819,10 @@ function applyRulerIntervention(state, factionId, apply, getState) {
     if (city.troops - needed < reserve) continue;
     const hadDelegation = city.delegationPolicy;
     if (city.delegationPolicy !== null) {
-      apply({ type: "setCityDelegation", cityId: city.id, policy: null });
+      await apply({ type: "setCityDelegation", cityId: city.id, policy: null });
       current = getState();
     }
-    const legal = listLegalCommands(current, factionId);
+    const legal = await getLegalCommands(factionId);
     const marchTroops = Math.min(30_000, Math.floor((city.troops - reserve) / 1_000) * 1_000);
     const marchCmd = legal.filter((cmd) => cmd.type === "march" && cmd.sourceCityId === city.id
       && cmd.targetCityId === weakEnemy.id && cmd.troops === marchTroops)
@@ -774,19 +833,19 @@ function applyRulerIntervention(state, factionId, apply, getState) {
         .sort((a, b) => b.stats.might - a.stats.might).slice(0, marchCmd.troops >= 9_000 ? 2 : 1);
       const share = Math.floor(marchCmd.troops / (officers.length + 1) / 1_000) * 1_000;
       const winged = officers.length === 0 ? marchCmd : { ...marchCmd, wings: officers.map(({ id }) => ({ generalId: id, troops: share })) };
-      apply(winged);
+      await apply(winged);
       current = getState();
     }
     if (hadDelegation !== null && current.phase === "strategy" && current.cities[city.id]?.factionId === factionId
       && current.cities[city.id]?.delegationPolicy === null) {
-      apply({ type: "setCityDelegation", cityId: city.id, policy: hadDelegation });
+      await apply({ type: "setCityDelegation", cityId: city.id, policy: hadDelegation });
       current = getState();
     }
     break;
   }
 }
 
-function applyNaiveIntervention(factionId, apply, getState) {
+async function applyNaiveIntervention(factionId, apply, getState, getLegalCommands = (fid) => listLegalCommands(getState(), fid)) {
   const cityIds = Object.values(getState().cities)
     .filter((city) => city.factionId === factionId)
     .map((city) => city.id)
@@ -797,28 +856,28 @@ function applyNaiveIntervention(factionId, apply, getState) {
     if (city === undefined) continue;
     const previousDelegation = city.delegationPolicy;
     if (previousDelegation !== null) {
-      apply({ type: "setCityDelegation", cityId, policy: null });
+      await apply({ type: "setCityDelegation", cityId, policy: null });
       current = getState();
     }
-    const legalMarch = listLegalCommands(current, factionId)
+    const legalMarch = (await getLegalCommands(factionId))
       .filter((command) => command.type === "march" && command.sourceCityId === cityId)
       .sort((left, right) => left.targetCityId.localeCompare(right.targetCityId)
         || left.troops - right.troops
         || left.generalId.localeCompare(right.generalId))[0];
     if (legalMarch !== undefined) {
-      apply(legalMarch);
+      await apply(legalMarch);
       current = getState();
       if (previousDelegation !== null && current.phase === "strategy"
         && current.cities[cityId]?.factionId === factionId
         && current.cities[cityId]?.delegationPolicy === null) {
-        apply({ type: "setCityDelegation", cityId, policy: previousDelegation });
+        await apply({ type: "setCityDelegation", cityId, policy: previousDelegation });
       }
       return;
     }
     if (previousDelegation !== null && current.phase === "strategy"
       && current.cities[cityId]?.factionId === factionId
       && current.cities[cityId]?.delegationPolicy === null) {
-      apply({ type: "setCityDelegation", cityId, policy: previousDelegation });
+      await apply({ type: "setCityDelegation", cityId, policy: previousDelegation });
     }
   }
 }
