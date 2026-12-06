@@ -10,6 +10,7 @@ import {
   stepGame,
 } from "../../../dist/packages/core/src/game.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
+import { compactReplay } from "../../../dist/packages/core/src/replay.js";
 import { loadScenarioCatalog, GameSessionManager } from "../../../dist/packages/mcp/src/session-manager.js";
 import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
 import {
@@ -86,6 +87,48 @@ test("city specialization requests survive browser restore and MCP replay audit"
   assert.ok(restored);
   assert.deepEqual(restored.state.cities.city_xuchang, pin.session.state.cities.city_xuchang);
   await auditBrowserReplay(restored.replay);
+});
+
+test("support acceptance survives a compact browser save and fulfills in an auditable replay", async () => {
+  const supportScenario = {
+    ...scenario,
+    factions: scenario.factions.map((faction) => faction.id === "fac_cao"
+      ? { ...faction, gold: 0, food: 0 }
+      : faction.id === "fac_yuan" ? { ...faction, gold: 10_000, food: 40_000 } : faction),
+    diplomacy: [{ factionA: "fac_cao", factionB: "fac_yuan", status: "allied", expiresAtMonth: null }],
+  };
+  const source = JSON.stringify(supportScenario);
+  const digest = createHash("sha256").update(source).digest("hex");
+  const supportManager = new GameSessionManager(new Map([[supportScenario.id, { scenario: supportScenario, digest }]]));
+  let session = await createBrowserSession(supportScenario, source, 1_433, "fac_yuan");
+
+  const monthClose = applyBrowserCommand(session, { type: "endTurn" });
+  assert.equal(monthClose.ok, true, monthClose.error);
+  session = monthClose.session;
+  assert.ok(session.state.supportContracts?.some((contract) => contract.requesterFactionId === "fac_cao"));
+  assert.equal(session.state.activeFactionId, "fac_yuan");
+  const createdContract = session.state.supportContracts.find((contract) => contract.requesterFactionId === "fac_cao");
+  assert.ok(createdContract);
+  const generatedRequestId = createdContract.requestId;
+  assert.ok(listLegalCommands(session.state, "fac_yuan").some((command) =>
+    command.type === "respondSupport" && command.requestId === generatedRequestId && command.response === "accept"));
+
+  const accepted = applyBrowserCommand(session, { type: "respondSupport", requestId: generatedRequestId, response: "accept" });
+  assert.equal(accepted.ok, true, accepted.error);
+  session = accepted.session;
+  assert.equal(session.state.supportContracts[0].status, "accepted");
+  const saved = compactReplay(session.replay);
+  const restored = await restoreBrowserSession(supportScenario, source, saved);
+  assert.ok(restored);
+  assert.equal(restored.state.supportContracts[0].status, "accepted");
+  assert.deepEqual(restored.state.factions.fac_yuan, session.state.factions.fac_yuan);
+
+  const fulfilled = applyBrowserCommand(restored, { type: "fulfillSupport", requestId: generatedRequestId });
+  assert.equal(fulfilled.ok, true, fulfilled.error);
+  assert.equal(fulfilled.session.state.supportContracts[0].status, "fulfilled");
+  const audit = supportManager.auditReplay(JSON.stringify(compactReplay(fulfilled.session.replay)));
+  assert.equal(audit.ok, true);
+  assert.equal(audit.value.matches, true, JSON.stringify(audit.value.mismatch));
 });
 
 test("transporting troops before month end completes the AI battle and keeps its replay auditable", async () => {

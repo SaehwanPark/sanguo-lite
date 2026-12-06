@@ -1076,6 +1076,14 @@ export function mapImpact(state: GameState, event: DomainEvent): readonly (reado
     case "hostilityDeclared":
       return [state.factions[event.factionId]?.capitalCityId, state.factions[event.targetFactionId]?.capitalCityId]
         .flatMap((id) => id == null ? [] : [[id, "diplomacy"] as const]);
+    case "supportRequested":
+    case "supportAccepted":
+    case "supportRejected":
+    case "supportFulfilled":
+    case "supportExpired":
+    case "supportCancelled":
+      return [state.factions[event.requesterFactionId]?.capitalCityId, state.factions[event.providerFactionId]?.capitalCityId]
+        .flatMap((id) => id == null ? [] : [[id, "diplomacy"] as const]);
     case "battleStarted":
     case "battleResolved":
       return [[event.targetCityId, "battle"]];
@@ -1103,6 +1111,10 @@ export function commandSound(command: GameCommand, events?: readonly DomainEvent
     case "negotiate":
     case "breakAlliance":
     case "declareHostility":
+    case "requestSupport":
+    case "respondSupport":
+    case "fulfillSupport":
+    case "cancelSupport":
       return "diplomacy";
     default:
       return "confirm";
@@ -1136,6 +1148,19 @@ export function extractEventSfxCues(events: readonly DomainEvent[], player?: Fac
       case "allianceCancelled":
       case "hostilityDeclared":
         pushUnique("diplomacy");
+        break;
+      case "supportRequested":
+      case "supportAccepted":
+      case "supportFulfilled":
+      case "supportCancelled":
+        pushUnique("diplomacy");
+        break;
+      case "supportRejected":
+        if (player === undefined || player === event.providerFactionId) pushUnique("result-negative");
+        break;
+      case "supportExpired":
+        pushUnique(event.reputationCost > 0 && (player === undefined || player === event.providerFactionId)
+          ? "result-negative" : "diplomacy");
         break;
       case "diplomacyFailed":
         if (player === undefined || player === event.factionId) pushUnique("result-negative");

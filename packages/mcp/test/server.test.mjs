@@ -108,6 +108,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       "list_legal_commands",
       "list_prisoners",
       "list_scenarios",
+      "preview_support_request",
     ]);
 
     const scenarios = await callTool(client, "list_scenarios");
@@ -127,6 +128,24 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const specializationReplay = await callTool(client, "export_replay", { sessionId: specializationSession.value.sessionId });
     const specializationAudit = await callTool(client, "audit_replay", { replayJson: specializationReplay.value.json });
     assert.equal(specializationAudit.value.matches, true);
+
+    const supportSession = await callTool(client, "create_session", {
+      scenarioId: "scen_red_cliffs_realm_208", seed: 1_421, activeFactionId: "fac_liu_bei",
+    });
+    const supportPreview = await callTool(client, "preview_support_request", {
+      sessionId: supportSession.value.sessionId, providerFactionId: "fac_sun_quan", gold: 200, food: 2_000,
+    });
+    assert.equal(supportPreview.value.available, true, JSON.stringify(supportPreview.value.error));
+    const supportRequested = await callTool(client, "apply_command", {
+      sessionId: supportSession.value.sessionId,
+      command: { type: "requestSupport", requestId: "mcp-support-1", providerFactionId: "fac_sun_quan", gold: 200, food: 2_000 },
+    });
+    assert.equal(supportRequested.value.outcome.ok, true);
+    assert.equal(supportRequested.value.events[0].type, "supportRequested");
+    const supportReplay = await callTool(client, "export_replay", { sessionId: supportSession.value.sessionId });
+    const supportAudit = await callTool(client, "audit_replay", { replayJson: supportReplay.value.json });
+    assert.equal(supportAudit.value.matches, true, JSON.stringify(supportAudit.value.mismatch));
+    assert.equal(supportAudit.value.finalState.supportContracts[0].status, "pending");
 
     const created = await callTool(client, "create_session", {
       scenarioId: "scen_guandu_200",

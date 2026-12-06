@@ -138,6 +138,8 @@ function involvesFaction(event: DomainEvent, factionId: FactionId, before?: Game
   if (event.type === "battleResolved" && event.loserFactionId === factionId) return true;
   if ("newFactionId" in event && (event.newFactionId === factionId || event.previousFactionId === factionId)) return true;
   if ("factionA" in event && (event.factionA === factionId || event.factionB === factionId)) return true;
+  if (("requesterFactionId" in event && event.requesterFactionId === factionId)
+    || ("providerFactionId" in event && event.providerFactionId === factionId)) return true;
   return "cityId" in event && event.cityId != null
     && (before?.cities[event.cityId]?.factionId === factionId || after?.cities[event.cityId]?.factionId === factionId);
 }
@@ -265,6 +267,28 @@ export function summarizeDomainEvent(
   }
   if (event.type === "allianceCancelled") {
     return `${factionName(event.factionId)} · ${factionName(event.targetFactionId)}과 동맹 해제 · 적대 관계 복귀 · 금 ${signed(-event.goldSpent)}`;
+  }
+  if (event.type === "supportRequested") {
+    const requested = [event.gold > 0 ? `금 ${formatNumber(event.gold)}` : "", event.food > 0 ? `군량 ${formatNumber(event.food)}` : ""]
+      .filter(Boolean).join(" · ");
+    return `${factionName(event.requesterFactionId)} → ${factionName(event.providerFactionId)} 지원 요청 · ${requested} · ${formatAbsoluteMonth(event.expiresAtMonth)}까지`;
+  }
+  if (event.type === "supportAccepted") return `${factionName(event.providerFactionId)} · 지원 요청 수락`;
+  if (event.type === "supportRejected") {
+    return `${factionName(event.providerFactionId)} · 지원 요청 거절${event.reputationCost > 0 ? ` · 신뢰도 -${event.reputationCost}` : ""}`;
+  }
+  if (event.type === "supportFulfilled") {
+    const transfer = [event.gold > 0 ? `금 ${formatNumber(event.gold)}` : "", event.food > 0 ? `군량 ${formatNumber(event.food)}` : ""]
+      .filter(Boolean).join(" · ");
+    return `${factionName(event.providerFactionId)} → ${factionName(event.requesterFactionId)} 지원 이행 · ${transfer}${event.debtRepaid > 0 ? ` · 채무 상환 ${formatNumber(event.debtRepaid)}` : event.debtAdded > 0 ? ` · 채무 +${formatNumber(event.debtAdded)}` : ""}`;
+  }
+  if (event.type === "supportExpired") {
+    return `지원 요청 만료 · ${factionName(event.requesterFactionId)} → ${factionName(event.providerFactionId)}${event.reputationCost > 0 ? ` · 신뢰도 -${event.reputationCost}` : ""}`;
+  }
+  if (event.type === "supportCancelled") {
+    const reason = event.reason === "requester-cancelled" ? "요청자 취소"
+      : event.reason === "relationship-lost" ? "관계 자격 상실" : "세력 소멸";
+    return `지원 요청 취소 · ${reason} · ${factionName(event.requesterFactionId)} ↔ ${factionName(event.providerFactionId)}`;
   }
   if (event.type === "truceExpired") {
     return `${factionName(event.factionA)} · ${factionName(event.factionB)} 휴전 만료 · 적대 관계 복귀`;

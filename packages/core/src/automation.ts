@@ -9,6 +9,9 @@ import { MODELING_CONFIG } from "./modeling-config.js";
 import { cityAdministrativeEfficiency } from "./economy.js";
 import { projectedTradeIncomeChange } from "./trade.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
+import { canAcceptSupport, canFulfillSupport, previewSupportRequest, supportDebtBetween,
+  supportRelationshipEligible } from "./support-contracts.js";
+import { SUPPORT_CONTRACT_CONFIG } from "./support-contract-config.js";
 import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, crossingArchetypeActive, findBattleObjectiveMove, findVictoryObjective, fortressArchetypeActive, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import { nextUnitFloat, normalizeDecisionScores, seededDecisionRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
 import {
@@ -268,6 +271,14 @@ export function nextMonthCommand(
         },
       };
     }
+    const supportPriority = chooseAiSupportPriorityAction(aiState, factionId);
+    if (supportPriority !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: supportPriority },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
+          factionIndex, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
+      };
+    }
     const legal = listLegalCommands(aiState, factionId, siegeRules);
     const cityIds = remainingCities ?? Object.values(state.cities)
       .filter((city) => city.factionId === factionId)
@@ -311,6 +322,14 @@ export function nextMonthCommand(
       return {
         command: { type: "aiAction", factionId, command: diplomacy },
         progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }), factionIndex: factionIndex + 1, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
+      };
+    }
+    const supportRequest = chooseAiSupportRequest(aiState, factionId);
+    if (supportRequest !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: supportRequest },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
+          factionIndex: factionIndex + 1, remainingCities: null, marched: false, battleCommands: 0, ...(realm ? { marches: 0 } : {}) },
       };
     }
   }
@@ -1307,6 +1326,62 @@ function chooseAiDiplomacyAction(
   if (diplomacyRetryOnCooldown(state, factionId, state.playerFactionId, "truce")) return null;
   return legal.find((command): command is Extract<FactionActionCommand, { readonly type: "negotiate" }> =>
     command.type === "negotiate" && command.objective === "truce" && command.targetFactionId === state.playerFactionId) ?? null;
+}
+
+function chooseAiSupportPriorityAction(state: GameState, factionId: FactionId): FactionActionCommand | null {
+  const contracts = [...(state.supportContracts ?? [])].sort((left, right) =>
+    left.requestedAtMonth - right.requestedAtMonth || left.requestId.localeCompare(right.requestId));
+  for (const contract of contracts) {
+    if (contract.providerFactionId === factionId && contract.status === "accepted"
+      && canFulfillSupport(state, factionId, contract.requestId)) {
+      return { type: "fulfillSupport", requestId: contract.requestId };
+    }
+  }
+
+  const faction = state.factions[factionId];
+  if (faction === undefined) return null;
+  for (const contract of contracts) {
+    if (contract.providerFactionId !== factionId || contract.status !== "pending") continue;
+    if (canAcceptSupport(state, factionId, contract.requestId)) {
+      return { type: "respondSupport", requestId: contract.requestId, response: "accept" };
+    }
+    const capital = faction.capitalCityId == null ? undefined : state.cities[faction.capitalCityId];
+    if (faction.diplomacyUsedThisTurn || (capital?.actionPoints !== undefined && capital.actionPoints < 3)) continue;
+    return { type: "respondSupport", requestId: contract.requestId, response: "reject" };
+  }
+  return null;
+}
+
+function chooseAiSupportRequest(state: GameState, factionId: FactionId): FactionActionCommand | null {
+  const faction = state.factions[factionId];
+  if (faction === undefined || faction.diplomacyUsedThisTurn || (state.supportContracts ?? []).some((contract) =>
+    contract.requesterFactionId === factionId && (contract.status === "pending" || contract.status === "accepted"))) return null;
+
+  const gold = Math.max(0, Math.min(1_000, 1_500 - faction.gold));
+  const food = Math.max(0, Math.min(10_000, 15_000 - faction.food));
+  if (gold === 0 && food < 5_000) return null;
+
+  const candidates: { readonly providerId: FactionId; readonly score: number }[] = [];
+  for (const provider of Object.values(state.factions)) {
+    if (provider.id === factionId || !supportRelationshipEligible(state, factionId, provider.id)
+      || provider.gold < gold + 500 || provider.food < food + 5_000) continue;
+    const preview = previewSupportRequest(state, factionId, provider.id, { gold, food });
+    if (!preview.available) continue;
+    const relation = state.diplomacy.find((entry) =>
+      (entry.factionA === factionId && entry.factionB === provider.id)
+      || (entry.factionA === provider.id && entry.factionB === factionId))?.status ?? "neutral";
+    const reserveValue = provider.gold + Math.ceil(provider.food / SUPPORT_CONTRACT_CONFIG.foodDebtValueDivisor);
+    const requestValue = gold + Math.ceil(food / SUPPORT_CONTRACT_CONFIG.foodDebtValueDivisor);
+    const headroom = Math.max(0, SUPPORT_CONTRACT_CONFIG.debtLimit - (preview.debtAfterFulfilment ?? 0));
+    candidates.push({ providerId: provider.id, score: (relation === "allied" ? 100 : 40)
+      + Math.min(30, Math.floor((reserveValue - requestValue) / 1_000))
+      + Math.min(20, Math.floor(headroom / 500)) });
+  }
+  candidates.sort((left, right) => right.score - left.score || left.providerId.localeCompare(right.providerId));
+  const providerId = candidates[0]?.providerId;
+  if (providerId === undefined || supportDebtBetween(state, factionId, providerId) >= SUPPORT_CONTRACT_CONFIG.debtLimit) return null;
+  const requestId = `ai-support-${factionId}-${providerId}-${absoluteMonth(state.year, state.month)}`;
+  return { type: "requestSupport", requestId, providerFactionId: providerId, gold, food };
 }
 
 function diplomacyRetryOnCooldown(

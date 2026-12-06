@@ -14,6 +14,8 @@ import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard } from "./Ad
 import { cityActionCost, cityActionError, cityActionPoints, diminishingImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
 import { recruitmentResourceCost } from "../../core/src/city-economy.js";
 import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
+import { previewSupportRequest, supportDebtBetween, supportRejectionReputation } from "../../core/src/support-contracts.js";
+import { SUPPORT_CONTRACT_CONFIG } from "../../core/src/support-contract-config.js";
 import { cityAdministrativeEfficiency, foodStorageCapacity } from "../../core/src/economy.js";
 import { MODELING_CONFIG } from "../../core/src/modeling-config.js";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -260,6 +262,10 @@ function labelForCommand(command: GameCommand, state?: GameState): string {
     case "recruitGeneral": return "장수 등용";
     case "negotiate": return command.objective === "truce" ? "휴전 교섭" : "동맹 교섭";
     case "breakAlliance": return "동맹 해제";
+    case "requestSupport": return "금·군량 지원 요청";
+    case "respondSupport": return command.response === "accept" ? "지원 요청 수락" : "지원 요청 거절";
+    case "fulfillSupport": return "지원 약속 이행";
+    case "cancelSupport": return "지원 요청 취소";
     case "march": return "출진";
     case "moveBattleUnit": return "부대 이동";
     case "waitBattleUnit": return "부대 대기";
@@ -288,6 +294,12 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     factionEliminated: "세력 멸망",
     generalMoved: "장수 이동",
     hostilityDeclared: "선전포고",
+    supportRequested: "지원 요청",
+    supportAccepted: "지원 수락",
+    supportRejected: "지원 거절",
+    supportFulfilled: "지원 이행",
+    supportExpired: "지원 만료",
+    supportCancelled: "지원 취소",
     battleDelegated: "전투 위임",
     battleDeploymentConfirmed: "편성 확정",
     cityDevelopmentImproved: "개발 완료",
@@ -2109,6 +2121,25 @@ const diplomaticPreferenceLabels: Record<DiplomaticPreference, string> = {
   opportunism: "기회주의",
 };
 
+function supportRequestUnavailableLabel(error: DomainError | undefined): string {
+  if (error?.code !== "support-request-unavailable") return "현재 지원 요청을 만들 수 없습니다.";
+  switch (error.reason) {
+    case "phase": return "우리 세력이 행동하는 달에 요청할 수 있습니다.";
+    case "faction": return "지원할 세력이 생존 중이어야 합니다.";
+    case "relationship": return "동맹 세력 또는 인접한 중립 세력에 요청할 수 있습니다.";
+    case "amount": return `금 ${formatNumber(SUPPORT_CONTRACT_CONFIG.maxGold)} 이하, 군량 ${formatNumber(SUPPORT_CONTRACT_CONFIG.maxFood)} 이하로 요청하세요.`;
+    case "request-id": return "지원 요청 식별자를 만들지 못했습니다. 다시 시도하세요.";
+    case "active-contract": return "이 세력 쌍에 진행 중인 요청이 있습니다.";
+    case "cooldown": return "이 세력과의 지원 재요청 대기 기간입니다.";
+    case "debt-limit": return "양자 지원 채무 상한에 도달했습니다.";
+    case "diplomacy-action": return "이번 달 외교 행동을 이미 썼습니다.";
+  }
+}
+
+function newSupportRequestId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `support-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }: {
   state: GameState;
   targetFactionId: FactionId;
@@ -2116,6 +2147,10 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
   apply: (command: GameCommand) => void;
   delegation: AdvisorDelegationView | null;
 }) {
+  const [supportGold, setSupportGold] = useState(500);
+  const [supportFood, setSupportFood] = useState(5_000);
+  const [supportRequestId, setSupportRequestId] = useState(newSupportRequestId);
+  useEffect(() => setSupportRequestId(newSupportRequestId()), [targetFactionId, state.year, state.month]);
   const player = state.factions[state.playerFactionId];
   const target = state.factions[targetFactionId];
   const hostility = legal.find((command) => command.type === "declareHostility" && command.targetFactionId === targetFactionId);
@@ -2125,6 +2160,14 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
   const envoy = Object.values(state.generals).filter((general) => general.factionId === state.playerFactionId)
     .sort((left, right) => right.stats.charisma - left.stats.charisma || left.id.localeCompare(right.id))[0];
   const targetRuler = target === undefined ? undefined : state.generals[target.rulerGeneralId];
+  const supportContracts = (state.supportContracts ?? []).filter((contract) =>
+    (contract.requesterFactionId === state.playerFactionId && contract.providerFactionId === targetFactionId)
+    || (contract.providerFactionId === state.playerFactionId && contract.requesterFactionId === targetFactionId))
+    .sort((left, right) => right.requestedAtMonth - left.requestedAtMonth || right.requestId.localeCompare(left.requestId));
+  const activeSupportContracts = supportContracts.filter((contract) => contract.status === "pending" || contract.status === "accepted");
+  const supportPreview = previewSupportRequest(state, state.playerFactionId, targetFactionId, { gold: supportGold, food: supportFood });
+  const owedToTarget = target === undefined ? 0 : supportDebtBetween(state, state.playerFactionId, target.id);
+  const owedByTarget = target === undefined ? 0 : supportDebtBetween(state, target.id, state.playerFactionId);
   const diplomacyUsed = player?.diplomacyUsedThisTurn ?? true;
   const truce: GameCommand | null = target === undefined ? null : { type: "negotiate", targetFactionId: target.id, objective: "truce" };
   const alliance: GameCommand | null = target === undefined ? null : { type: "negotiate", targetFactionId: target.id, objective: "alliance" };
@@ -2185,6 +2228,62 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
           {diplomacyUsed && <p className="muted-note">이번 달 외교 행동을 사용했습니다. 다음 달에 다시 교섭할 수 있습니다.</p>}
         </section>
       )}
+      <section className="support-contract-panel" aria-label="금·군량 지원 계약" data-testid="support-contract-panel">
+        <div className="subsection-heading"><span>금·군량 지원</span><small>요청·수락은 월 외교 행동 1회</small></div>
+        <p className="support-contract-guidance">동맹은 원거리까지, 중립은 인접 세력만 요청할 수 있습니다. 자원은 이행할 때 옮기며, 수락 후에도 잔액과 관계를 다시 확인합니다. 지원 채무는 금과 군량(10:1 환산)으로 쌍방 관리합니다.</p>
+        {(owedToTarget > 0 || owedByTarget > 0) && <p className="support-contract-debt" data-testid="support-contract-debt">
+          {owedToTarget > 0 && <>우리의 상환 채무 {formatNumber(owedToTarget)} · </>}
+          {owedByTarget > 0 && <>상대의 상환 채무 {formatNumber(owedByTarget)}</>}
+        </p>}
+        {target !== undefined && delegation === null && activeSupportContracts.length === 0 && <form className="support-request-form" data-testid="support-request-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (supportPreview.available) apply({ type: "requestSupport", requestId: supportRequestId,
+              providerFactionId: target.id, gold: supportGold, food: supportFood });
+          }}>
+          <label>요청 금<input aria-label="요청 금" type="number" min={0} max={SUPPORT_CONTRACT_CONFIG.maxGold} step={100} value={supportGold}
+            onInput={(event) => setSupportGold(Math.max(0, Math.min(SUPPORT_CONTRACT_CONFIG.maxGold, Number(event.currentTarget.value) || 0)))} /></label>
+          <label>요청 군량<input aria-label="요청 군량" type="number" min={0} max={SUPPORT_CONTRACT_CONFIG.maxFood} step={1_000} value={supportFood}
+            onInput={(event) => setSupportFood(Math.max(0, Math.min(SUPPORT_CONTRACT_CONFIG.maxFood, Number(event.currentTarget.value) || 0)))} /></label>
+          <button className="secondary-button support-request-submit" type="submit" disabled={!supportPreview.available} data-testid="request-support">
+            <strong>지원 요청</strong><small>요청 후 {SUPPORT_CONTRACT_CONFIG.expiresAfterMonths}개월 내 응답·이행</small>
+          </button>
+          {!supportPreview.available && <p className="muted-note" data-testid="support-request-unavailable">{supportRequestUnavailableLabel(supportPreview.error)}</p>}
+          {supportPreview.available && <p className="muted-note">지금 지출하거나 예약하지 않습니다 · 이행 시 예상 채무 {formatNumber(supportPreview.debtAfterFulfilment ?? 0)} / {formatNumber(supportPreview.debtLimit ?? SUPPORT_CONTRACT_CONFIG.debtLimit)}</p>}
+        </form>}
+        {activeSupportContracts.length > 0 && <ul className="support-contract-list" data-testid="support-contract-list">
+          {activeSupportContracts.map((contract) => {
+            const isProvider = contract.providerFactionId === state.playerFactionId;
+            const partner = isProvider ? contract.requesterFactionId : contract.providerFactionId;
+            const details = [contract.gold > 0 ? `금 ${formatNumber(contract.gold)}` : "", contract.food > 0 ? `군량 ${formatNumber(contract.food)}` : ""]
+              .filter(Boolean).join(" · ");
+            const canAfford = player !== undefined && player.gold >= contract.gold && player.food >= contract.food;
+            const acceptCommand: GameCommand = { type: "respondSupport", requestId: contract.requestId, response: "accept" };
+            const rejectCommand: GameCommand = { type: "respondSupport", requestId: contract.requestId, response: "reject" };
+            const fulfillCommand: GameCommand = { type: "fulfillSupport", requestId: contract.requestId };
+            const cancelCommand: GameCommand = { type: "cancelSupport", requestId: contract.requestId };
+            return <li className="support-contract-row" key={contract.requestId} data-request-id={contract.requestId}>
+              <div><strong>{isProvider ? `요청: ${state.factions[partner]?.name ?? "세력"}` : `제공: ${state.factions[partner]?.name ?? "세력"}`}</strong>
+                <span>{details} · {contract.status === "pending" ? "응답 대기" : "수락됨"} · {formatAbsoluteMonth(contract.expiresAtMonth)} 만료</span></div>
+              {contract.status === "pending" && isProvider && <div className="support-contract-actions">
+                {commandIsAvailable(legal, acceptCommand) && <button className="secondary-button" type="button" onClick={() => apply(acceptCommand)} data-testid="accept-support">수락</button>}
+                {commandIsAvailable(legal, rejectCommand) && <button className="quiet-button small" type="button" onClick={() => apply(rejectCommand)} data-testid="reject-support">
+                  거절{supportRejectionReputation(state, contract) > 0 ? ` · 신뢰도 -${supportRejectionReputation(state, contract)}` : ""}</button>}
+              </div>}
+              {contract.status === "accepted" && isProvider && <div className="support-contract-actions">
+                {commandIsAvailable(legal, fulfillCommand)
+                  ? <button className="secondary-button" type="button" onClick={() => apply(fulfillCommand)} data-testid="fulfill-support">지금 이행</button>
+                  : <small>이행할 때 금·군량 잔액을 다시 확인합니다{!canAfford ? ` · 금 ${formatNumber(player?.gold ?? 0)} / 군량 ${formatNumber(player?.food ?? 0)} 보유` : ""}</small>}
+              </div>}
+              {!isProvider && commandIsAvailable(legal, cancelCommand) && <button className="quiet-button small" type="button" onClick={() => apply(cancelCommand)} data-testid="cancel-support">취소</button>}
+            </li>;
+          })}
+        </ul>}
+        {activeSupportContracts.length === 0 && supportContracts.length > 0 && <p className="muted-note" data-testid="support-contract-last-result">
+          최근 계약: {supportContracts[0]!.status === "fulfilled" ? "이행 완료" : supportContracts[0]!.status === "rejected" ? "거절" : supportContracts[0]!.status === "expired" ? "만료" : "취소"}
+          {supportContracts[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(supportContracts[0]!.closedAtMonth)}`}
+        </p>}
+      </section>
     </div>
   );
 }
