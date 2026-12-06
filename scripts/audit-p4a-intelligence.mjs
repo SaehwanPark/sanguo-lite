@@ -146,6 +146,7 @@ function simulate(asset, auditCase, seed, targetMonths) {
     antiHegemonyRulesVersion: 1,
     intelligenceRulesVersion: 1,
     councilRulesVersion: 1,
+    intrigueRulesVersion: 1,
     realmEconomyRulesVersion: 4,
     strategicDecisionsRulesVersion: 1,
     recaptureMemoryRulesVersion: 1,

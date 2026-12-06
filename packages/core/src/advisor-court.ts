@@ -1,6 +1,7 @@
 import { absoluteMonth } from "./calendar.js";
 import { trainingDamageMultiplier } from "./city-actions.js";
 import { courtDirectiveFor } from "./court-directive.js";
+import { INTELLIGENCE_CONFIG } from "./intelligence-config.js";
 import type { AdvisorDecisionOrder, AdvisorQuarter, BattleState, CourtDirective, CourtDirectiveMetrics, CourtDirectivePeriod, FactionId, GameCommand, GameState, GeneralId, StepGameResult } from "./model.js";
 import { buildCouncilAgenda } from "./council-agenda.js";
 
@@ -116,8 +117,9 @@ export function recordCourtOutcome(
       factionId: player, agendaItemId, outcome: "expired" as const })));
   }
   const quarterReports = [...(old.intelligenceReports ?? []), ...events.flatMap((event) => event.type === "intelligenceReportRecorded"
-    && event.report.assessmentKind === "possible-march" ? [event.report] : [])]
-    .filter((report) => report.expiresAtMonth !== undefined && report.expiresAtMonth >= currentMonth)
+    && (event.report.assessmentKind === "possible-march" || event.report.evidenceKind === "food-support-delivery") ? [event.report] : [])]
+    .filter((report) => (report.expiresAtMonth ?? (report.evidenceKind === "food-support-delivery"
+      ? report.observedAtMonth + INTELLIGENCE_CONFIG.predictionHorizonMonths : -1)) >= currentMonth)
     .filter((report, index, all) => all.findIndex((candidate) => candidate.reportId === report.reportId) === index)
     .slice(-16);
   let { orders, trained, newTroops, citiesTaken } = old;

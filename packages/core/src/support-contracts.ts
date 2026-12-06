@@ -2,6 +2,7 @@ import { absoluteMonth } from "./calendar.js";
 import { adjustFactionReputation, factionBorderDistance, factionReputation } from "./diplomacy.js";
 import { relationBetween } from "./relations.js";
 import { SUPPORT_CONTRACT_CONFIG, supportValue } from "./support-contract-config.js";
+import { INTRIGUE_CONFIG } from "./intrigue-config.js";
 import { cityActionError } from "./city-actions.js";
 import type {
   DomainError,
@@ -22,6 +23,7 @@ export interface SupportRequestPreview {
   readonly expiresAtMonth?: number;
   readonly debtAfterFulfilment?: number;
   readonly debtLimit?: number;
+  readonly strategicGoldCost?: number;
 }
 
 const contractsOf = (state: GameState): readonly SupportContract[] => state.supportContracts ?? [];
@@ -109,6 +111,7 @@ export function previewSupportRequest(
   requesterId: FactionId,
   providerId: FactionId,
   amounts: SupportAmounts,
+  strategicTargetFactionId?: FactionId,
 ): SupportRequestPreview {
   const fail = (error: DomainError): SupportRequestPreview => ({ available: false, error });
   if (state.phase !== "strategy" || state.activeFactionId !== requesterId) {
@@ -120,6 +123,18 @@ export function previewSupportRequest(
   }
   if (!supportRelationshipEligible(state, requesterId, providerId)) {
     return fail({ code: "support-request-unavailable", reason: "relationship" });
+  }
+  if (strategicTargetFactionId !== undefined) {
+    if (state.intrigueRulesVersion !== 1 || strategicTargetFactionId === requesterId || strategicTargetFactionId === providerId
+      || !isActiveFaction(state, strategicTargetFactionId)
+      || relationBetween(state.diplomacy, requesterId, strategicTargetFactionId) !== "hostile"
+      || relationBetween(state.diplomacy, providerId, strategicTargetFactionId) !== "hostile") {
+      return fail({ code: "support-request-unavailable", reason: "strategic-target" });
+    }
+    const requester = state.factions[requesterId]!;
+    if (requester.gold < INTRIGUE_CONFIG.rivalSupportGoldCost) {
+      return fail({ code: "insufficient-gold", required: INTRIGUE_CONFIG.rivalSupportGoldCost, available: requester.gold });
+    }
   }
   if (!validAmounts(amounts)) return fail({ code: "support-request-unavailable", reason: "amount" });
   const existing = activeContractError(state, requesterId, providerId);
@@ -137,6 +152,7 @@ export function previewSupportRequest(
     expiresAtMonth: currentMonth(state) + SUPPORT_CONTRACT_CONFIG.expiresAfterMonths,
     debtAfterFulfilment,
     debtLimit: SUPPORT_CONTRACT_CONFIG.debtLimit,
+    ...(strategicTargetFactionId === undefined ? {} : { strategicGoldCost: INTRIGUE_CONFIG.rivalSupportGoldCost }),
   };
 }
 
@@ -182,38 +198,48 @@ export function requestSupport(
   providerId: FactionId,
   amounts: SupportAmounts,
   rng: RngState,
+  strategicTargetFactionId?: FactionId,
 ): StepGameResult {
   const sameId = contractsOf(state).find((contract) => contract.requestId === requestId);
   if (sameId !== undefined) {
-    const samePayload = sameId.providerFactionId === providerId && sameId.gold === amounts.gold && sameId.food === amounts.food;
+    const samePayload = sameId.providerFactionId === providerId && sameId.gold === amounts.gold && sameId.food === amounts.food
+      && sameId.strategicTargetFactionId === strategicTargetFactionId;
     return samePayload ? { ok: true, nextState: state, nextRng: rng, events: [] }
       : reject({ code: "support-request-id-conflict", requestId });
   }
   if (typeof requestId !== "string" || requestId.trim().length === 0 || requestId.length > 128) {
     return reject({ code: "support-request-unavailable", reason: "request-id" });
   }
-  const preview = previewSupportRequest(state, state.activeFactionId, providerId, amounts);
+  const preview = previewSupportRequest(state, state.activeFactionId, providerId, amounts, strategicTargetFactionId);
   if (!preview.available) return reject(preview.error!);
   const contract: SupportContract = {
     requestId,
     requesterFactionId: state.activeFactionId,
     providerFactionId: providerId,
+    ...(strategicTargetFactionId === undefined ? {} : { strategicTargetFactionId }),
     gold: amounts.gold,
     food: amounts.food,
     status: "pending",
     requestedAtMonth: currentMonth(state),
     expiresAtMonth: preview.expiresAtMonth!,
   };
-  const nextState = markDiplomacyUsed({
+  const requester = state.factions[state.activeFactionId]!;
+  const requestState = {
     ...state,
     supportContracts: [...contractsOf(state), contract],
-  }, state.activeFactionId);
+    ...(strategicTargetFactionId === undefined ? {} : { factions: { ...state.factions,
+      [requester.id]: { ...requester, gold: requester.gold - INTRIGUE_CONFIG.rivalSupportGoldCost } } }),
+  };
+  const nextState = markDiplomacyUsed(requestState, state.activeFactionId);
   return {
     ok: true,
     nextState,
     nextRng: rng,
     events: [{ type: "supportRequested", requestId, requesterFactionId: contract.requesterFactionId,
-      providerFactionId: contract.providerFactionId, gold: contract.gold, food: contract.food, expiresAtMonth: contract.expiresAtMonth }],
+      providerFactionId: contract.providerFactionId, gold: contract.gold, food: contract.food, expiresAtMonth: contract.expiresAtMonth,
+      ...(strategicTargetFactionId === undefined ? {} : {
+        strategicTargetFactionId, goldSpent: INTRIGUE_CONFIG.rivalSupportGoldCost,
+      }) }],
   };
 }
 

@@ -121,6 +121,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     assert.equal(specializationSession.value.state.realmEconomyRulesVersion, 4);
     assert.equal(specializationSession.value.state.antiHegemonyRulesVersion, 1);
     assert.equal(specializationSession.value.state.intelligenceRulesVersion, 1);
+    assert.equal(specializationSession.value.state.intrigueRulesVersion, 1);
     const unavailableAgenda = await callTool(client, "apply_command", {
       sessionId: specializationSession.value.sessionId,
       command: { type: "proposeCourtAgendaDecision", agendaItemId: "not-open" },
@@ -239,18 +240,36 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     const supportPreview = await callTool(client, "preview_support_request", {
       sessionId: supportSession.value.sessionId, providerFactionId: "fac_sun_quan", gold: 200, food: 2_000,
+      strategicTargetFactionId: "fac_cao",
     });
     assert.equal(supportPreview.value.available, true, JSON.stringify(supportPreview.value.error));
     const supportRequested = await callTool(client, "apply_command", {
       sessionId: supportSession.value.sessionId,
-      command: { type: "requestSupport", requestId: "mcp-support-1", providerFactionId: "fac_sun_quan", gold: 200, food: 2_000 },
+      command: { type: "requestSupport", requestId: "mcp-support-1", providerFactionId: "fac_sun_quan", gold: 200, food: 2_000,
+        strategicTargetFactionId: "fac_cao" },
     });
     assert.equal(supportRequested.value.outcome.ok, true);
     assert.equal(supportRequested.value.events[0].type, "supportRequested");
+    assert.equal(supportRequested.value.events[0].strategicTargetFactionId, "fac_cao");
+    assert.equal(supportRequested.value.state.supportContracts[0].strategicTargetFactionId, "fac_cao");
     const supportReplay = await callTool(client, "export_replay", { sessionId: supportSession.value.sessionId });
     const supportAudit = await callTool(client, "audit_replay", { replayJson: supportReplay.value.json });
     assert.equal(supportAudit.value.matches, true, JSON.stringify(supportAudit.value.mismatch));
     assert.equal(supportAudit.value.finalState.supportContracts[0].status, "pending");
+
+    const intrigueSession = await callTool(client, "create_session", {
+      scenarioId: "scen_red_cliffs_realm_208", seed: 1_422, activeFactionId: "fac_cao",
+    });
+    const invalidDiscord = await callTool(client, "apply_command", {
+      sessionId: intrigueSession.value.sessionId,
+      command: { type: "sowDiscord", debtorFactionId: "fac_liu_bei", creditorFactionId: "fac_sun_quan" },
+    });
+    assert.equal(invalidDiscord.value.outcome.ok, false);
+    assert.equal(invalidDiscord.value.outcome.error.code, "intrigue-unavailable");
+    const intrigueReplay = await callTool(client, "export_replay", { sessionId: intrigueSession.value.sessionId });
+    assert.equal(intrigueReplay.value.replay.intrigueRulesVersion, 1);
+    const intrigueAudit = await callTool(client, "audit_replay", { replayJson: intrigueReplay.value.json });
+    assert.equal(intrigueAudit.value.matches, true, JSON.stringify(intrigueAudit.value.mismatch));
 
     const created = await callTool(client, "create_session", {
       scenarioId: "scen_guandu_200",
