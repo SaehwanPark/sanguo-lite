@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "title": "P4-4D vulnerability-based infiltration audit",
   "applicationVersion": "1.51.0",
-  "sourceCommit": "aa7940140d71aebea4d0215e50fce45ada484406",
+  "sourceCommit": "361921ba25495dd99667c1393d1aa5ac4316fa9e",
   "cli": "npm run audit:p4d-infiltration -- --seed-start=15100 --output=artifacts/simulation-audit/p4d-infiltration",
   "representativeCampaigns": [
     "scen_guandu_realm_200",
