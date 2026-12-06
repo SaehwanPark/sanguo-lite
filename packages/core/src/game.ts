@@ -1,5 +1,6 @@
 import { applyDiplomaticAction, bestGeneralInFaction, breakAlliance, canDeclareHostility, declareHostility,
   DIPLOMACY_COST, expireTruces, negotiate } from "./diplomacy-commands.js";
+import { previewSowDiscord, sowDiscord } from "./intrigue.js";
 import { cancelSupport, canAcceptSupport, canFulfillSupport, fulfillSupport, reconcileSupportContracts,
   requestSupport, respondSupport } from "./support-contracts.js";
 import { cancelCooperation, canAcceptCooperation, reconcileCooperationOperations,
@@ -16,6 +17,8 @@ export { annexationAcceptanceScore, previewAnnexationOffer } from "./annexation-
 export { coercionAcceptanceScore, estimatePublicFactionPower, previewCoercionOffer, publicFactionPowerRatio } from "./coercion-contracts.js";
 export { antiHegemonyAcceptanceScore, previewAntiHegemonyInvitation } from "./anti-hegemony-contracts.js";
 export { DIPLOMACY_COST, estimateDiplomacySuccessChance, previewNegotiation } from "./diplomacy-commands.js";
+export { INTRIGUE_CONFIG } from "./intrigue-config.js";
+export { previewSowDiscord } from "./intrigue.js";
 import { getAvailableOwnedCity, reject } from "./command-context.js";
 import { cityEconomyCommands, developCity, DEVELOPMENT_COST, improveCityStat, listRecruitableTroopCounts, MAX_DEVELOPMENT, prepareCityEconomyAction, recruitTroops, recruitmentResourceCost, stabilizeCity, trainTroops } from "./city-economy.js";
 export { DEVELOPMENT_COST, FOOD_PER_TROOP, GOLD_PER_TROOP, listRecruitableTroopCounts, TROOP_RECRUITMENT_COUNTS } from "./city-economy.js";
@@ -766,6 +769,17 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
         commands.push({ type: "negotiate", targetFactionId: target.id, objective: "alliance" });
       }
     }
+    if (state.intrigueRulesVersion === 1) {
+      const factions = Object.values(state.factions).map(({ id }) => id).sort();
+      for (const debtorFactionId of factions) {
+        for (const creditorFactionId of factions) {
+          if (debtorFactionId === creditorFactionId) continue;
+          if (previewSowDiscord(state, debtorFactionId, creditorFactionId).available) {
+            commands.push({ type: "sowDiscord", debtorFactionId, creditorFactionId });
+          }
+        }
+      }
+    }
     if (state.antiHegemonyRulesVersion === 1) {
       const coalition = Object.values(state.antiHegemonyCoalitions ?? []).find((item) => item.status === "active"
         && absoluteMonth(state.year, state.month) < item.expiresAtMonth && item.memberFactionIds.includes(faction.id));
@@ -1039,9 +1053,11 @@ function applyCommand(
         rules.diplomacyRetryCooldown, simulationModelingRules));
     case "breakAlliance":
       return applyDiplomaticAction(state, command.type, () => breakAlliance(state, command.targetFactionId, rng, simulationModelingRules));
+    case "sowDiscord":
+      return applyDiplomaticAction(state, "negotiate", () => sowDiscord(state, command.debtorFactionId, command.creditorFactionId, rng));
     case "requestSupport":
       return applyDiplomaticAction(state, "support", () => requestSupport(state, command.requestId, command.providerFactionId,
-        { gold: command.gold, food: command.food }, rng));
+        { gold: command.gold, food: command.food }, rng, command.strategicTargetFactionId));
     case "respondSupport":
       return command.response === "accept"
         ? applyDiplomaticAction(state, "support", () => respondSupport(state, command.requestId, command.response, rng))

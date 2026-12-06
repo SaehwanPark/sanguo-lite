@@ -1,0 +1,72 @@
+{
+  "formatVersion": 1,
+  "title": "P4-4C observation-grounded subterfuge audit",
+  "applicationVersion": "1.50.0",
+  "sourceCommit": "e842a3820a15255ec265e3b0a9b19e036116dd0f",
+  "cli": "npm run audit:p4c-subterfuge -- --seed-start=14900 --output=artifacts/simulation-audit/p4c-subterfuge",
+  "scenarioId": "scen_red_cliffs_realm_208",
+  "playerFactionId": "fac_cao",
+  "rules": {
+    "minimumNetSupportDebt": 1000,
+    "pairCooldownMonths": 6,
+    "goldCost": 200,
+    "successRange": [
+      15,
+      65
+    ],
+    "evidence": "The setup completes a real accepted P3A food-support contract from one AI faction to another, then confirms P4A observes and stores the public delivery report for the player.",
+    "targetedSupport": "The shared hostile rival is request-time evidence and an additional 200 gold cost. The accepted support contract continues through ordinary P3A acceptance and fulfillment."
+  },
+  "observedSupportSetup": {
+    "eventType": "supportFulfilled",
+    "evidenceKind": "food-support-delivery",
+    "netSupportDebt": 1500,
+    "visibleReport": true
+  },
+  "targetedSupport": {
+    "available": true,
+    "goldCost": 200,
+    "contractStatus": "pending",
+    "targetFactionId": "fac_sun_quan",
+    "hostileRelationPreserved": true
+  },
+  "replayAudits": [
+    {
+      "outcome": "alliance-weakened",
+      "seed": 14902,
+      "roll": 12,
+      "successChance": 43,
+      "exposureChance": 24,
+      "replaySha256": "74f3ce9e68c764befd77ac97ce70e2a0761a017f1026e17e3188fa1d3190a1d0",
+      "replayFile": "replays/alliance-weakened.replay.json.gz"
+    },
+    {
+      "outcome": "exposed",
+      "seed": 14914,
+      "roll": 63,
+      "successChance": 43,
+      "exposureChance": 24,
+      "replaySha256": "9bda7a5f50a29bd83715b96f2670b9ba904c34e3fd77231b9136fee7a43e20fd",
+      "replayFile": "replays/exposed.replay.json.gz"
+    },
+    {
+      "outcome": "failed",
+      "seed": 14903,
+      "roll": 88,
+      "successChance": 43,
+      "exposureChance": 24,
+      "replaySha256": "a45d9abdf0622ddc340c93c63fb67a09340cea4cc8866bb478d5c35dcaffe211",
+      "replayFile": "replays/failed.replay.json.gz"
+    }
+  ],
+  "deterministicRepeat": {
+    "seed": 14902,
+    "matches": true,
+    "replaySha256": "74f3ce9e68c764befd77ac97ce70e2a0761a017f1026e17e3188fa1d3190a1d0"
+  },
+  "limitations": [
+    "The intrigue audit seeds its start snapshot with an accepted support contract so all three RNG outcomes can be isolated. P3A fulfillment and P4A observation are executed in the setup and captured in the initial snapshot.",
+    "This fixed scenario verifies command and replay contracts, not long-horizon AI frequency or strategic balance.",
+    "Targeted support is verified through the request preview and event contract. Its normal acceptance and fulfillment lifecycle remains covered by the P3A support contract tests."
+  ]
+}

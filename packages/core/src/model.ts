@@ -256,6 +256,12 @@ export interface AntiHegemonyCooldown {
   readonly expiresAtMonth: number;
 }
 
+export interface IntrigueCooldown {
+  readonly factionA: FactionId;
+  readonly factionB: FactionId;
+  readonly retryAfterMonth: number;
+}
+
 export type CoercionOfferStatus = "pending" | "accepted" | "rejected" | "expired" | "cancelled";
 
 /** A one-time tribute paired with a time-limited bilateral non-aggression promise. */
@@ -296,6 +302,8 @@ export interface SupportContract {
   readonly requestId: string;
   readonly requesterFactionId: FactionId;
   readonly providerFactionId: FactionId;
+  /** The public rival named in a P4C support request. */
+  readonly strategicTargetFactionId?: FactionId;
   readonly gold: number;
   readonly food: number;
   readonly status: SupportContractStatus;
@@ -596,6 +604,7 @@ export type IntelligenceSourceEventType =
   | "supportRequested" | "supportAccepted" | "supportRejected" | "supportFulfilled" | "supportExpired" | "supportCancelled"
   | "cooperationRequested" | "cooperationAccepted" | "cooperationRejected" | "cooperationFulfilled" | "cooperationExpired" | "cooperationCancelled"
   | "coercionOffered" | "coercionAccepted" | "coercionRejected" | "coercionExpired" | "coercionCancelled"
+  | "intrigueResolved"
   | "annexationOffered" | "annexationRejected" | "annexationExpired" | "annexationCancelled" | "annexationAccepted"
   | "antiHegemonyInvitationSent" | "antiHegemonyInvitationAccepted" | "antiHegemonyInvitationRejected"
   | "antiHegemonyInvitationExpired" | "antiHegemonyMemberLeft" | "antiHegemonyCoalitionClosed"
@@ -643,6 +652,8 @@ export interface GameState {
   readonly intelligenceRulesVersion?: 1;
   /** Absent from old saves; 1 enables quarterly council agendas. */
   readonly councilRulesVersion?: 1;
+  /** Absent from old saves; 1 enables observation-grounded faction intrigue. */
+  readonly intrigueRulesVersion?: 1;
   /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade, 4 city specialization; absent means historical behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
@@ -669,6 +680,7 @@ export interface GameState {
   readonly antiHegemonyCoalitions?: readonly AntiHegemonyCoalition[];
   readonly antiHegemonyRenewals?: readonly AntiHegemonyRenewal[];
   readonly antiHegemonyCooldowns?: readonly AntiHegemonyCooldown[];
+  readonly intrigueCooldowns?: readonly IntrigueCooldown[];
   readonly traits: readonly Trait[];
   readonly events: readonly GameEvent[];
   readonly cityEvents?: CityEventTable;
@@ -725,7 +737,8 @@ export type GameCommand =
   | RecruitGeneralCommand
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
-  | { readonly type: "requestSupport"; readonly requestId: string; readonly providerFactionId: FactionId; readonly gold: number; readonly food: number }
+  | { readonly type: "sowDiscord"; readonly debtorFactionId: FactionId; readonly creditorFactionId: FactionId }
+  | { readonly type: "requestSupport"; readonly requestId: string; readonly providerFactionId: FactionId; readonly gold: number; readonly food: number; readonly strategicTargetFactionId?: FactionId }
   | { readonly type: "respondSupport"; readonly requestId: string; readonly response: "accept" | "reject" }
   | { readonly type: "fulfillSupport"; readonly requestId: string }
   | { readonly type: "cancelSupport"; readonly requestId: string }
@@ -775,7 +788,8 @@ export type FactionActionCommand =
   | { readonly type: "designateKeyRetainer"; readonly generalId: GeneralId; readonly role: "retainer" | "governor"; readonly assign?: boolean }
   | { readonly type: "negotiate"; readonly targetFactionId: FactionId; readonly objective: "alliance" | "truce" }
   | { readonly type: "breakAlliance"; readonly targetFactionId: FactionId }
-  | { readonly type: "requestSupport"; readonly requestId: string; readonly providerFactionId: FactionId; readonly gold: number; readonly food: number }
+  | { readonly type: "sowDiscord"; readonly debtorFactionId: FactionId; readonly creditorFactionId: FactionId }
+  | { readonly type: "requestSupport"; readonly requestId: string; readonly providerFactionId: FactionId; readonly gold: number; readonly food: number; readonly strategicTargetFactionId?: FactionId }
   | { readonly type: "respondSupport"; readonly requestId: string; readonly response: "accept" | "reject" }
   | { readonly type: "fulfillSupport"; readonly requestId: string }
   | { readonly type: "requestCooperation"; readonly operationId: string; readonly providerFactionId: FactionId; readonly targetFactionId: FactionId; readonly requesterTargetCityId: CityId }
@@ -857,11 +871,12 @@ export type DomainError =
   | { readonly code: "key-retainer-unavailable"; readonly generalId: GeneralId }
   | { readonly code: "insufficient-food"; readonly required: number; readonly available: number }
   | { readonly code: "insufficient-gold"; readonly required: number; readonly available: number }
-  | { readonly code: "support-request-unavailable"; readonly reason: "phase" | "faction" | "relationship" | "amount" | "request-id" | "active-contract" | "cooldown" | "debt-limit" | "diplomacy-action" | "rules" }
+  | { readonly code: "support-request-unavailable"; readonly reason: "phase" | "faction" | "relationship" | "amount" | "request-id" | "active-contract" | "cooldown" | "debt-limit" | "diplomacy-action" | "strategic-target" | "rules" }
   | { readonly code: "support-contract-unavailable"; readonly requestId: string }
   | { readonly code: "support-contract-state"; readonly requestId: string; readonly status: SupportContractStatus }
   | { readonly code: "support-transfer-unaffordable"; readonly requestId: string; readonly goldAvailable: number; readonly foodAvailable: number }
   | { readonly code: "support-request-id-conflict"; readonly requestId: string }
+  | { readonly code: "intrigue-unavailable"; readonly reason: "rules" | "phase" | "faction" | "relationship" | "evidence" | "burden" | "active-contract" | "cooldown" | "diplomacy-action" | "gold" }
   | { readonly code: "cooperation-request-unavailable"; readonly reason: "phase" | "faction" | "relationship" | "front" | "operation-id" | "active-operation" | "diplomacy-action" | "rules" }
   | { readonly code: "cooperation-operation-unavailable"; readonly operationId: string }
   | { readonly code: "cooperation-operation-state"; readonly operationId: string; readonly status: CooperationOperationStatus }
@@ -890,7 +905,8 @@ export type DomainEvent =
   | { readonly type: "battleDeploymentConfirmed"; readonly battleId: BattleId; readonly control: BattleControl }
   | { readonly type: "generalMoved"; readonly factionId: FactionId; readonly generalId: GeneralId; readonly sourceCityId: CityId; readonly targetCityId: CityId }
   | { readonly type: "hostilityDeclared"; readonly factionId: FactionId; readonly targetFactionId: FactionId }
-  | { readonly type: "supportRequested"; readonly requestId: string; readonly requesterFactionId: FactionId; readonly providerFactionId: FactionId; readonly gold: number; readonly food: number; readonly expiresAtMonth: number }
+  | { readonly type: "supportRequested"; readonly requestId: string; readonly requesterFactionId: FactionId; readonly providerFactionId: FactionId; readonly gold: number; readonly food: number; readonly expiresAtMonth: number; readonly strategicTargetFactionId?: FactionId; readonly goldSpent?: number }
+  | { readonly type: "intrigueResolved"; readonly factionA: FactionId; readonly factionB: FactionId; readonly initiatorFactionId?: FactionId; readonly outcome: "alliance-weakened" | "failed" | "exposed"; readonly netSupportDebt: number; readonly roll: number; readonly successChance: number; readonly exposureChance: number; readonly goldSpent: number; readonly reputationCost: number }
   | { readonly type: "supportAccepted"; readonly requestId: string; readonly requesterFactionId: FactionId; readonly providerFactionId: FactionId }
   | { readonly type: "supportRejected"; readonly requestId: string; readonly requesterFactionId: FactionId; readonly providerFactionId: FactionId; readonly reputationCost: number }
   | { readonly type: "supportFulfilled"; readonly requestId: string; readonly providerFactionId: FactionId; readonly requesterFactionId: FactionId; readonly gold: number; readonly food: number; readonly debtRepaid: number; readonly debtAdded: number }

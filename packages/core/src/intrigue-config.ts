@@ -1,0 +1,20 @@
+export const INTRIGUE_CONFIG = {
+  discord: {
+    minimumNetSupportDebt: 1_000,
+    goldCost: 200,
+    pairCooldownMonths: 6,
+    baseSuccessChance: 30,
+    intellectBaseline: 70,
+    intellectSuccessDivisor: 3,
+    debtBonusPerUnit: 5,
+    debtBonusDivisor: 1_000,
+    maximumDebtBonus: 20,
+    minimumSuccessChance: 15,
+    maximumSuccessChance: 65,
+    baseExposureChance: 8,
+    rulerIntellectExposureDivisor: 5,
+    maximumExposureChance: 25,
+    exposedReputationCost: 8,
+  },
+  rivalSupportGoldCost: 200,
+} as const;

@@ -15,7 +15,7 @@ import type {
 } from "./model.js";
 
 const PUBLIC_DIPLOMACY_EVENTS = new Set<DomainEvent["type"]>([
-  "diplomacySucceeded", "diplomacyFailed", "hostilityDeclared",
+  "diplomacySucceeded", "diplomacyFailed", "hostilityDeclared", "intrigueResolved",
   "supportRequested", "supportAccepted", "supportRejected", "supportFulfilled", "supportExpired", "supportCancelled",
   "cooperationRequested", "cooperationAccepted", "cooperationRejected", "cooperationFulfilled", "cooperationExpired", "cooperationCancelled",
   "coercionOffered", "coercionAccepted", "coercionRejected", "coercionExpired", "coercionCancelled",
@@ -65,7 +65,8 @@ function visibleTargetCities(state: GameState, observerFactionId: FactionId, cit
 function eventFactionIds(event: DomainEvent): readonly FactionId[] {
   const values = event as unknown as Record<string, unknown>;
   const keys = ["factionId", "factionA", "factionB", "targetFactionId", "proposerFactionId", "inviteeFactionId",
-    "leaderFactionId", "requesterFactionId", "providerFactionId", "attackerFactionId", "defenderFactionId"];
+    "leaderFactionId", "requesterFactionId", "providerFactionId", "attackerFactionId", "defenderFactionId",
+    "strategicTargetFactionId", "initiatorFactionId"];
   return [...new Set(keys.flatMap((key) => typeof values[key] === "string" ? [values[key] as FactionId] : []))].sort();
 }
 

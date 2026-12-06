@@ -54,6 +54,7 @@ export interface ReplayDocument {
   readonly antiHegemonyRulesVersion?: 1;
   readonly intelligenceRulesVersion?: 1;
   readonly councilRulesVersion?: 1;
+  readonly intrigueRulesVersion?: 1;
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly strategicDecisionsRulesVersion?: 1;
   readonly recaptureMemoryRulesVersion?: 1;

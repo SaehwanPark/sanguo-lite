@@ -58,6 +58,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   designateKeyRetainerSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
+  z.object({ type: z.literal("sowDiscord"), debtorFactionId: z.string().min(1), creditorFactionId: z.string().min(1) }),
   requestSupportCommandSchema, respondSupportCommandSchema, fulfillSupportCommandSchema, cancelSupportCommandSchema,
   requestCooperationCommandSchema, respondCooperationCommandSchema, cancelCooperationCommandSchema,
   requestCoercionCommandSchema, respondCoercionCommandSchema, requestAnnexationCommandSchema, respondAnnexationCommandSchema,
@@ -115,11 +116,11 @@ function createGameServer(manager: GameSessionManager): McpServer {
       description: "Check whether the active faction can request the chosen gold and food package from a faction, including relationship, debt, cooldown, and monthly action limits.",
       inputSchema: z.object({
         sessionId: z.string().min(1), providerFactionId: z.string().min(1),
-        gold: z.number().int().min(0), food: z.number().int().min(0),
+        gold: z.number().int().min(0), food: z.number().int().min(0), strategicTargetFactionId: z.string().min(1).optional(),
       }),
     },
-    async ({ sessionId, providerFactionId, gold, food }) => serviceResult(
-      manager.previewSupportRequest(sessionId, providerFactionId, gold, food),
+    async ({ sessionId, providerFactionId, gold, food, strategicTargetFactionId }) => serviceResult(
+      manager.previewSupportRequest(sessionId, providerFactionId, gold, food, strategicTargetFactionId),
     ),
   );
 

@@ -390,7 +390,16 @@ export function summarizeDomainEvent(
   if (event.type === "supportRequested") {
     const requested = [event.gold > 0 ? `금 ${formatNumber(event.gold)}` : "", event.food > 0 ? `군량 ${formatNumber(event.food)}` : ""]
       .filter(Boolean).join(" · ");
-    return `${factionName(event.requesterFactionId)} → ${factionName(event.providerFactionId)} 지원 요청 · ${requested} · ${formatAbsoluteMonth(event.expiresAtMonth)}까지`;
+    const rival = event.strategicTargetFactionId === undefined ? ""
+      : ` · ${factionName(event.strategicTargetFactionId)} 견제 지원 · 금 -${formatNumber(event.goldSpent ?? 0)}`;
+    return `${factionName(event.requesterFactionId)} → ${factionName(event.providerFactionId)} 지원 요청 · ${requested}${rival} · ${formatAbsoluteMonth(event.expiresAtMonth)}까지`;
+  }
+  if (event.type === "intrigueResolved") {
+    const pair = `${factionName(event.factionA)}·${factionName(event.factionB)}`;
+    const source = event.initiatorFactionId === undefined ? "출처 미상" : factionName(event.initiatorFactionId);
+    if (event.outcome === "alliance-weakened") return `${pair} 동맹이 중립으로 약화 · ${source}의 이간 · 근거 채무 ${formatNumber(event.netSupportDebt)}`;
+    if (event.outcome === "exposed") return `${source}의 이간이 발각됨 · 금 -${formatNumber(event.goldSpent)} · 신뢰도 -${event.reputationCost}`;
+    return `${source}의 이간 공작 실패 · 금 -${formatNumber(event.goldSpent)}`;
   }
   if (event.type === "supportAccepted") return `${factionName(event.providerFactionId)} · 지원 요청 수락`;
   if (event.type === "supportRejected") {

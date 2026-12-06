@@ -13,6 +13,7 @@ import { canAcceptSupport, canFulfillSupport, previewSupportRequest, supportDebt
   supportRelationshipEligible } from "./support-contracts.js";
 import { chooseCooperationMarch } from "./cooperation-contracts.js";
 import { antiHegemonyAcceptanceScore, activeAntiHegemonyCoalitionForTarget, previewAntiHegemonyInvitation } from "./anti-hegemony-contracts.js";
+import { previewSowDiscord } from "./intrigue.js";
 import { ANTI_HEGEMONY_CONFIG } from "./anti-hegemony-config.js";
 import { relationBetween } from "./relations.js";
 import { SUPPORT_CONTRACT_CONFIG } from "./support-contract-config.js";
@@ -549,7 +550,7 @@ function advisorDecisionOptions(
   const keyFor = (command: AdvisorDecisionOrder): string => {
     switch (command.type) {
       case "march": return `${command.type}-${command.targetCityId}-${command.troops}`;
-      case "requestSupport": return `${command.type}-${command.providerFactionId}-${command.gold}-${command.food}`;
+      case "requestSupport": return `${command.type}-${command.providerFactionId}-${command.gold}-${command.food}-${command.strategicTargetFactionId ?? ""}`;
       case "requestCooperation": return `${command.type}-${command.providerFactionId}-${command.targetFactionId}-${command.requesterTargetCityId}`;
       case "transportTroops": return `${command.type}-${command.sourceCityId}-${command.targetCityId}-${command.count}`;
       case "negotiate": return `${command.type}-${command.objective}-${command.targetFactionId}`;
@@ -1351,7 +1352,16 @@ function chooseAiDiplomacyAction(
     }
 
     for (const command of diplomacyLegal) {
-      if (command.type === "requestCoercion") {
+      if (command.type === "sowDiscord") {
+        const preview = previewSowDiscord(state, command.debtorFactionId, command.creditorFactionId);
+        if (!preview.available || preview.successChance === undefined || preview.exposureChance === undefined
+          || preview.netSupportDebt === undefined || preview.successChance < 40) continue;
+        const pairPressure = Number(hostile(state, factionId, command.debtorFactionId))
+          + Number(hostile(state, factionId, command.creditorFactionId));
+        candidates.push({ item: command,
+          score: 45 + (preview.successChance - preview.exposureChance) * 0.5
+            + Math.min(12, Math.floor(preview.netSupportDebt / 1_000) * 2) + pairPressure * 5 });
+      } else if (command.type === "requestCoercion") {
         const preview = previewCoercionOffer(state, factionId, command.targetFactionId);
         if (!preview.available || preview.powerRatio === undefined || preview.tributeGold === undefined
           || preview.responseDueMonth === undefined) continue;
@@ -1653,11 +1663,19 @@ function chooseAiSupportRequest(state: GameState, factionId: FactionId): Faction
   const food = Math.max(0, Math.min(10_000, 15_000 - faction.food));
   if (gold === 0 && food < 5_000) return null;
 
-  const candidates: { readonly providerId: FactionId; readonly score: number }[] = [];
+  const candidates: { readonly providerId: FactionId; readonly strategicTargetFactionId?: FactionId; readonly score: number }[] = [];
   for (const provider of Object.values(state.factions)) {
     if (provider.id === factionId || !supportRelationshipEligible(state, factionId, provider.id)
       || provider.gold < gold + 500 || provider.food < food + 5_000) continue;
-    const preview = previewSupportRequest(state, factionId, provider.id, { gold, food });
+    const sharedHostileTarget = state.intrigueRulesVersion === 1
+      ? Object.values(state.factions).filter((target) => target.id !== factionId && target.id !== provider.id
+        && target.capitalCityId != null && hostile(state, factionId, target.id) && hostile(state, provider.id, target.id))
+        .sort((left, right) => left.id.localeCompare(right.id))[0]?.id
+      : undefined;
+    const targetedPreview = sharedHostileTarget === undefined ? undefined
+      : previewSupportRequest(state, factionId, provider.id, { gold, food }, sharedHostileTarget);
+    const strategicTargetFactionId = targetedPreview?.available ? sharedHostileTarget : undefined;
+    const preview = strategicTargetFactionId === undefined ? previewSupportRequest(state, factionId, provider.id, { gold, food }) : targetedPreview!;
     if (!preview.available) continue;
     const relation = state.diplomacy.find((entry) =>
       (entry.factionA === factionId && entry.factionB === provider.id)
@@ -1665,15 +1683,18 @@ function chooseAiSupportRequest(state: GameState, factionId: FactionId): Faction
     const reserveValue = provider.gold + Math.ceil(provider.food / SUPPORT_CONTRACT_CONFIG.foodDebtValueDivisor);
     const requestValue = gold + Math.ceil(food / SUPPORT_CONTRACT_CONFIG.foodDebtValueDivisor);
     const headroom = Math.max(0, SUPPORT_CONTRACT_CONFIG.debtLimit - (preview.debtAfterFulfilment ?? 0));
-    candidates.push({ providerId: provider.id, score: (relation === "allied" ? 100 : 40)
+    candidates.push({ providerId: provider.id, ...(strategicTargetFactionId === undefined ? {} : { strategicTargetFactionId }),
+      score: (relation === "allied" ? 100 : 40)
       + Math.min(30, Math.floor((reserveValue - requestValue) / 1_000))
-      + Math.min(20, Math.floor(headroom / 500)) });
+      + Math.min(20, Math.floor(headroom / 500)) + (strategicTargetFactionId === undefined ? 0 : 12) });
   }
   candidates.sort((left, right) => right.score - left.score || left.providerId.localeCompare(right.providerId));
   const providerId = candidates[0]?.providerId;
+  const strategicTargetFactionId = candidates[0]?.strategicTargetFactionId;
   if (providerId === undefined || supportDebtBetween(state, factionId, providerId) >= SUPPORT_CONTRACT_CONFIG.debtLimit) return null;
-  const requestId = `ai-support-${factionId}-${providerId}-${absoluteMonth(state.year, state.month)}`;
-  return { type: "requestSupport", requestId, providerFactionId: providerId, gold, food };
+  const requestId = `ai-support-${factionId}-${providerId}-${absoluteMonth(state.year, state.month)}${strategicTargetFactionId === undefined ? "" : `-${strategicTargetFactionId}`}`;
+  return { type: "requestSupport", requestId, providerFactionId: providerId, gold, food,
+    ...(strategicTargetFactionId === undefined ? {} : { strategicTargetFactionId }) };
 }
 
 function diplomacyRetryOnCooldown(

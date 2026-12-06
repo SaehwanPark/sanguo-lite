@@ -173,6 +173,11 @@ export function projectChronicle(replay: ReplayDocument) {
         case "hostilityDeclared":
           if (event.factionId === player || event.targetFactionId === player) entries.push(entry(3));
           break;
+        case "intrigueResolved":
+          if (event.initiatorFactionId === player || event.factionA === player || event.factionB === player) {
+            entries.push(entry(event.outcome === "alliance-weakened" ? 3 : 2));
+          }
+          break;
         case "supportRequested":
         case "supportAccepted":
         case "supportRejected":
