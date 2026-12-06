@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { trustedMcpAuditEnv } from "./lib/trusted-mcp-audit-env.mjs";
 import { MODELING_CONFIG } from "../dist/packages/core/src/modeling-config.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -18,6 +19,7 @@ const transport = new StdioClientTransport({
   command: process.execPath,
   args: ["dist/packages/mcp/src/server.js"],
   cwd: root,
+  env: trustedMcpAuditEnv(),
   stderr: "pipe",
 });
 transport.stderr?.on("data", (chunk) => process.stderr.write(`MCP server: ${chunk.toString()}`));
@@ -85,6 +87,7 @@ if (options.verifyReplay) {
     command: process.execPath,
     args: ["dist/packages/mcp/src/server.js"],
     cwd: root,
+    env: trustedMcpAuditEnv(),
     stderr: "pipe",
   });
   repeatTransport.stderr?.on("data", (chunk) => process.stderr.write(`MCP server: ${chunk.toString()}`));

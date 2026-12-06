@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { trustedMcpAuditEnv } from "./lib/trusted-mcp-audit-env.mjs";
 import { antiHegemonyAcceptanceScore, listLegalCommands, stepGame } from "../dist/packages/core/src/game.js";
 import { ANTI_HEGEMONY_CONFIG } from "../dist/packages/core/src/anti-hegemony-config.js";
 import { isAntiHegemonyNonAggressionActive } from "../dist/packages/core/src/anti-hegemony-contracts.js";
@@ -52,6 +53,7 @@ const transport = new StdioClientTransport({
   command: process.execPath,
   args: ["dist/packages/mcp/src/server.js"],
   cwd: root,
+  env: trustedMcpAuditEnv(),
   stderr: "pipe",
 });
 transport.stderr?.on("data", (chunk) => process.stderr.write("MCP server: " + chunk.toString()));

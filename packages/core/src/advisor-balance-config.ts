@@ -1,5 +1,5 @@
 import { clamp } from "./numbers.js";
-import type { CampaignDifficulty, FactionId, GeneralId, ScenarioData } from "./model.js";
+import type { AdvisorStyle, CampaignDifficulty, FactionId, GeneralId, ScenarioData } from "./model.js";
 
 export type DecisionRole = "player_advisor" | "ai_faction";
 
@@ -235,12 +235,13 @@ export function resolveDecisionProfile(
 
 /**
  * Pure simulation-harness hook that clones a scenario with a virtual court advisor of fixed
- * intellect stationed at the target faction's capital without mutating source scenario data.
+ * intellect and style stationed at the target faction's capital without mutating source data.
  */
 export function withAuditAdvisor(
   scenario: ScenarioData,
   factionId: FactionId,
   intellect: number,
+  style: AdvisorStyle = "balanced",
 ): { readonly scenario: ScenarioData; readonly advisorId: GeneralId } {
   const faction = scenario.factions.find((candidate) => candidate.id === factionId);
   if (faction === undefined) {
@@ -262,7 +263,7 @@ export function withAuditAdvisor(
     loyalty: 100,
     birthYear: Math.max(1, scenario.startYear - 30),
     traitId: null,
-    advisorStyle: "balanced" as const,
+    advisorStyle: style,
     stats: {
       // Keep might low so march/wing selectors prefer combat generals over the virtual strategist.
       might: 10,
