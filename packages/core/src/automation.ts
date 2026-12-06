@@ -12,6 +12,7 @@ import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { canAcceptSupport, canFulfillSupport, previewSupportRequest, supportDebtBetween,
   supportRelationshipEligible } from "./support-contracts.js";
 import { chooseCooperationMarch } from "./cooperation-contracts.js";
+import { relationBetween } from "./relations.js";
 import { SUPPORT_CONTRACT_CONFIG } from "./support-contract-config.js";
 import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, crossingArchetypeActive, findBattleObjectiveMove, findVictoryObjective, fortressArchetypeActive, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import { nextUnitFloat, normalizeDecisionScores, seededDecisionRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
@@ -32,6 +33,7 @@ import {
 } from "./game.js";
 import type {
   AdvisorDecisionOrder,
+  AdvisorDecisionOption,
   BattleState,
   DomainError,
   DiplomacyObjective,
@@ -462,8 +464,12 @@ function nextCourtOrder(
     }
     if (order === undefined) continue;
     const askAboutMarch = progress.defensePolicy === "player" && requiresMarchApproval(state, order);
+    const choices = strategicDecisions && major && (ask || askAboutMarch)
+      ? advisorDecisionOptions(state, player, legal, order, alternative)
+      : undefined;
     const command: GameCommand = major && (ask || askAboutMarch)
-      ? { type: "proposeAdvisorDecision", order, ...(alternative === undefined ? {} : { alternative }) }
+      ? { type: "proposeAdvisorDecision", order, ...(alternative === undefined ? {} : { alternative }),
+        ...(choices === undefined || choices.length < 2 ? {} : { choices }) }
       : directive === undefined ? order : { type: "executeAdvisorOrder", order };
     return {
       command,
@@ -495,6 +501,102 @@ function courtReinforcements(state: GameState, cityId: CityId, balanceConfig: Ad
   return (plan.nextState.cities[cityId]?.troops ?? 0) - troops >= 1_000
     ? { type: "approveStrategyPolicy", policy: "muster" }
     : undefined;
+}
+
+function advisorDecisionOptions(
+  state: GameState,
+  factionId: FactionId,
+  legal: readonly GameCommand[],
+  order: AdvisorDecisionOrder,
+  alternative: AdvisorDecisionOrder | undefined,
+): readonly AdvisorDecisionOption[] | undefined {
+  const candidates: AdvisorDecisionOption[] = [];
+  const keyFor = (command: AdvisorDecisionOrder): string => {
+    switch (command.type) {
+      case "march": return `${command.type}-${command.targetCityId}-${command.troops}`;
+      case "requestSupport": return `${command.type}-${command.providerFactionId}-${command.gold}-${command.food}`;
+      case "requestCooperation": return `${command.type}-${command.providerFactionId}-${command.targetFactionId}-${command.requesterTargetCityId}`;
+      case "transportTroops": return `${command.type}-${command.sourceCityId}-${command.targetCityId}-${command.count}`;
+      case "negotiate": return `${command.type}-${command.objective}-${command.targetFactionId}`;
+      case "breakAlliance":
+      case "declareHostility": return `${command.type}-${command.targetFactionId}`;
+      case "recruitGeneral": return `${command.type}-${command.generalId}-${command.offer?.terms ?? "standard"}`;
+      case "approveStrategyPolicy": return `${command.type}-${command.policy}`;
+    }
+  };
+  const kindFor = (command: AdvisorDecisionOrder): AdvisorDecisionOption["kind"] => {
+    if (command.type === "march") return "solo";
+    if (command.type === "requestSupport") return "support";
+    if (command.type === "requestCooperation") return "cooperation";
+    if (command.type === "transportTroops" || command.type === "approveStrategyPolicy" && command.policy === "muster") return "defense";
+    if (command.type === "negotiate" && command.objective === "truce") return "truce";
+    return "other";
+  };
+  const add = (candidate: AdvisorDecisionOrder | undefined) => {
+    if (candidate === undefined || candidates.some((option) => JSON.stringify(option.order) === JSON.stringify(candidate))) return;
+    const kind = kindFor(candidate);
+    candidates.push({ id: `${kind}-${keyFor(candidate)}`, kind, order: candidate });
+  };
+
+  add(order);
+  add(alternative);
+
+  const support = chooseAiSupportRequest(state, factionId);
+  if (support !== null) add(support as AdvisorDecisionOrder);
+
+  if (state.cooperationRulesVersion === 1 && !state.factions[factionId]?.diplomacyUsedThisTurn
+    && (state.factions[factionId]?.gold ?? 0) >= 200) {
+    const active = (state.cooperationOperations ?? []).filter((operation) => operation.status === "pending" || operation.status === "accepted");
+    const marches = legal.filter((command): command is Extract<GameCommand, { type: "march" }> => command.type === "march");
+    const partners = Object.values(state.factions).filter((partner) => partner.id !== factionId
+      && relationBetween(state.diplomacy, factionId, partner.id) === "allied"
+      && partner.capitalCityId != null && !partner.diplomacyUsedThisTurn
+      && !active.some((operation) => operation.requesterFactionId === factionId || operation.providerFactionId === factionId
+        || operation.requesterFactionId === partner.id || operation.providerFactionId === partner.id))
+      .sort((left, right) => left.id.localeCompare(right.id));
+    for (const partner of partners) {
+      const partnerCapital = state.cities[partner.capitalCityId!];
+      if (partnerCapital?.actionPoints !== undefined && partnerCapital.actionPoints < 3) continue;
+      const partnerCommands = listLegalCommands({ ...state, activeFactionId: partner.id }, partner.id);
+      for (const march of marches) {
+        const targetFactionId = state.cities[march.targetCityId]?.factionId;
+        if (targetFactionId === undefined || relationBetween(state.diplomacy, partner.id, targetFactionId) !== "hostile") continue;
+        const otherFront = partnerCommands.some((command) => command.type === "march"
+          && command.targetCityId !== march.targetCityId && state.cities[command.targetCityId]?.factionId === targetFactionId);
+        if (!otherFront) continue;
+        const operationId = `advisor-coop-${factionId}-${partner.id}-${targetFactionId}-${march.targetCityId}-${absoluteMonth(state.year, state.month)}`;
+        if ((state.cooperationOperations ?? []).some((operation) => operation.operationId === operationId)) continue;
+        add({ type: "requestCooperation", operationId, providerFactionId: partner.id,
+          targetFactionId, requesterTargetCityId: march.targetCityId });
+        break;
+      }
+      if (candidates.length >= 4) break;
+    }
+  }
+
+  const front = Object.values(state.cities).filter((city) => city.factionId === factionId)
+    .filter((city) => cityFrontPressure(state, city) >= Math.max(3_000, city.troops * 0.9))
+    .sort((left, right) => cityFrontPressure(state, right) - cityFrontPressure(state, left) || left.id.localeCompare(right.id))[0];
+  if (front !== undefined) {
+    const reinforcement = legal.filter((command): command is Extract<GameCommand, { type: "transportTroops" }> =>
+      command.type === "transportTroops" && command.targetCityId === front.id)
+      .sort((left, right) => right.count - left.count || left.sourceCityId.localeCompare(right.sourceCityId))[0];
+    if (reinforcement !== undefined) add(reinforcement);
+  }
+
+  const truceTargets = Object.values(state.factions).filter((target) => target.id !== factionId
+    && relationBetween(state.diplomacy, factionId, target.id) === "hostile")
+    .sort((left, right) => left.id.localeCompare(right.id));
+  for (const target of truceTargets) {
+    const truce = courtTruce(state, legal, target.id);
+    if (truce !== undefined) {
+      add(truce);
+      break;
+    }
+  }
+
+  if (candidates.length < 2) return undefined;
+  return candidates.slice(0, 4);
 }
 
 function defendCourtFront(state: GameState, legal: readonly GameCommand[], balanceConfig: AdvisorBalanceConfig):

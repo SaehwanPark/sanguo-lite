@@ -117,7 +117,8 @@ export function canAcceptCooperation(
   state: GameState,
   providerId: FactionId,
   operationId: string,
-  legalCommands: readonly GameCommand[],
+  providerCommands: readonly GameCommand[],
+  requesterCommands: readonly GameCommand[],
 ): boolean {
   const operation = operationsOf(state).find((candidate) => candidate.operationId === operationId);
   const provider = state.factions[providerId];
@@ -131,7 +132,8 @@ export function canAcceptCooperation(
     && activeFaction(state, operation.requesterFactionId) && activeFaction(state, providerId) && activeFaction(state, operation.targetFactionId)
     && provider !== undefined && !provider.diplomacyUsedThisTurn
     && (capital?.actionPoints === undefined || cityActionError(capital, "negotiate") === null)
-    && preferredTargetCity(legalMarchesTo(state, legalCommands, operation.targetFactionId, operation.requesterTargetCityId)) !== undefined
+    && legalMarchesTo(state, requesterCommands, operation.targetFactionId).some((march) => march.targetCityId === operation.requesterTargetCityId)
+    && preferredTargetCity(legalMarchesTo(state, providerCommands, operation.targetFactionId, operation.requesterTargetCityId)) !== undefined
     && !operationsOf(state).some((candidate) => candidate.operationId !== operationId && activeStatuses.has(candidate.status)
       && [candidate.requesterFactionId, candidate.providerFactionId].some((id) => id === providerId));
 }
@@ -141,7 +143,8 @@ export function respondCooperation(
   operationId: string,
   response: "accept" | "reject",
   rng: RngState,
-  legalCommands: readonly GameCommand[],
+  providerCommands: readonly GameCommand[],
+  requesterCommands: readonly GameCommand[],
 ): StepGameResult {
   const operation = operationsOf(state).find((candidate) => candidate.operationId === operationId);
   if (operation === undefined) return reject({ code: "cooperation-operation-unavailable", operationId });
@@ -164,11 +167,11 @@ export function respondCooperation(
       providerFactionId: operation.providerFactionId, reputationCost }] };
   }
   if (provider.diplomacyUsedThisTurn) return reject({ code: "cooperation-request-unavailable", reason: "diplomacy-action" });
-  if (!canAcceptCooperation(state, operation.providerFactionId, operationId, legalCommands)) {
+  if (!canAcceptCooperation(state, operation.providerFactionId, operationId, providerCommands, requesterCommands)) {
     return reject({ code: "cooperation-request-unavailable", reason: "front" });
   }
   const targetCityId = preferredTargetCity(
-    legalMarchesTo(state, legalCommands, operation.targetFactionId, operation.requesterTargetCityId));
+    legalMarchesTo(state, providerCommands, operation.targetFactionId, operation.requesterTargetCityId));
   if (targetCityId === undefined) return reject({ code: "cooperation-request-unavailable", reason: "front" });
   const accepted = { ...operation, status: "accepted" as const, providerTargetCityId: targetCityId };
   return { ok: true, nextRng: rng, nextState: {

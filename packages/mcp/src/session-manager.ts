@@ -504,7 +504,7 @@ export const setCourtDirectiveSchema = z.object({
     protectedFactionId: z.string().min(1).optional(),
   }).nullable(),
 });
-export const advisorDecisionSchema = z.object({ type: z.literal("advisorDecision"), choice: z.enum(["approve", "alternative", "decline", "release", "invite"]) });
+export const advisorDecisionSchema = z.object({ type: z.literal("advisorDecision"), choice: z.enum(["approve", "alternative", "decline", "release", "invite", "select", "delegate"]), optionId: z.string().min(1).max(128).optional() });
 export const endTurnSchema = z.object({ type: z.literal("endTurn"), delegateRemaining: z.literal(true).optional() });
 export const requestSupportCommandSchema = z.object({ type: z.literal("requestSupport"), requestId: z.string().min(1).max(128), providerFactionId: z.string().min(1), gold: z.number().int().min(0), food: z.number().int().min(0) });
 export const respondSupportCommandSchema = z.object({ type: z.literal("respondSupport"), requestId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
@@ -514,12 +514,13 @@ export const requestCooperationCommandSchema = z.object({ type: z.literal("reque
 export const respondCooperationCommandSchema = z.object({ type: z.literal("respondCooperation"), operationId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
 export const cancelCooperationCommandSchema = z.object({ type: z.literal("cancelCooperation"), operationId: z.string().min(1).max(128) });
 const decisionOrderSchema = factionActionCommandSchema.refine((order) =>
-  ["march", "negotiate", "breakAlliance", "declareHostility", "recruitGeneral", "approveStrategyPolicy"].includes(order.type));
+  ["march", "negotiate", "breakAlliance", "declareHostility", "recruitGeneral", "approveStrategyPolicy", "requestSupport", "requestCooperation", "transportTroops"].includes(order.type));
 
 const replayCommandSchema = z.discriminatedUnion("type", [
   assignAdvisorSchema, dismissAdvisorSchema, advisorDecisionSchema, setCourtDirectiveSchema,
   z.object({ type: z.literal("executeAdvisorOrder"), order: decisionOrderSchema }),
-  z.object({ type: z.literal("proposeAdvisorDecision"), order: decisionOrderSchema, alternative: decisionOrderSchema.optional() }),
+  z.object({ type: z.literal("proposeAdvisorDecision"), order: decisionOrderSchema, alternative: decisionOrderSchema.optional(),
+    choices: z.array(z.object({ id: z.string().min(1).max(128), kind: z.enum(["solo", "support", "cooperation", "defense", "truce", "other"]), order: decisionOrderSchema })).min(2).max(4).optional() }),
   z.object({ type: z.literal("delegateRemaining"), policy: z.enum(strategyPolicies) }),
   approvalCommandSchema,
   z.object({ type: z.literal("delegateBattle") }),

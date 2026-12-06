@@ -189,6 +189,14 @@ export function summarizeDomainEvent(
   if (event.type === "advisorDecisionResolved") {
     if (event.choice === "decline") return "책사의 제안을 보류했습니다.";
     if (event.choice === "alternative") return "군주가 고른 대안을 집행했습니다.";
+    if (event.choice === "delegate") return "책사 추천안에 결재를 일임했습니다.";
+    if (event.choice === "select") {
+      const option = stateBefore?.pendingDecision?.kind === "strategy"
+        ? stateBefore.pendingDecision.choices?.find((candidate) => candidate.id === event.optionId) : undefined;
+      const label = option === undefined ? "선택한 안" : option.kind === "solo" ? "단독 출진" : option.kind === "support" ? "물자 지원"
+        : option.kind === "cooperation" ? "합공" : option.kind === "defense" ? "방비" : option.kind === "truce" ? "휴전" : "책사 대안";
+      return `군주가 ${label}을 선택해 집행했습니다.`;
+    }
     return "군주의 결재를 집행했습니다.";
   }
   if (event.type === "quarterlyBriefed") return `지난 분기 명령 ${event.briefing.orders}건 · 국력 ${signed(event.briefing.strengthChange)}`;
