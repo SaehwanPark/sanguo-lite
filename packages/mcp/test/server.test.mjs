@@ -128,6 +128,16 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const specializationReplay = await callTool(client, "export_replay", { sessionId: specializationSession.value.sessionId });
     const specializationAudit = await callTool(client, "audit_replay", { replayJson: specializationReplay.value.json });
     assert.equal(specializationAudit.value.matches, true);
+    assert.equal(specializationReplay.value.replay.coercionRulesVersion, 1);
+    const legacyCoercionReplay = structuredClone(specializationReplay.value.replay);
+    delete legacyCoercionReplay.coercionRulesVersion;
+    for (const snapshot of legacyCoercionReplay.snapshots) {
+      delete snapshot.state.coercionRulesVersion;
+      delete snapshot.state.coercionOffers;
+    }
+    const legacyCoercionAudit = await callTool(client, "audit_replay", { replayJson: JSON.stringify(legacyCoercionReplay) });
+    assert.equal(legacyCoercionAudit.value.matches, true, JSON.stringify(legacyCoercionAudit.value.mismatch));
+    assert.equal(legacyCoercionAudit.value.finalState.coercionRulesVersion, undefined);
 
     const supportSession = await callTool(client, "create_session", {
       scenarioId: "scen_red_cliffs_realm_208", seed: 1_421, activeFactionId: "fac_liu_bei",

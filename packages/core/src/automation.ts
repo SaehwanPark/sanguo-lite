@@ -23,6 +23,8 @@ import {
   defaultStrategyPolicy,
   estimateBattleAttackCasualties,
   estimateDiplomacySuccessChance,
+  coercionAcceptanceScore,
+  previewCoercionOffer,
   estimatePrisonerRecruitChance,
   isGeneralActive,
   listDelegatedActions,
@@ -38,6 +40,7 @@ import type {
   DomainError,
   DiplomacyObjective,
   CityId,
+  CoercionOffer,
   FactionActionCommand,
   FactionId,
   GameCommand,
@@ -275,6 +278,15 @@ export function nextMonthCommand(
       };
     }
     const legal = listLegalCommands(aiState, factionId, siegeRules);
+    const coercionPriority = aiState.coercionRulesVersion === 1
+      ? chooseAiCoercionPriorityAction(aiState, factionId, legal) : null;
+    if (coercionPriority !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: coercionPriority },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
+          factionIndex, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
+      };
+    }
     const cooperationPriority = aiState.cooperationRulesVersion === 1
       ? chooseAiCooperationPriorityAction(aiState, factionId, legal) : null;
     if (cooperationPriority !== null) {
@@ -1316,7 +1328,20 @@ function chooseAiDiplomacyAction(
     }
 
     for (const command of diplomacyLegal) {
-      if (command.type === "negotiate" && command.objective === "alliance") {
+      if (command.type === "requestCoercion") {
+        const preview = previewCoercionOffer(state, factionId, command.targetFactionId);
+        if (!preview.available || preview.powerRatio === undefined || preview.tributeGold === undefined
+          || preview.responseDueMonth === undefined) continue;
+        const offer: CoercionOffer = { offerId: command.offerId, proposerFactionId: factionId,
+          targetFactionId: command.targetFactionId, powerRatioAtOffer: preview.powerRatio,
+          tributeGold: preview.tributeGold, requestedAtMonth: absoluteMonth(state.year, state.month),
+          responseDueMonth: preview.responseDueMonth, status: "pending" };
+        const acceptance = coercionAcceptanceScore(state, offer);
+        if (acceptance >= MODELING_CONFIG.diplomacy.coercion.aiAcceptanceThreshold) {
+          candidates.push({ item: command, score: MODELING_CONFIG.diplomacy.coercion.aiPriorityBase
+            + acceptance * MODELING_CONFIG.diplomacy.coercion.aiPriorityPerAcceptancePoint });
+        }
+      } else if (command.type === "negotiate" && command.objective === "alliance") {
         if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "alliance")) continue;
         if (hostile(state, factionId, command.targetFactionId)) continue;
         const currentRel = state.diplomacy.find((relation) =>
@@ -1465,6 +1490,24 @@ function chooseAiSupportPriorityAction(state: GameState, factionId: FactionId): 
     return { type: "respondSupport", requestId: contract.requestId, response: "reject" };
   }
   return null;
+}
+
+function chooseAiCoercionPriorityAction(
+  state: GameState,
+  factionId: FactionId,
+  legalCommands: readonly GameCommand[],
+): FactionActionCommand | null {
+  const offers = [...(state.coercionOffers ?? [])].filter((offer) =>
+    offer.targetFactionId === factionId && offer.status === "pending")
+    .sort((left, right) => left.responseDueMonth - right.responseDueMonth || left.offerId.localeCompare(right.offerId));
+  const offer = offers[0];
+  if (offer === undefined) return null;
+  const accept = legalCommands.find((command): command is Extract<GameCommand, { type: "respondCoercion" }> =>
+    command.type === "respondCoercion" && command.offerId === offer.offerId && command.response === "accept");
+  if (accept !== undefined
+    && coercionAcceptanceScore(state, offer) >= MODELING_CONFIG.diplomacy.coercion.aiAcceptanceThreshold) return accept;
+  return legalCommands.find((command): command is Extract<GameCommand, { type: "respondCoercion" }> =>
+    command.type === "respondCoercion" && command.offerId === offer.offerId && command.response === "reject") ?? null;
 }
 
 function chooseAiCooperationPriorityAction(

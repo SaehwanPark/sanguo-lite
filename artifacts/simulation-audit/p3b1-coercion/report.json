@@ -1,0 +1,366 @@
+{
+  "formatVersion": 1,
+  "title": "P3B-1 coercion and subordination MCP audit",
+  "applicationVersion": "1.45.0",
+  "cli": "node scripts/audit-p3b1-coercion.mjs --seed-start=14300 --seed-count=3 --verify-replay",
+  "ruleContract": {
+    "candidatePowerRatio": {
+      "minimum": 2.5,
+      "maximum": 4
+    },
+    "tributeGold": 200,
+    "agreementMonths": 6,
+    "responseMonths": 2,
+    "acceptanceThreshold": 50,
+    "rulerPolicyProxy": "Campaign diplomatic preferences stand in for the target ruler's stance and independence preference; the scenario schema has no separate ruler independence field."
+  },
+  "summary": {
+    "runs": 12,
+    "accepted": 9,
+    "rejected": 3,
+    "replayAuditsPassed": 12
+  },
+  "deterministicRepeat": {
+    "scenarioId": "scen_coalition_realm_190",
+    "seed": 14300,
+    "replaySha256": "0e981cdef8889c97f457756656280771d6d0bdd8314bad2658b168a1337255c3",
+    "matches": true
+  },
+  "cases": [
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "proposerFactionId": "fac_liu_yao",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "weak isolated target with an opportunistic diplomatic preference",
+      "expectedResponse": "accepted",
+      "seed": 14300,
+      "powerRatio": 3.6842105263157894,
+      "tributeGold": 200,
+      "response": "accepted",
+      "acceptedAtMonth": 2282,
+      "expiresAtMonth": 2288,
+      "responseEvent": {
+        "type": "coercionAccepted",
+        "offerId": "coercion-fac_liu_yao-fac_gongsun_du-2282",
+        "proposerFactionId": "fac_liu_yao",
+        "targetFactionId": "fac_gongsun_du",
+        "tributeGold": 200,
+        "expiresAtMonth": 2288
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 26
+      },
+      "replayCommands": 26,
+      "replaySha256": "0e981cdef8889c97f457756656280771d6d0bdd8314bad2658b168a1337255c3",
+      "replayFile": "replays/scen_coalition_realm_190-seed-14300-fac_liu_yao-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "proposerFactionId": "fac_liu_yao",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "weak isolated target with an opportunistic diplomatic preference",
+      "expectedResponse": "accepted",
+      "seed": 14301,
+      "powerRatio": 3.6842105263157894,
+      "tributeGold": 200,
+      "response": "accepted",
+      "acceptedAtMonth": 2282,
+      "expiresAtMonth": 2288,
+      "responseEvent": {
+        "type": "coercionAccepted",
+        "offerId": "coercion-fac_liu_yao-fac_gongsun_du-2282",
+        "proposerFactionId": "fac_liu_yao",
+        "targetFactionId": "fac_gongsun_du",
+        "tributeGold": 200,
+        "expiresAtMonth": 2288
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 26
+      },
+      "replayCommands": 26,
+      "replaySha256": "1f3a17b52d45699fe93690dda6f572ec47bafa2502fb7e4239a0cbf8e6e712c5",
+      "replayFile": "replays/scen_coalition_realm_190-seed-14301-fac_liu_yao-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "proposerFactionId": "fac_liu_yao",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "weak isolated target with an opportunistic diplomatic preference",
+      "expectedResponse": "accepted",
+      "seed": 14302,
+      "powerRatio": 3.6842105263157894,
+      "tributeGold": 200,
+      "response": "accepted",
+      "acceptedAtMonth": 2282,
+      "expiresAtMonth": 2288,
+      "responseEvent": {
+        "type": "coercionAccepted",
+        "offerId": "coercion-fac_liu_yao-fac_gongsun_du-2282",
+        "proposerFactionId": "fac_liu_yao",
+        "targetFactionId": "fac_gongsun_du",
+        "tributeGold": 200,
+        "expiresAtMonth": 2288
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 26
+      },
+      "replayCommands": 26,
+      "replaySha256": "a9cd38b337404a02818f91ad8da02d75875b0c453d0dcd4daa88a8ebccb837ab",
+      "replayFile": "replays/scen_coalition_realm_190-seed-14302-fac_liu_yao-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_sun_ce",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "weak target in the Guandu realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14300,
+      "powerRatio": 3.6,
+      "tributeGold": 200,
+      "response": "accepted",
+      "acceptedAtMonth": 2401,
+      "expiresAtMonth": 2407,
+      "responseEvent": {
+        "type": "coercionAccepted",
+        "offerId": "coercion-fac_sun_ce-fac_gongsun_du-2401",
+        "proposerFactionId": "fac_sun_ce",
+        "targetFactionId": "fac_gongsun_du",
+        "tributeGold": 200,
+        "expiresAtMonth": 2407
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 204
+      },
+      "replayCommands": 204,
+      "replaySha256": "362f78794e20bdd35e40eaa9e555500db6dcf0b932346ddf108b82a0cf8d9615",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14300-fac_sun_ce-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_sun_ce",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "weak target in the Guandu realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14301,
+      "powerRatio": 3.6,
+      "tributeGold": 200,
+      "response": "accepted",
+      "acceptedAtMonth": 2401,
+      "expiresAtMonth": 2407,
+      "responseEvent": {
+        "type": "coercionAccepted",
+        "offerId": "coercion-fac_sun_ce-fac_gongsun_du-2401",
+        "proposerFactionId": "fac_sun_ce",
+        "targetFactionId": "fac_gongsun_du",
+        "tributeGold": 200,
+        "expiresAtMonth": 2407
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 207
+      },
+      "replayCommands": 207,
+      "replaySha256": "8d0ed15f4424c9e5571c63fe5ab598ae014cd29b2a62ac8372783513e9988ac9",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14301-fac_sun_ce-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_sun_ce",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "weak target in the Guandu realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14302,
+      "powerRatio": 3.6,
+      "tributeGold": 200,
+      "response": "accepted",
+      "acceptedAtMonth": 2401,
+      "expiresAtMonth": 2407,
+      "responseEvent": {
+        "type": "coercionAccepted",
+        "offerId": "coercion-fac_sun_ce-fac_gongsun_du-2401",
+        "proposerFactionId": "fac_sun_ce",
+        "targetFactionId": "fac_gongsun_du",
+        "tributeGold": 200,
+        "expiresAtMonth": 2407
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 208
+      },
+      "replayCommands": 208,
+      "replaySha256": "f970ae9d98dc2e8af013642b3ff093c84136d8e25d5b72d97d30382bfe9d57ad",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14302-fac_sun_ce-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_sun_quan",
+      "targetFactionId": "fac_gongsun_kang",
+      "context": "weak target in the Red Cliffs realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14300,
+      "powerRatio": 3.6,
+      "tributeGold": 200,
+      "response": "accepted",
+      "acceptedAtMonth": 2505,
+      "expiresAtMonth": 2511,
+      "responseEvent": {
+        "type": "coercionAccepted",
+        "offerId": "coercion-fac_sun_quan-fac_gongsun_kang-2505",
+        "proposerFactionId": "fac_sun_quan",
+        "targetFactionId": "fac_gongsun_kang",
+        "tributeGold": 200,
+        "expiresAtMonth": 2511
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 200
+      },
+      "replayCommands": 200,
+      "replaySha256": "e2dfce9973d33bfea680c19887e73088438c9060c39dc5097fbab87bcad5808b",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14300-fac_sun_quan-fac_gongsun_kang.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_sun_quan",
+      "targetFactionId": "fac_gongsun_kang",
+      "context": "weak target in the Red Cliffs realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14301,
+      "powerRatio": 3.6,
+      "tributeGold": 200,
+      "response": "accepted",
+      "acceptedAtMonth": 2505,
+      "expiresAtMonth": 2511,
+      "responseEvent": {
+        "type": "coercionAccepted",
+        "offerId": "coercion-fac_sun_quan-fac_gongsun_kang-2505",
+        "proposerFactionId": "fac_sun_quan",
+        "targetFactionId": "fac_gongsun_kang",
+        "tributeGold": 200,
+        "expiresAtMonth": 2511
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 200
+      },
+      "replayCommands": 200,
+      "replaySha256": "bce7871e4f707d8754a0b325755399b925b4b59518b7939e39e99b2471d16424",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14301-fac_sun_quan-fac_gongsun_kang.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_sun_quan",
+      "targetFactionId": "fac_gongsun_kang",
+      "context": "weak target in the Red Cliffs realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14302,
+      "powerRatio": 3.6,
+      "tributeGold": 200,
+      "response": "accepted",
+      "acceptedAtMonth": 2505,
+      "expiresAtMonth": 2511,
+      "responseEvent": {
+        "type": "coercionAccepted",
+        "offerId": "coercion-fac_sun_quan-fac_gongsun_kang-2505",
+        "proposerFactionId": "fac_sun_quan",
+        "targetFactionId": "fac_gongsun_kang",
+        "tributeGold": 200,
+        "expiresAtMonth": 2511
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 200
+      },
+      "replayCommands": 200,
+      "replaySha256": "77ed4d6bd25f5c145c64cefadb576a980efc9a3914ec9ad2acf4dcde6b8438f3",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14302-fac_sun_quan-fac_gongsun_kang.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_han_xuan",
+      "targetFactionId": "fac_liu_bei",
+      "context": "target ruler preferences make subordination less acceptable",
+      "expectedResponse": "rejected",
+      "seed": 14300,
+      "powerRatio": 3.75,
+      "tributeGold": 200,
+      "response": "rejected",
+      "acceptedAtMonth": null,
+      "expiresAtMonth": null,
+      "responseEvent": {
+        "type": "coercionRejected",
+        "offerId": "coercion-fac_han_xuan-fac_liu_bei-2505",
+        "proposerFactionId": "fac_han_xuan",
+        "targetFactionId": "fac_liu_bei"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 213
+      },
+      "replayCommands": 213,
+      "replaySha256": "857a1eec30deac69bcb31bbf68e64014e97ec4a8f21a36556b9e1a6a1e3c904b",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14300-fac_han_xuan-fac_liu_bei.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_han_xuan",
+      "targetFactionId": "fac_liu_bei",
+      "context": "target ruler preferences make subordination less acceptable",
+      "expectedResponse": "rejected",
+      "seed": 14301,
+      "powerRatio": 3.75,
+      "tributeGold": 200,
+      "response": "rejected",
+      "acceptedAtMonth": null,
+      "expiresAtMonth": null,
+      "responseEvent": {
+        "type": "coercionRejected",
+        "offerId": "coercion-fac_han_xuan-fac_liu_bei-2505",
+        "proposerFactionId": "fac_han_xuan",
+        "targetFactionId": "fac_liu_bei"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 213
+      },
+      "replayCommands": 213,
+      "replaySha256": "ae4a751a85e3d04eda0c4da66e528764b62d06e66f5b61669f4cac20e5dd9ca2",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14301-fac_han_xuan-fac_liu_bei.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_han_xuan",
+      "targetFactionId": "fac_liu_bei",
+      "context": "target ruler preferences make subordination less acceptable",
+      "expectedResponse": "rejected",
+      "seed": 14302,
+      "powerRatio": 3.75,
+      "tributeGold": 200,
+      "response": "rejected",
+      "acceptedAtMonth": null,
+      "expiresAtMonth": null,
+      "responseEvent": {
+        "type": "coercionRejected",
+        "offerId": "coercion-fac_han_xuan-fac_liu_bei-2505",
+        "proposerFactionId": "fac_han_xuan",
+        "targetFactionId": "fac_liu_bei"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 213
+      },
+      "replayCommands": 213,
+      "replaySha256": "1001332346d1111b44c1831996b8cdbe0028f5e9847dbd3c0269f675d1f863b9",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14302-fac_han_xuan-fac_liu_bei.json.gz"
+    }
+  ],
+  "limitations": [
+    "The audit submits one scripted demand per case; it measures contract behavior, not organic AI proposal frequency or campaign balance.",
+    "Seed variation changes campaign RNG and subsequent AI actions. Candidate eligibility uses the same starting scenario and power band in each case.",
+    "Human judgments about whether a specific ruler should accept remain a follow-up play review."
+  ]
+}

@@ -4,6 +4,9 @@ import { cancelSupport, canAcceptSupport, canFulfillSupport, fulfillSupport, rec
   requestSupport, respondSupport } from "./support-contracts.js";
 import { cancelCooperation, canAcceptCooperation, reconcileCooperationOperations,
   requestCooperation, respondCooperation } from "./cooperation-contracts.js";
+import { canAcceptCoercion, coercionHostilityError, previewCoercionOffer, reconcileCoercionOffers,
+  requestCoercion, respondCoercion } from "./coercion-contracts.js";
+export { coercionAcceptanceScore, estimatePublicFactionPower, previewCoercionOffer, publicFactionPowerRatio } from "./coercion-contracts.js";
 export { DIPLOMACY_COST, estimateDiplomacySuccessChance, previewNegotiation } from "./diplomacy-commands.js";
 import { getAvailableOwnedCity, reject } from "./command-context.js";
 import { cityEconomyCommands, developCity, DEVELOPMENT_COST, improveCityStat, listRecruitableTroopCounts, MAX_DEVELOPMENT, prepareCityEconomyAction, recruitTroops, recruitmentResourceCost, stabilizeCity, trainTroops } from "./city-economy.js";
@@ -711,12 +714,19 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
   }
   const capital = faction.capitalCityId == null ? undefined : state.cities[faction.capitalCityId];
   const diplomacySpeaker = bestGeneralInFaction(state, faction.id, "charisma");
-  if (!faction.diplomacyUsedThisTurn && faction.gold >= DIPLOMACY_COST
+  if (!faction.diplomacyUsedThisTurn
     && (capital?.actionPoints === undefined || cityActionError(capital, "negotiate") === null)) {
     for (const target of Object.values(state.factions).sort((left, right) => left.id.localeCompare(right.id))) {
       if (target.id === faction.id || (realm && target.capitalCityId === null)) {
         continue;
       }
+      if (state.coercionRulesVersion === 1) {
+        const preview = previewCoercionOffer(state, faction.id, target.id);
+        if (preview.available) commands.push({ type: "requestCoercion",
+          offerId: `coercion-${faction.id}-${target.id}-${absoluteMonth(state.year, state.month)}`,
+          targetFactionId: target.id });
+      }
+      if (faction.gold < DIPLOMACY_COST) continue;
       const relation = relationBetween(state.diplomacy, faction.id, target.id);
       if (realm && canDeclareHostility(state, faction.id, target.id)) {
         commands.push({ type: "declareHostility", targetFactionId: target.id });
@@ -742,6 +752,14 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
     }
     if (operation.requesterFactionId === faction.id && (operation.status === "pending" || operation.status === "accepted")) {
       commands.push({ type: "cancelCooperation", operationId: operation.operationId });
+    }
+  }
+  for (const offer of state.coercionRulesVersion === 1 ? state.coercionOffers ?? [] : []) {
+    if (offer.targetFactionId !== faction.id || offer.status !== "pending"
+      || absoluteMonth(state.year, state.month) >= offer.responseDueMonth) continue;
+    commands.push({ type: "respondCoercion", offerId: offer.offerId, response: "reject" });
+    if (canAcceptCoercion(state, faction.id, offer.offerId)) {
+      commands.push({ type: "respondCoercion", offerId: offer.offerId, response: "accept" });
     }
   }
   if (state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId) {
@@ -826,7 +844,7 @@ export function stepGame(
   const rules = resolveRules(options);
   const result = recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules);
   const withMemory = rules.recaptureMemory ? recordRecaptureMemory(state, result) : result;
-  return reconcileCooperationOperations(reconcileSupportContracts(withMemory));
+  return reconcileCoercionOffers(reconcileCooperationOperations(reconcileSupportContracts(withMemory)));
 }
 
 /** Returns the same rejection as execution without advancing the caller's state or random stream. */
@@ -963,6 +981,12 @@ function applyCommand(
     }
     case "cancelCooperation":
       return cancelCooperation(state, command.operationId, rng);
+    case "requestCoercion":
+      return applyDiplomaticAction(state, "support", () => requestCoercion(state, command.offerId, command.targetFactionId, rng));
+    case "respondCoercion": {
+      const respond = () => respondCoercion(state, command.offerId, command.response, rng);
+      return command.response === "accept" ? applyDiplomaticAction(state, "support", respond) : respond();
+    }
     case "march":
       return march(state, command, rng, rules);
     case "moveBattleUnit":
@@ -1716,6 +1740,8 @@ function prepareMarch(state: GameState, command: Extract<GameCommand, { type: "m
   if (targetCity.factionId === faction.id || relationBetween(state.diplomacy, faction.id, targetCity.factionId) !== "hostile") {
     return reject({ code: "target-not-hostile", targetCityId });
   }
+  const coercionRestraint = coercionHostilityError(state, faction.id, targetCity.factionId);
+  if (coercionRestraint !== null) return reject(coercionRestraint);
   const commitment = siegeRules ? planMarchCommitment(state, sourceCityId, troops, true) : null;
   if (siegeRules) {
     if (commitment === null || !commitment.ok || !sameTroopSplit(commitment.reinforcements, reinforcements ?? [])) {
