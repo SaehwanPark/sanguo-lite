@@ -1081,7 +1081,7 @@ function chooseAiCityAction(
   const aiCourt = state.campaignRules.advisorCourt !== undefined && factionId !== state.playerFactionId;
   const aiFrontierCap = aiCourt
     ? (state.difficulty === "easy" ? 6_500 : state.difficulty === "normal" ? 13_000 : 18_000)
-    : (expansion ? 16_000 : 10_000);
+    : (expansion ? 16_000 : realm ? 14_000 : 10_000);
   const aiReinforceCap = aiCourt ? aiFrontierCap - 1_000 : 15_000;
   const aiInteriorCap = aiCourt
     ? (state.difficulty === "easy" ? 4_000 : state.difficulty === "normal" ? 8_000 : 11_000)
@@ -1140,18 +1140,19 @@ function chooseAiCityAction(
   if (search !== undefined) {
     return search;
   }
-  const efficiency = cityAdministrativeEfficiency(state, city);
-  const improvementCandidates = legal.filter((command): command is Extract<FactionActionCommand, {
-    readonly type: "developCity" | "improveCityCommerce" | "improveCityIrrigation"
-  }> =>
-    (command.type === "developCity" || command.type === "improveCityCommerce" || command.type === "improveCityIrrigation")
-      && command.cityId === cityId)
-    .sort((left, right) => left.type.localeCompare(right.type))
-    .map((command) => {
-      const statValue = cityStat(state, cityId, command.type);
-      const gain = diminishingImprovementGain(city, statValue, efficiency);
-      return { item: command, score: gain * 25 + (100 - statValue) * 0.35 };
-    });
+    const efficiency = cityAdministrativeEfficiency(state, city);
+    const economyWeight = advisorProfile(state, factionId).economy;
+    const improvementCandidates = legal.filter((command): command is Extract<FactionActionCommand, {
+      readonly type: "developCity" | "improveCityCommerce" | "improveCityIrrigation"
+    }> =>
+      (command.type === "developCity" || command.type === "improveCityCommerce" || command.type === "improveCityIrrigation")
+        && command.cityId === cityId)
+      .sort((left, right) => left.type.localeCompare(right.type))
+      .map((command) => {
+        const statValue = cityStat(state, cityId, command.type);
+        const gain = diminishingImprovementGain(city, statValue, efficiency);
+        return { item: command, score: (gain * 25 + (100 - statValue) * 0.35) * economyWeight };
+      });
   return improvementCandidates.length === 0
     ? null
     : selectBoundedCandidate(state, factionId, `city-${cityId}`, improvementCandidates, balanceConfig);
@@ -1232,8 +1233,13 @@ function selectMarch(
     const minExposedReserve = exposedTroops >= 5_000 ? 4_000 : 0;
     const defensiveReserve = (delegated || styled) && exposedTroops > 0
       ? Math.min(8_000, Math.max(minExposedReserve, Math.ceil(exposedTroops * 0.45 / 1_000) * 1_000)) : reserve;
-    const minKeep = styled && Object.keys(state.cities).filter((id) => state.cities[id]!.factionId === factionId).length <= 4
-      ? (safeRear ? Math.max(2_000, Math.min(defensiveReserve, 3_000)) : Math.max(5_000, defensiveReserve))
+    const ownCityCount = Object.keys(state.cities).filter((id) => state.cities[id]!.factionId === factionId).length;
+    const isDelegatedWeakOpening = delegated && ownCityCount <= 2 && city.troops <= 16_000
+      && decisionProfile.lookaheadDepth >= 2 && (target.troops <= command.troops * 0.85 || !target.isSupplied);
+    const minKeep = styled && ownCityCount <= 4
+      ? (safeRear
+        ? Math.max(2_000, Math.min(defensiveReserve, 3_000))
+        : (isDelegatedWeakOpening ? Math.min(defensiveReserve, 4_000) : Math.max(5_000, defensiveReserve)))
       : (safeRear ? Math.min(defensiveReserve, 2_000) : defensiveReserve);
     const reinforcementTroops = command.reinforcements?.reduce((sum, entry) => sum + entry.troops, 0) ?? 0;
     if (city.troops - (command.troops - reinforcementTroops) < minKeep) return [];
@@ -1410,12 +1416,10 @@ function chooseAiDiplomacyAction(
         if (currentRel?.status === "neutral" && currentRel.expiresAtMonth !== null) continue;
         if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId) continue;
         if (isCourtPlayer && (decisionProfile.lookaheadDepth < 2 || factionGold < 1_000 || capitalTroops < 7_000
-          || activeAllyCount >= 1 || own.length > 4)) continue;
+          || activeAllyCount >= 1 || own.length > 4 || enemies.length >= 1)) continue;
         if (!isCourtPlayer && activeAllyCount >= 2) continue;
         const targetStrength = troopCount(command.targetFactionId);
-        const worthAllying = isCourtPlayer
-          ? ((enemies.length > 0 || !borders.has(command.targetFactionId)) && targetStrength >= strength * 0.8)
-          : targetStrength >= strength * 0.45;
+        const worthAllying = isCourtPlayer ? (!borders.has(command.targetFactionId) && targetStrength >= strength * 0.8) : targetStrength >= strength * 0.45;
         if (!worthAllying) continue;
         const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "alliance") ?? 0;
         if (isCourtPlayer) {
@@ -1453,29 +1457,23 @@ function chooseAiDiplomacyAction(
             continue;
           }
         }
-        // Low-intellect court advisors fail to execute proactive diplomatic survival/relief treaties.
-        // Consolidated major powers (own >= 12) normally avoid truces, except when facing 3+ active
-        // hostile fronts where relieving a secondary front preserves campaign momentum.
-        const multiFrontHegemonyRelief = own.length >= 12 && enemies.length >= 3 && factionGold >= 2_500
-          && enemies.includes(command.targetFactionId) && command.targetFactionId !== enemies[0];
-        const emergencySmallSurvival = own.length <= 2 && enemies.length >= 1 && factionGold >= 800;
-        if (isCourtPlayer && (decisionProfile.lookaheadDepth < 2 || factionGold < (emergencySmallSurvival ? 800 : 1_000)
-          || (!emergencySmallSurvival && capitalTroops < 7_000)
-          || activeTruceCount >= 1 || (own.length >= 12 && !multiFrontHegemonyRelief))) continue;
+        // Low-intellect court advisors fail to execute proactive diplomatic survival/relief treaties,
+        // while expanding major powers stop renewing self-handicapping truces once consolidated.
+        if (isCourtPlayer && (decisionProfile.lookaheadDepth < 2 || factionGold < 1_000 || capitalTroops < 7_000
+          || activeTruceCount >= 1 || own.length >= 12)) continue;
         const targetStrength = troopCount(command.targetFactionId);
         const targetCities = cities.filter((city) => city.factionId === command.targetFactionId).length;
         const secondaryFrontUnderHegemon = hegemon !== null && (isCourtPlayer || hegemon.score >= 74)
           && command.targetFactionId !== hegemon.targetFactionId
           && enemies.includes(command.targetFactionId);
         const multiFrontRelief = isCourtPlayer && decisionProfile.lookaheadDepth >= 2
-          && (enemies.length >= 3 || (own.length <= 5 && enemies.length >= 2))
+          && (enemies.length >= 4 || (own.length <= 5 && enemies.length >= 2))
           && enemies.includes(command.targetFactionId)
-          && command.targetFactionId !== enemies[0] && targetCities >= 2 && targetStrength <= strength * 1.8;
+          && command.targetFactionId !== enemies[0] && targetCities >= 3 && targetStrength <= strength * 1.8;
         const blockHoldoutSpam = !isCourtPlayer && state.campaignRules.advisorCourt !== undefined
           && targetCities >= Math.floor(cities.length * 0.55);
         const overwhelmedRatio = isCourtPlayer && own.length >= 3 ? 3.2 : (expansion ? 2.75 : 2);
-        const overwhelmed = !blockHoldoutSpam && (targetStrength >= strength * overwhelmedRatio / diplomacyWeight
-          || (emergencySmallSurvival && targetStrength >= strength * 1.3));
+        const overwhelmed = !blockHoldoutSpam && targetStrength >= strength * overwhelmedRatio / diplomacyWeight;
         const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "truce") ?? 0;
         if (isCourtPlayer && chance < 55) continue;
         if (secondaryFrontUnderHegemon || overwhelmed || multiFrontRelief) {

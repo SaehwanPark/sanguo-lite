@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [1.51.4]
+
+- 2도시 이하 약소국 위임 책사(`lookaheadDepth >= 2`)가 과도한 예비병력 잠금으로 명확한 약점 거점 공략을 놓치지 않도록 기회 포착 출진 기준을 보완했다. 중견국·강대국 기존 회귀 기준선은 그대로 유지하면서 쉬움 약소국의 장기 고립을 해소했고, 일반 도시 내정 평가에 책사 성향의 경제 가중치를 연결했다.
+
 ## [1.51.3]
 
 - MCP 서버에 감사·실험용 가상 책사 지정(`advisorOverride`), `advance_turns` 플레이어 가시 이벤트 반환, `audit_replay` 재현 지원을 추가하고 공용 headless MCP 감사 클라이언트(`scripts/lib/mcp-audit-client.mjs`)를 구축했다. `scripts/audit-advisor-balance.mjs`가 기본적으로 워커당 MCP stdio 세션을 경유해 실행하도록 전환했다.
