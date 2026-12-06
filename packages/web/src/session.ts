@@ -169,9 +169,11 @@ export async function createBrowserSession(
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   supplyEconomy = true,
   realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 4,
+  supportContractsRulesVersion: 0 | 1 = 1,
 ): Promise<BrowserGameSession> {
   const scenarioDigest = await digestScenario(scenarioSource);
-  const state = createInitialState(scenario, playerFactionId, difficulty, balanceConfig, supplyEconomy, realmEconomyRulesVersion);
+  const state = createInitialState(scenario, playerFactionId, difficulty, balanceConfig, supplyEconomy,
+    realmEconomyRulesVersion, supportContractsRulesVersion);
   const rng = createRng(seed);
   const replay: ReplayDocument = {
     formatVersion: 1,
@@ -186,6 +188,7 @@ export async function createBrowserSession(
     simulationModelingRulesVersion: 2,
     advisorBalanceRulesVersion: 4,
     nestedCommandRulesVersion: 1,
+    ...(state.supportContractsRulesVersion === 1 ? { supportContractsRulesVersion: 1 as const } : {}),
     strategicDecisionsRulesVersion: 1,
     recaptureMemoryRulesVersion: 1,
     battlefieldRulesVersion: 3,
@@ -213,7 +216,8 @@ export async function restoreBrowserSession(
     if (!isReplayDocument(replay, compact) || replay.scenarioId !== scenario.id) return null;
     const balanceConfig = replayBalanceConfig(replay);
     const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence,
-      replay.difficulty, balanceConfig, replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0);
+      replay.difficulty, balanceConfig, replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
+      replay.supportContractsRulesVersion ?? 0);
     const scenarioMatches = replay.scenarioDigest === base.replay.scenarioDigest;
     const initial = scenarioMatches ? base.replay.snapshots[0]! : replay.snapshots[0];
     if (!isSnapshot(initial) || initial.afterCommandCount !== 0 || initial.state.scenarioId !== replay.scenarioId
@@ -893,6 +897,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.advisorBalanceRulesVersion === undefined || replay.advisorBalanceRulesVersion === 1 || replay.advisorBalanceRulesVersion === 2 || replay.advisorBalanceRulesVersion === 3 || replay.advisorBalanceRulesVersion === 4)
     && (replay.nestedCommandRulesVersion === undefined || replay.nestedCommandRulesVersion === 1)
     && (replay.supplyEconomyRulesVersion === undefined || replay.supplyEconomyRulesVersion === 1)
+    && (replay.supportContractsRulesVersion === undefined || replay.supportContractsRulesVersion === 1)
     && (replay.realmEconomyRulesVersion === undefined || replay.realmEconomyRulesVersion === 1
       || replay.realmEconomyRulesVersion === 2 || replay.realmEconomyRulesVersion === 3 || replay.realmEconomyRulesVersion === 4)
     && (replay.strategicDecisionsRulesVersion === undefined || replay.strategicDecisionsRulesVersion === 1)

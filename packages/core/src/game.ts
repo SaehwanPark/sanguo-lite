@@ -1,5 +1,7 @@
 import { applyDiplomaticAction, bestGeneralInFaction, breakAlliance, canDeclareHostility, declareHostility,
   DIPLOMACY_COST, expireTruces, negotiate } from "./diplomacy-commands.js";
+import { cancelSupport, canAcceptSupport, canFulfillSupport, fulfillSupport, reconcileSupportContracts,
+  requestSupport, respondSupport } from "./support-contracts.js";
 export { DIPLOMACY_COST, estimateDiplomacySuccessChance, previewNegotiation } from "./diplomacy-commands.js";
 import { getAvailableOwnedCity, reject } from "./command-context.js";
 import { cityEconomyCommands, developCity, DEVELOPMENT_COST, improveCityStat, listRecruitableTroopCounts, MAX_DEVELOPMENT, prepareCityEconomyAction, recruitTroops, recruitmentResourceCost, stabilizeCity, trainTroops } from "./city-economy.js";
@@ -593,6 +595,20 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
   }
 
   const commands: GameCommand[] = [];
+  for (const contract of state.supportContractsRulesVersion === 1 ? state.supportContracts ?? [] : []) {
+    if (contract.providerFactionId === faction.id && contract.status === "pending") {
+      if (canAcceptSupport(state, faction.id, contract.requestId)) {
+        commands.push({ type: "respondSupport", requestId: contract.requestId, response: "accept" });
+      }
+      commands.push({ type: "respondSupport", requestId: contract.requestId, response: "reject" });
+    } else if (contract.providerFactionId === faction.id && contract.status === "accepted"
+      && canFulfillSupport(state, faction.id, contract.requestId)) {
+      commands.push({ type: "fulfillSupport", requestId: contract.requestId });
+    }
+    if (contract.requesterFactionId === faction.id && (contract.status === "pending" || contract.status === "accepted")) {
+      commands.push({ type: "cancelSupport", requestId: contract.requestId });
+    }
+  }
   const realm = state.campaignRules.strategy === "realm";
   const envoys = state.campaignRules.recruitment === "envoys";
   if (realm && faction.capitalCityId === null) return [];
@@ -791,7 +807,8 @@ export function stepGame(
 ): StepGameResult {
   const rules = resolveRules(options);
   const result = recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules);
-  return rules.recaptureMemory ? recordRecaptureMemory(state, result) : result;
+  const withMemory = rules.recaptureMemory ? recordRecaptureMemory(state, result) : result;
+  return reconcileSupportContracts(withMemory);
 }
 
 /** Returns the same rejection as execution without advancing the caller's state or random stream. */
@@ -903,6 +920,17 @@ function applyCommand(
         rules.diplomacyRetryCooldown, simulationModelingRules));
     case "breakAlliance":
       return applyDiplomaticAction(state, command.type, () => breakAlliance(state, command.targetFactionId, rng, simulationModelingRules));
+    case "requestSupport":
+      return applyDiplomaticAction(state, "support", () => requestSupport(state, command.requestId, command.providerFactionId,
+        { gold: command.gold, food: command.food }, rng));
+    case "respondSupport":
+      return command.response === "accept"
+        ? applyDiplomaticAction(state, "support", () => respondSupport(state, command.requestId, command.response, rng))
+        : respondSupport(state, command.requestId, command.response, rng);
+    case "fulfillSupport":
+      return fulfillSupport(state, command.requestId, rng);
+    case "cancelSupport":
+      return cancelSupport(state, command.requestId, rng);
     case "march":
       return march(state, command, rng, rules);
     case "moveBattleUnit":

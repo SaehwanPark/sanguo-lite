@@ -15,6 +15,10 @@ import {
   resolvePrisonerSchema,
   rewardGeneralSchema,
   setCourtDirectiveSchema,
+  requestSupportCommandSchema,
+  respondSupportCommandSchema,
+  fulfillSupportCommandSchema,
+  cancelSupportCommandSchema,
 } from "./session-manager.js";
 
 const gameCommandSchema = z.discriminatedUnion("type", [
@@ -41,6 +45,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   designateKeyRetainerSchema,
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
+  requestSupportCommandSchema, respondSupportCommandSchema, fulfillSupportCommandSchema, cancelSupportCommandSchema,
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
   z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
   z.object({ type: z.literal("waitBattleUnit"), generalId: z.string().min(1) }),
@@ -85,6 +90,20 @@ function createGameServer(manager: GameSessionManager): McpServer {
       inputSchema: z.object({ sessionId: z.string().min(1) }),
     },
     async ({ sessionId }) => serviceResult(manager.getGameState(sessionId)),
+  );
+
+  server.registerTool(
+    "preview_support_request",
+    {
+      description: "Check whether the active faction can request the chosen gold and food package from a faction, including relationship, debt, cooldown, and monthly action limits.",
+      inputSchema: z.object({
+        sessionId: z.string().min(1), providerFactionId: z.string().min(1),
+        gold: z.number().int().min(0), food: z.number().int().min(0),
+      }),
+    },
+    async ({ sessionId, providerFactionId, gold, food }) => serviceResult(
+      manager.previewSupportRequest(sessionId, providerFactionId, gold, food),
+    ),
   );
 
   server.registerTool(

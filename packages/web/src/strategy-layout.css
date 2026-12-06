@@ -313,6 +313,24 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .envoy-brief strong { color: #d7d8cf; font-size: var(--text-small); }
 .envoy-brief strong i { margin: 0 4px; color: var(--gold); font-style: normal; }
 .diplomacy-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.support-contract-panel { display: grid; gap: 7px; margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line); }
+.support-contract-panel .subsection-heading { margin-bottom: 0; font-size: var(--text-support); }
+.support-contract-panel .subsection-heading small { color: #cbb477; font-size: var(--text-small); }
+.support-contract-guidance, .support-contract-debt { margin: 0; color: #a1aaa4; font-size: var(--text-small); line-height: 1.45; }
+.support-contract-debt { color: #d6bd83; }
+.support-request-form { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.support-request-form label { display: grid; gap: 4px; color: #a1aaa4; font-size: var(--text-small); }
+.support-request-form input { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; color: #e5dfd1; background: rgba(6, 14, 18, .54); font: var(--text-small) var(--mono); }
+.support-request-submit { grid-column: 1 / -1; min-height: 39px; }
+.support-request-submit:disabled { opacity: .48; cursor: not-allowed; }
+.support-request-form .muted-note { grid-column: 1 / -1; }
+.support-contract-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.support-contract-row { display: grid; gap: 7px; padding: 9px; border: 1px solid rgba(205, 173, 112, .2); border-radius: 8px; background: rgba(205, 173, 112, .04); }
+.support-contract-row > div:first-child { display: grid; gap: 3px; }
+.support-contract-row strong { color: #e0dbce; font-size: var(--text-small); }
+.support-contract-row span, .support-contract-row small { color: #a1aaa4; font-size: var(--text-small); }
+.support-contract-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.support-contract-actions .secondary-button, .support-contract-actions .quiet-button { min-height: 31px; }
 .muted-note { margin: 7px 0 0; color: #87918e; font-size: var(--text-small); }
 .replay-tools { display: flex; gap: 6px; padding-top: 9px; margin-top: 8px; border-top: 1px solid var(--line); }
 .replay-tools .quiet-button { flex: 1; }

@@ -47,6 +47,7 @@ export interface ReplayDocument {
   readonly advisorBalanceRulesVersion?: 1 | 2 | 3 | 4;
   readonly nestedCommandRulesVersion?: 1;
   readonly supplyEconomyRulesVersion?: 1;
+  readonly supportContractsRulesVersion?: 1;
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly strategicDecisionsRulesVersion?: 1;
   readonly recaptureMemoryRulesVersion?: 1;

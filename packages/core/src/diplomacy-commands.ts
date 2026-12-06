@@ -92,18 +92,18 @@ export function previewNegotiation(
 
 export function applyDiplomaticAction(
   state: GameState,
-  action: "negotiate" | "declareHostility" | "breakAlliance",
+  action: "negotiate" | "declareHostility" | "breakAlliance" | "support",
   apply: () => StepGameResult,
 ): StepGameResult {
   const capitalId = state.factions[state.activeFactionId]?.capitalCityId;
   const city = capitalId == null ? undefined : state.cities[capitalId];
   if (city?.actionPoints === undefined || state.phase !== "strategy") return apply();
-  const error = cityActionError(city, action);
+  const error = cityActionError(city, action === "support" ? "negotiate" : action);
   if (error !== null) return reject(error);
   const result = apply();
   if (!result.ok) return result;
   return { ...result, nextState: { ...result.nextState, cities: {
-    ...result.nextState.cities, [city.id]: spendCityAction(city, action),
+      ...result.nextState.cities, [city.id]: spendCityAction(city, action === "support" ? "negotiate" : action),
   } } };
 }
 

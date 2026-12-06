@@ -173,6 +173,14 @@ export function projectChronicle(replay: ReplayDocument) {
         case "hostilityDeclared":
           if (event.factionId === player || event.targetFactionId === player) entries.push(entry(3));
           break;
+        case "supportRequested":
+        case "supportAccepted":
+        case "supportRejected":
+        case "supportFulfilled":
+        case "supportExpired":
+        case "supportCancelled":
+          if (event.requesterFactionId === player || event.providerFactionId === player) entries.push(entry(event.type === "supportFulfilled" ? 3 : 2));
+          break;
         case "truceExpired":
           if (event.factionA === player || event.factionB === player) entries.push(entry(2));
           break;

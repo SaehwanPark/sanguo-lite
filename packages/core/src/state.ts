@@ -14,6 +14,7 @@ export function createInitialState(
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
   supplyEconomy = true,
   realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 4,
+  supportContractsRulesVersion: 0 | 1 = 1,
 ): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;
@@ -36,6 +37,7 @@ export function createInitialState(
   return initializeCitySpecializations({
     scenarioId: scenario.id,
     ...(useCourt && supplyEconomy ? { supplyEconomyRulesVersion: 1 as const } : {}),
+    ...(supportContractsRulesVersion === 1 ? { supportContractsRulesVersion: 1 as const } : {}),
     ...(scenario.campaignRules.strategy === "realm" && realmEconomyRulesVersion !== 0 ? { realmEconomyRulesVersion } : {}),
     ...(supportsDifficulty ? { difficulty } : {}),
     year: scenario.startYear,
