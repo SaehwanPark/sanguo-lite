@@ -445,6 +445,11 @@ function executeSingleSimulation(baseScenario, job, config) {
   const candidateSearchLatencyMs = [];
   const turnLatencyMs = [];
   const snapshots = [];
+  let completedTurns = 0;
+  let safetyCounter = 0;
+  let battlesResolved = 0;
+  let battlesWon = 0;
+  let playerCaptures = 0;
   let recordInterventionCommand = false;
   const interventionCommandCounts = {};
 
@@ -458,7 +463,7 @@ function executeSingleSimulation(baseScenario, job, config) {
     const result = stepGame(state, command, rng, stepOptions);
     commandLatencyMs.push(performance.now() - commandStarted);
     if (!result.ok) {
-      throw new Error(`Command ${command.type} rejected (${result.error.code}) for ${job.powerTier}/${job.intellectTier}/${job.difficulty}/seed=${job.seed}`);
+      throw new Error(`Command ${JSON.stringify(command)} rejected ${JSON.stringify(result.error)} for ${job.powerTier}/${job.intellectTier}/${job.difficulty}/seed=${job.seed}`);
     }
     recordedCommands.push(command);
     commandCounts[command.type] = (commandCounts[command.type] ?? 0) + 1;
@@ -528,11 +533,6 @@ function executeSingleSimulation(baseScenario, job, config) {
     apply({ type: "assignAdvisor", generalId: advisorId });
   }
 
-  let completedTurns = 0;
-  let safetyCounter = 0;
-  let battlesResolved = 0;
-  let battlesWon = 0;
-  let playerCaptures = 0;
   appendSnapshot(0);
 
   while (completedTurns < job.turns && state.phase !== "ended") {
