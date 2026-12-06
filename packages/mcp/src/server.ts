@@ -78,6 +78,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
 
 function createGameServer(manager: GameSessionManager): McpServer {
   const server = new McpServer({ name: "sanguo-lite-simulation", version: "0.1.0" });
+  const fullReplayExportEnabled = process.env.SANGUO_MCP_ENABLE_FULL_REPLAY_EXPORT === "1";
 
   server.registerTool(
     "list_scenarios",
@@ -105,7 +106,7 @@ function createGameServer(manager: GameSessionManager): McpServer {
   server.registerTool(
     "get_game_state",
     {
-      description: "Read the complete current state for a simulation session.",
+      description: "Read the current state visible to the player faction for a simulation session.",
       inputSchema: z.object({ sessionId: z.string().min(1) }),
     },
     async ({ sessionId }) => serviceResult(manager.getGameState(sessionId)),
@@ -171,7 +172,7 @@ function createGameServer(manager: GameSessionManager): McpServer {
   server.registerTool(
     "advance_turns",
     {
-      description: "Advance turns with automatic or passive faction actions and return the state plus replay counts. Use export_replay to retrieve the full replay.",
+      description: "Advance turns with automatic or passive faction actions and return player-visible state plus replay counts.",
       inputSchema: z.object({
         sessionId: z.string().min(1),
         turns: z.number().int().min(1).max(100),
@@ -202,10 +203,13 @@ function createGameServer(manager: GameSessionManager): McpServer {
   server.registerTool(
     "export_replay",
     {
-      description: "Export a replay containing the scenario digest, seed, commands, domain events, and snapshots. Large replays can use gzip-base64 transfer.",
+      description: "Export the full deterministic replay, including hidden AI actions and snapshots. Disabled unless SANGUO_MCP_ENABLE_FULL_REPLAY_EXPORT=1 is set by a trusted local audit operator.",
       inputSchema: z.object({ sessionId: z.string().min(1), compression: z.enum(["json", "gzip-base64"]).optional(), format: z.enum(["full", "compact"]).optional() }),
     },
     async ({ sessionId, compression, format }) => {
+      if (!fullReplayExportEnabled) {
+        return { ...jsonResult({ error: "Full replay export is disabled for player-facing MCP because it may reveal hidden AI actions and state." }), isError: true };
+      }
       const result = manager.exportReplay(sessionId, format);
       if (!result.ok || compression !== "gzip-base64") {
         return serviceResult(result);

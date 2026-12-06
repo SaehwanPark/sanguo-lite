@@ -508,12 +508,12 @@ M11은 공세와 병력 변화가 있는 명령의 확정 이후에만 의도적
 
 - `list_scenarios()`: 스키마 검증을 통과한 시나리오 ID와 규모 반환.
 - `create_session(scenarioId, seed, activeFactionId?, difficulty?)`: 새 게임 세션 및 시드 RNG 초기화. 세션 ID, 초기 상태, 원본 시나리오의 SHA-256 다이제스트를 반환한다.
-- `get_game_state(sessionId)`: 현재 전략 단계, 턴, 세력, 도시와 장수 상태 반환.
+- `get_game_state(sessionId)`: 플레이어 세력이 현재 볼 수 있는 전략 단계, 턴, 세력, 도시와 장수 상태 반환. 미발각 AI 내응 작전과 대상별 비밀 쿨다운은 포함하지 않는다.
 - `list_legal_commands(sessionId, factionId)`: 현재 상태에서 실행 가능한 합법 커맨드 목록 반환.
 - `list_prisoners(sessionId, factionId?)`: 지정 세력이 구금 중인 포로 장수 목록과 등용 예상 성공률을 반환.
 - `apply_command(sessionId, command, manualPlayerDefense?, playerBattleAutomation?)`: 커맨드 1개를 `stepGame`에 전달하고 결과·상태·도메인 이벤트를 반환한다. 사건 선택은 `{ type: "chooseEvent", choiceId }` 커맨드로 적용하며 남은 이벤트가 있으면 다음 이벤트를 대기 상태로 반환한다. `endTurn`에서는 플레이어 위임과 세력 AI 명령을 먼저 실행하고 각각 리플레이에 기록한다. 도메인 거절도 리플레이에 기록한다.
 - `advance_turns(sessionId, turns, aiPolicy?)`: 최대 100개월까지 진행한다. 기본 `auto` 정책은 플레이어 위임과 세력 AI 명령을 실행하고 `passive`는 세력 AI를 건너뛰되 플레이어 위임은 실행한다. 자동으로 선택한 위임·AI 명령과 전술 행동도 리플레이에 남는다. 이벤트가 발생하면 해당 선택지를 해결할 때까지 다음 월 진행을 멈춘다. 응답에는 현재 상태와 리플레이의 명령·이벤트·스냅샷 수를 반환하고, 큰 리플레이 본문은 재전송하지 않는다.
-- `export_replay(sessionId, compression?, format?)`는 시나리오 ID·다이제스트·시드·플레이 세력·명령과 결과·도메인 이벤트·상태 및 RNG 스냅샷이 포함된 JSON을 반환한다. `format: "compact"`는 모든 명령과 사건, 처음과 마지막 및 매 200명령의 스냅샷을 보존한다. 전송이 큰 경우 `compression: "gzip-base64"`를 쓸 수 있다.
+- `export_replay(sessionId, compression?, format?)`는 내부 명령·도메인 사건·상태 및 RNG 스냅샷을 포함해 미발각 AI 행동을 드러낼 수 있으므로 플레이어 MCP에서는 기본 차단된다. 신뢰된 로컬 감사 실행은 `SANGUO_MCP_ENABLE_FULL_REPLAY_EXPORT=1`로만 전체/압축 내보내기를 명시적으로 켠다. `format: "compact"`는 모든 명령과 사건, 처음과 마지막 및 매 200명령 스냅샷을 보존하며, 큰 감사 자료는 `compression: "gzip-base64"`로 전송할 수 있다.
 - `audit_replay(replayJson | replayGzipBase64)`: 시나리오 다이제스트를 확인한 뒤 코어 명령으로 재생하고 첫 불일치 명령 또는 스냅샷 위치를 반환한다. 압축 입력은 최대 50 MB로 제한해 압축 해제한다.
 
 신규 책사 전역은 `supplyEconomyRulesVersion: 1`을 기록한다. 월 결산에서 도시당 주둔 병력의 10분의 1에 2.05를 곱해 올림한 유지비를 차감한다. 연결 도시당 10,000, 고립 도시당 3,000의 합계가 창고 용량이며 넘친 군량은 부패한다. 적 병력이 아군의 1.25배를 넘는 본거지 또는 3도시 이하 세력의 접경에서는 징병 우선도를 높인다. 소국 본거지를 직접 위협하는 적에 대해서는 가능한 휴전 확률을 검토한다. 표지 없는 저장 슬롯과 리플레이는 기존 월 결산과 위임 정책으로 재생한다.
