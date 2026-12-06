@@ -1,0 +1,164 @@
+{
+  "formatVersion": 1,
+  "title": "P3A-3 separate-front cooperation MCP audit",
+  "applicationVersion": "1.44.0",
+  "method": "The audit uses real campaign states through MCP. Eligible allied pairs request cooperation, allow the provider AI to accept and act, then issue a legal requester march to the recorded front. A Guandu hostile-pair case verifies that ineligible cooperation is rejected without cost. Every compact replay is audited by MCP; Red Cliffs is repeated with the same seed and commands for determinism.",
+  "requestCost": {
+    "gold": 200,
+    "diplomacyAction": 1
+  },
+  "summary": {
+    "campaignCount": 3,
+    "fulfilledOperations": 2,
+    "deniedIneligibleRequests": 1,
+    "replayAuditsPassed": 3,
+    "actualSeparateFrontPairs": 2
+  },
+  "deterministicRepeat": {
+    "scenarioId": "scen_red_cliffs_realm_208",
+    "seed": 14300,
+    "firstSha256": "e167de659473a7d94591ea83ee8241a53d131bda569088b504671d4439dd2207",
+    "repeatedSha256": "e167de659473a7d94591ea83ee8241a53d131bda569088b504671d4439dd2207",
+    "matches": true
+  },
+  "runs": [
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "seed": 14300,
+      "requesterFactionId": "fac_liu_bei",
+      "providerFactionId": "fac_sun_quan",
+      "targetFactionId": "fac_cao",
+      "operationId": "p3a3-scen_red_cliffs_realm_208-14300",
+      "intervention": "player requests and marches; allied AI accepts and marches on another front",
+      "status": "fulfilled",
+      "finalStatus": "fulfilled",
+      "requestedAtMonth": 2505,
+      "closedAtMonth": 2506,
+      "requesterTargetCityId": "city_xiangyang",
+      "providerTargetCityId": "city_guangling",
+      "requesterBattleId": "battle_208_10_city_jiangxia_city_xiangyang_269",
+      "providerBattleId": "battle_208_10_city_moling_city_guangling_359",
+      "fronts": [
+        "city_guangling",
+        "city_xiangyang"
+      ],
+      "operationEvents": [
+        {
+          "type": "cooperationRequested",
+          "operationId": "p3a3-scen_red_cliffs_realm_208-14300",
+          "requesterFactionId": "fac_liu_bei",
+          "providerFactionId": "fac_sun_quan",
+          "targetFactionId": "fac_cao",
+          "requesterTargetCityId": "city_xiangyang",
+          "expiresAtMonth": 2508
+        },
+        {
+          "type": "cooperationAccepted",
+          "operationId": "p3a3-scen_red_cliffs_realm_208-14300",
+          "requesterFactionId": "fac_liu_bei",
+          "providerFactionId": "fac_sun_quan",
+          "providerTargetCityId": "city_guangling"
+        },
+        {
+          "type": "cooperationFulfilled",
+          "operationId": "p3a3-scen_red_cliffs_realm_208-14300",
+          "requesterFactionId": "fac_liu_bei",
+          "providerFactionId": "fac_sun_quan",
+          "targetFactionId": "fac_cao",
+          "requesterBattleId": "battle_208_10_city_jiangxia_city_xiangyang_269",
+          "providerBattleId": "battle_208_10_city_moling_city_guangling_359"
+        }
+      ],
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 329,
+        "mismatch": null
+      },
+      "replayCommands": 329,
+      "replaySha256": "e167de659473a7d94591ea83ee8241a53d131bda569088b504671d4439dd2207",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14300.json.gz"
+    },
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "seed": 14301,
+      "requesterFactionId": "fac_sun_jian",
+      "providerFactionId": "fac_yuan_shu",
+      "targetFactionId": "fac_liu_biao",
+      "operationId": "p3a3-scen_coalition_realm_190-14301",
+      "intervention": "scripted player request; allied AI marches first; player then starts its separate-front battle",
+      "status": "fulfilled",
+      "finalStatus": "fulfilled",
+      "requestedAtMonth": 2282,
+      "closedAtMonth": 2283,
+      "requesterTargetCityId": "city_guiyang",
+      "providerTargetCityId": "city_xiangyang",
+      "requesterBattleId": "battle_190_3_city_changsha_city_guiyang_68",
+      "providerBattleId": "battle_190_2_city_wan_city_xiangyang_3",
+      "fronts": [
+        "city_guiyang",
+        "city_xiangyang"
+      ],
+      "operationEvents": [
+        {
+          "type": "cooperationRequested",
+          "operationId": "p3a3-scen_coalition_realm_190-14301",
+          "requesterFactionId": "fac_sun_jian",
+          "providerFactionId": "fac_yuan_shu",
+          "targetFactionId": "fac_liu_biao",
+          "requesterTargetCityId": "city_guiyang",
+          "expiresAtMonth": 2285
+        },
+        {
+          "type": "cooperationAccepted",
+          "operationId": "p3a3-scen_coalition_realm_190-14301",
+          "requesterFactionId": "fac_sun_jian",
+          "providerFactionId": "fac_yuan_shu",
+          "providerTargetCityId": "city_xiangyang"
+        },
+        {
+          "type": "cooperationFulfilled",
+          "operationId": "p3a3-scen_coalition_realm_190-14301",
+          "requesterFactionId": "fac_sun_jian",
+          "providerFactionId": "fac_yuan_shu",
+          "targetFactionId": "fac_liu_biao",
+          "requesterBattleId": "battle_190_3_city_changsha_city_guiyang_68",
+          "providerBattleId": "battle_190_2_city_wan_city_xiangyang_3"
+        }
+      ],
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 81,
+        "mismatch": null
+      },
+      "replayCommands": 81,
+      "replaySha256": "98ce458c6e08e83e5b24ae2fd77b484b70f68bcd8d85876b2d0a204f66711301",
+      "replayFile": "replays/scen_coalition_realm_190-seed-14301.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "seed": 14302,
+      "requesterFactionId": "fac_cao",
+      "providerFactionId": "fac_yuan",
+      "targetFactionId": "fac_liu_bei",
+      "operationId": "p3a3-scen_guandu_realm_200-14302-denied",
+      "status": "rejected-unallied",
+      "finalStatus": "rejected-unallied",
+      "requestError": {
+        "code": "cooperation-request-unavailable",
+        "reason": "relationship"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 1,
+        "mismatch": null
+      },
+      "replaySha256": "67296fcc70143d40b8331759e8c81633e0ff3e590943a8464cfc3ce98c78107c",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14302-denied.json.gz"
+    }
+  ],
+  "limitations": [
+    "The Guandu campaign begins without an allied pair able to make this operation, so it is used as an ineligible-request guard case rather than a successful operation case.",
+    "The scripted cases verify legality, AI follow-through, replay determinism, and separate-front event recording. They do not measure organic cooperation request frequency or long-run campaign balance.",
+    "Human review of whether each AI response and frontline choice feels strategically sensible remains a playtest follow-up."
+  ]
+}

@@ -736,9 +736,7 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
   for (const operation of state.cooperationRulesVersion === 1 ? state.cooperationOperations ?? [] : []) {
     if (operation.providerFactionId === faction.id && operation.status === "pending") {
       commands.push({ type: "respondCooperation", operationId: operation.operationId, response: "reject" });
-      const requesterState = { ...state, activeFactionId: operation.requesterFactionId };
-      const requesterCommands = listCommandsForFaction(requesterState, operation.requesterFactionId, false, siegeRules);
-      if (canAcceptCooperation(state, faction.id, operation.operationId, commands, requesterCommands)) {
+      if (canAcceptCooperation(state, faction.id, operation.operationId, commands)) {
         commands.push({ type: "respondCooperation", operationId: operation.operationId, response: "accept" });
       }
     }
@@ -960,10 +958,7 @@ function applyCommand(
     }
     case "respondCooperation": {
       const legalCommands = listLegalCommands(state, state.activeFactionId, rules.siegeRules);
-      const requesterId = state.cooperationOperations?.find((operation) => operation.operationId === command.operationId)?.requesterFactionId;
-      const requesterCommands = requesterId === undefined ? [] : listCommandsForFaction(
-        { ...state, activeFactionId: requesterId }, requesterId, false, rules.siegeRules);
-      const respond = () => respondCooperation(state, command.operationId, command.response, rng, legalCommands, requesterCommands);
+      const respond = () => respondCooperation(state, command.operationId, command.response, rng, legalCommands);
       return command.response === "accept" ? applyDiplomaticAction(state, "support", respond) : respond();
     }
     case "cancelCooperation":

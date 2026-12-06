@@ -7,6 +7,7 @@ import { beginMonthClose, nextMonthCommand } from "../../../dist/packages/core/s
 import { listLegalCommands, stepGame } from "../../../dist/packages/core/src/game.js";
 import { createRng } from "../../../dist/packages/core/src/rng.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
+import { readCampaignCatalog } from "../../../dist/packages/data/src/catalog-node.js";
 
 const requester = "fac_cao";
 const provider = "fac_yuan";
@@ -16,9 +17,10 @@ const rawScenario = JSON.parse(readFileSync(new URL("../../data/scenarios/guandu
 const parsed = parseScenario(rawScenario);
 assert.equal(parsed.ok, true);
 const scenario = parsed.value;
+const redCliffsScenario = (await readCampaignCatalog()).get("scen_red_cliffs_realm_208").scenario;
 
 function conflictState() {
-  const initial = createInitialState(scenario, requester);
+  const initial = createInitialState(scenario, requester, undefined, undefined, true, 0, 1, 1);
   const cities = Object.fromEntries(Object.entries(initial.cities).map(([id, city]) => [id, {
     ...city,
     delegationPolicy: null,
@@ -119,6 +121,33 @@ test("a cooperative promise records legal separate-front marches exactly once an
   assert.equal(secondFront.nextState.cities[operation.providerTargetCityId].factionId, target);
 });
 
+test("a provider can accept after the requester spent its capital action points to make the request", () => {
+  const requester = "fac_liu_bei";
+  const provider = "fac_sun_quan";
+  const target = "fac_cao";
+  const targetCityId = "city_xiangyang";
+  const requestId = "red-cliffs-cooperation";
+  const initial = createInitialState(redCliffsScenario, requester);
+  assert.ok(listLegalCommands(initial, requester).some((command) => command.type === "march"
+    && command.targetCityId === targetCityId));
+
+  const requested = stepGame(initial, { type: "requestCooperation", operationId: requestId,
+    providerFactionId: provider, targetFactionId: target, requesterTargetCityId: targetCityId }, createRng(10));
+  assert.equal(requested.ok, true, JSON.stringify(requested.error));
+  assert.equal(requested.nextState.cities.city_jiangxia.actionPoints, initial.cities.city_jiangxia.actionPoints - 3);
+  assert.ok(!listLegalCommands(requested.nextState, requester).some((command) => command.type === "march"
+    && command.targetCityId === targetCityId));
+
+  const providerState = activeAs(requested.nextState, provider);
+  const accept = listLegalCommands(providerState, provider).find((command) => command.type === "respondCooperation"
+    && command.operationId === requestId && command.response === "accept");
+  assert.ok(accept, "The requester's already-paid diplomacy action should not make the offer impossible to accept.");
+  const accepted = stepGame(providerState, accept, createRng(11));
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.error));
+  assert.equal(accepted.nextState.cooperationOperations[0].status, "accepted");
+  assert.notEqual(accepted.nextState.cooperationOperations[0].providerTargetCityId, targetCityId);
+});
+
 test("reject, cancellation, relationship loss, and expiry close the agreement with a reason", () => {
   const pending = request(conflictState());
   assert.equal(pending.ok, true);
@@ -159,4 +188,11 @@ test("old saves with cooperation disabled keep no cooperation data", () => {
   assert.deepEqual(stepGame(legacy, { type: "requestCooperation", operationId, providerFactionId: provider,
     targetFactionId: target, requesterTargetCityId: "city_runan" }, createRng(1)).error,
   { code: "cooperation-request-unavailable", reason: "rules" });
+});
+
+test("new local scenarios keep cooperation disabled", () => {
+  const local = createInitialState(scenario, requester);
+  assert.equal(local.campaignRules.strategy, undefined);
+  assert.equal(local.cooperationRulesVersion, undefined);
+  assert.equal(local.cooperationOperations, undefined);
 });

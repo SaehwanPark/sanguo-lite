@@ -170,7 +170,7 @@ export async function createBrowserSession(
   supplyEconomy = true,
   realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 4,
   supportContractsRulesVersion: 0 | 1 = 1,
-  cooperationRulesVersion: 0 | 1 = 1,
+  cooperationRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
 ): Promise<BrowserGameSession> {
   const scenarioDigest = await digestScenario(scenarioSource);
   const state = createInitialState(scenario, playerFactionId, difficulty, balanceConfig, supplyEconomy,

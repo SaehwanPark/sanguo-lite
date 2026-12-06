@@ -118,11 +118,11 @@ export function canAcceptCooperation(
   providerId: FactionId,
   operationId: string,
   providerCommands: readonly GameCommand[],
-  requesterCommands: readonly GameCommand[],
 ): boolean {
   const operation = operationsOf(state).find((candidate) => candidate.operationId === operationId);
   const provider = state.factions[providerId];
   const capital = provider?.capitalCityId == null ? undefined : state.cities[provider.capitalCityId];
+  // The requester has already spent its diplomacy action; its actual march is checked again when it executes.
   return state.cooperationRulesVersion === 1 && operation?.status === "pending"
     && operation.providerFactionId === providerId && state.phase === "strategy" && state.activeFactionId === providerId
     && currentMonth(state) < operation.expiresAtMonth
@@ -132,7 +132,6 @@ export function canAcceptCooperation(
     && activeFaction(state, operation.requesterFactionId) && activeFaction(state, providerId) && activeFaction(state, operation.targetFactionId)
     && provider !== undefined && !provider.diplomacyUsedThisTurn
     && (capital?.actionPoints === undefined || cityActionError(capital, "negotiate") === null)
-    && legalMarchesTo(state, requesterCommands, operation.targetFactionId).some((march) => march.targetCityId === operation.requesterTargetCityId)
     && preferredTargetCity(legalMarchesTo(state, providerCommands, operation.targetFactionId, operation.requesterTargetCityId)) !== undefined
     && !operationsOf(state).some((candidate) => candidate.operationId !== operationId && activeStatuses.has(candidate.status)
       && [candidate.requesterFactionId, candidate.providerFactionId].some((id) => id === providerId));
@@ -144,7 +143,6 @@ export function respondCooperation(
   response: "accept" | "reject",
   rng: RngState,
   providerCommands: readonly GameCommand[],
-  requesterCommands: readonly GameCommand[],
 ): StepGameResult {
   const operation = operationsOf(state).find((candidate) => candidate.operationId === operationId);
   if (operation === undefined) return reject({ code: "cooperation-operation-unavailable", operationId });
@@ -167,7 +165,7 @@ export function respondCooperation(
       providerFactionId: operation.providerFactionId, reputationCost }] };
   }
   if (provider.diplomacyUsedThisTurn) return reject({ code: "cooperation-request-unavailable", reason: "diplomacy-action" });
-  if (!canAcceptCooperation(state, operation.providerFactionId, operationId, providerCommands, requesterCommands)) {
+  if (!canAcceptCooperation(state, operation.providerFactionId, operationId, providerCommands)) {
     return reject({ code: "cooperation-request-unavailable", reason: "front" });
   }
   const targetCityId = preferredTargetCity(

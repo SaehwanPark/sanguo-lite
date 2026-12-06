@@ -15,7 +15,7 @@ export function createInitialState(
   supplyEconomy = true,
   realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 4,
   supportContractsRulesVersion: 0 | 1 = 1,
-  cooperationRulesVersion: 0 | 1 = 1,
+  cooperationRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
 ): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;
