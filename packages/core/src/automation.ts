@@ -1081,7 +1081,7 @@ function chooseAiCityAction(
   const aiCourt = state.campaignRules.advisorCourt !== undefined && factionId !== state.playerFactionId;
   const aiFrontierCap = aiCourt
     ? (state.difficulty === "easy" ? 6_500 : state.difficulty === "normal" ? 13_000 : 18_000)
-    : (expansion ? 16_000 : 10_000);
+    : (expansion ? 16_000 : realm ? 14_000 : 10_000);
   const aiReinforceCap = aiCourt ? aiFrontierCap - 1_000 : 15_000;
   const aiInteriorCap = aiCourt
     ? (state.difficulty === "easy" ? 4_000 : state.difficulty === "normal" ? 8_000 : 11_000)
@@ -1140,18 +1140,19 @@ function chooseAiCityAction(
   if (search !== undefined) {
     return search;
   }
-  const efficiency = cityAdministrativeEfficiency(state, city);
-  const improvementCandidates = legal.filter((command): command is Extract<FactionActionCommand, {
-    readonly type: "developCity" | "improveCityCommerce" | "improveCityIrrigation"
-  }> =>
-    (command.type === "developCity" || command.type === "improveCityCommerce" || command.type === "improveCityIrrigation")
-      && command.cityId === cityId)
-    .sort((left, right) => left.type.localeCompare(right.type))
-    .map((command) => {
-      const statValue = cityStat(state, cityId, command.type);
-      const gain = diminishingImprovementGain(city, statValue, efficiency);
-      return { item: command, score: gain * 25 + (100 - statValue) * 0.35 };
-    });
+    const efficiency = cityAdministrativeEfficiency(state, city);
+    const economyWeight = advisorProfile(state, factionId).economy;
+    const improvementCandidates = legal.filter((command): command is Extract<FactionActionCommand, {
+      readonly type: "developCity" | "improveCityCommerce" | "improveCityIrrigation"
+    }> =>
+      (command.type === "developCity" || command.type === "improveCityCommerce" || command.type === "improveCityIrrigation")
+        && command.cityId === cityId)
+      .sort((left, right) => left.type.localeCompare(right.type))
+      .map((command) => {
+        const statValue = cityStat(state, cityId, command.type);
+        const gain = diminishingImprovementGain(city, statValue, efficiency);
+        return { item: command, score: (gain * 25 + (100 - statValue) * 0.35) * economyWeight };
+      });
   return improvementCandidates.length === 0
     ? null
     : selectBoundedCandidate(state, factionId, `city-${cityId}`, improvementCandidates, balanceConfig);
@@ -1232,8 +1233,13 @@ function selectMarch(
     const minExposedReserve = exposedTroops >= 5_000 ? 4_000 : 0;
     const defensiveReserve = (delegated || styled) && exposedTroops > 0
       ? Math.min(8_000, Math.max(minExposedReserve, Math.ceil(exposedTroops * 0.45 / 1_000) * 1_000)) : reserve;
-    const minKeep = styled && Object.keys(state.cities).filter((id) => state.cities[id]!.factionId === factionId).length <= 4
-      ? (safeRear ? Math.max(2_000, Math.min(defensiveReserve, 3_000)) : Math.max(5_000, defensiveReserve))
+    const ownCityCount = Object.keys(state.cities).filter((id) => state.cities[id]!.factionId === factionId).length;
+    const isDelegatedWeakOpening = delegated && ownCityCount <= 2 && city.troops <= 16_000
+      && decisionProfile.lookaheadDepth >= 2 && (target.troops <= command.troops * 0.85 || !target.isSupplied);
+    const minKeep = styled && ownCityCount <= 4
+      ? (safeRear
+        ? Math.max(2_000, Math.min(defensiveReserve, 3_000))
+        : (isDelegatedWeakOpening ? Math.min(defensiveReserve, 4_000) : Math.max(5_000, defensiveReserve)))
       : (safeRear ? Math.min(defensiveReserve, 2_000) : defensiveReserve);
     const reinforcementTroops = command.reinforcements?.reduce((sum, entry) => sum + entry.troops, 0) ?? 0;
     if (city.troops - (command.troops - reinforcementTroops) < minKeep) return [];

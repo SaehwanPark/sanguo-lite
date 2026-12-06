@@ -66,3 +66,28 @@ test("runCampaignViaMcp executes a full 12-turn campaign through MCP and verifie
     await client.close();
   }
 });
+
+test("easy:weak:mid (Liu Bei, intellect 88) expands beyond 2 cities within 48 months via MCP", { timeout: 30_000 }, async () => {
+  const client = new McpAuditClient({ enableFullReplayExport: true });
+  try {
+    const result = await runCampaignViaMcp(client, {
+      scenarioId: "scen_guandu_realm_200",
+      policy: "auto",
+      powerTier: "weak",
+      factionId: "fac_liu_bei",
+      intellectTier: "mid",
+      intellect: 88,
+      advisorStyle: "balanced",
+      difficulty: "easy",
+      seed: 5100,
+      turns: 48,
+      comparisonHorizon: 48,
+      verifyReplay: false,
+    });
+
+    assert.equal(result.survived, true);
+    assert.ok(result.finalCities >= 3, `Expected Liu Bei to expand beyond 2 cities, got ${result.finalCities}`);
+  } finally {
+    await client.close();
+  }
+});
