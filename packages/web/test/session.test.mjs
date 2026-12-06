@@ -87,6 +87,14 @@ test("legacy saves omit support contracts and preserve their original replay sta
   await auditBrowserReplay(legacyReplay);
 });
 
+test("new local browser sessions keep cooperation disabled", async () => {
+  const session = await createBrowserSession(scenario, scenarioSource, 1_430, "fac_cao");
+  assert.equal(session.state.campaignRules.strategy, undefined);
+  assert.equal(session.state.cooperationRulesVersion, undefined);
+  assert.equal(session.state.cooperationOperations, undefined);
+  assert.equal(session.replay.cooperationRulesVersion, undefined);
+});
+
 test("city specialization requests survive browser restore and MCP replay audit", async () => {
   const { scenario: realm, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
   const initial = await createBrowserSession(realm, source, 1_410, "fac_cao");

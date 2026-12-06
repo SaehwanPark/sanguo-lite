@@ -16,6 +16,8 @@ import { recruitmentResourceCost } from "../../core/src/city-economy.js";
 import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
 import { previewSupportRequest, supportDebtBetween, supportRejectionReputation } from "../../core/src/support-contracts.js";
 import { SUPPORT_CONTRACT_CONFIG } from "../../core/src/support-contract-config.js";
+import { COOPERATION_CONFIG } from "../../core/src/cooperation-config.js";
+import { relationBetween } from "../../core/src/relations.js";
 import { cityAdministrativeEfficiency, foodStorageCapacity } from "../../core/src/economy.js";
 import { MODELING_CONFIG } from "../../core/src/modeling-config.js";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -266,6 +268,9 @@ function labelForCommand(command: GameCommand, state?: GameState): string {
     case "respondSupport": return command.response === "accept" ? "지원 요청 수락" : "지원 요청 거절";
     case "fulfillSupport": return "지원 약속 이행";
     case "cancelSupport": return "지원 요청 취소";
+    case "requestCooperation": return "합공 요청";
+    case "respondCooperation": return command.response === "accept" ? "합공 수락" : "합공 거절";
+    case "cancelCooperation": return "합공 약속 취소";
     case "march": return "출진";
     case "moveBattleUnit": return "부대 이동";
     case "waitBattleUnit": return "부대 대기";
@@ -300,6 +305,12 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     supportFulfilled: "지원 이행",
     supportExpired: "지원 만료",
     supportCancelled: "지원 취소",
+    cooperationRequested: "합공 요청",
+    cooperationAccepted: "합공 수락",
+    cooperationRejected: "합공 거절",
+    cooperationFulfilled: "합공 이행",
+    cooperationExpired: "합공 만료",
+    cooperationCancelled: "합공 취소",
     battleDelegated: "전투 위임",
     battleDeploymentConfirmed: "편성 확정",
     cityDevelopmentImproved: "개발 완료",
@@ -2141,6 +2152,10 @@ function newSupportRequestId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `support-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+function newCooperationOperationId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `cooperation-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }: {
   state: GameState;
   targetFactionId: FactionId;
@@ -2151,7 +2166,10 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
   const [supportGold, setSupportGold] = useState(500);
   const [supportFood, setSupportFood] = useState(5_000);
   const [supportRequestId, setSupportRequestId] = useState(newSupportRequestId);
+  const [cooperationOperationId, setCooperationOperationId] = useState(newCooperationOperationId);
+  const [cooperationTargetCityId, setCooperationTargetCityId] = useState<CityId | "">("");
   useEffect(() => setSupportRequestId(newSupportRequestId()), [targetFactionId, state.year, state.month]);
+  useEffect(() => setCooperationOperationId(newCooperationOperationId()), [targetFactionId, state.year, state.month]);
   const player = state.factions[state.playerFactionId];
   const target = state.factions[targetFactionId];
   const hostility = legal.find((command) => command.type === "declareHostility" && command.targetFactionId === targetFactionId);
@@ -2167,6 +2185,25 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
     .sort((left, right) => right.requestedAtMonth - left.requestedAtMonth || right.requestId.localeCompare(left.requestId));
   const activeSupportContracts = supportContracts.filter((contract) => contract.status === "pending" || contract.status === "accepted");
   const supportPreview = previewSupportRequest(state, state.playerFactionId, targetFactionId, { gold: supportGold, food: supportFood });
+  const providerCommands = target === undefined || state.cooperationRulesVersion !== 1 ? []
+    : listLegalCommands({ ...state, activeFactionId: targetFactionId }, targetFactionId);
+  const providerFrontCityIds = new Set(providerCommands.flatMap((command) => command.type === "march"
+    && state.cities[command.targetCityId]?.factionId !== undefined ? [command.targetCityId] : []));
+  const cooperationTargetOptions = [...new Set(legal.flatMap((command) => {
+    if (command.type !== "march") return [];
+    const city = state.cities[command.targetCityId];
+    return city?.factionId !== undefined && relationBetween(state.diplomacy, state.playerFactionId, city.factionId) === "hostile"
+      && relationBetween(state.diplomacy, targetFactionId, city.factionId) === "hostile"
+      && command.targetCityId !== "" && [...providerFrontCityIds].some((id) => id !== command.targetCityId)
+      ? [command.targetCityId] : [];
+  }))].sort((left, right) => (state.cities[left]?.name ?? left).localeCompare(state.cities[right]?.name ?? right));
+  const chosenCooperationTargetCityId = cooperationTargetOptions.includes(cooperationTargetCityId as CityId)
+    ? cooperationTargetCityId as CityId : cooperationTargetOptions[0];
+  const cooperationOperations = (state.cooperationOperations ?? []).filter((operation) =>
+    (operation.requesterFactionId === state.playerFactionId && operation.providerFactionId === targetFactionId)
+    || (operation.providerFactionId === state.playerFactionId && operation.requesterFactionId === targetFactionId))
+    .sort((left, right) => right.requestedAtMonth - left.requestedAtMonth || right.operationId.localeCompare(left.operationId));
+  const activeCooperationOperations = cooperationOperations.filter((operation) => operation.status === "pending" || operation.status === "accepted");
   const owedToTarget = target === undefined ? 0 : supportDebtBetween(state, state.playerFactionId, target.id);
   const owedByTarget = target === undefined ? 0 : supportDebtBetween(state, target.id, state.playerFactionId);
   const diplomacyUsed = player?.diplomacyUsedThisTurn ?? true;
@@ -2283,6 +2320,56 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
         {activeSupportContracts.length === 0 && supportContracts.length > 0 && <p className="muted-note" data-testid="support-contract-last-result">
           최근 계약: {supportContracts[0]!.status === "fulfilled" ? "이행 완료" : supportContracts[0]!.status === "rejected" ? "거절" : supportContracts[0]!.status === "expired" ? "만료" : "취소"}
           {supportContracts[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(supportContracts[0]!.closedAtMonth)}`}
+        </p>}
+      </section>}
+      {state.cooperationRulesVersion === 1 && status === "allied" && <section className="cooperation-panel" aria-label="합공·방어 협력" data-testid="cooperation-panel">
+        <div className="subsection-heading"><span>합공·방어 협력</span><small>서로 다른 적 도시 · 기한 {COOPERATION_CONFIG.expiresAfterMonths}개월</small></div>
+        <p className="support-contract-guidance">합공 요청은 금 {COOPERATION_CONFIG.requestGoldCost}을 씁니다. 수락 시 두 세력이 각각 기존 합법 출진으로 서로 다른 적 도시를 공격해야 이행됩니다. 병력은 합치지 않으며, 요청만으로 출진이 완료되지는 않습니다.</p>
+        {delegation === null && activeCooperationOperations.length === 0 && <form className="cooperation-request-form" data-testid="cooperation-request-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (chosenCooperationTargetCityId !== undefined) apply({ type: "requestCooperation", operationId: cooperationOperationId,
+              providerFactionId: targetFactionId, targetFactionId: state.cities[chosenCooperationTargetCityId]!.factionId!,
+              requesterTargetCityId: chosenCooperationTargetCityId });
+          }}>
+          {cooperationTargetOptions.length > 0 ? <>
+            <label>우리의 공격 전선<select aria-label="우리의 공격 전선" value={chosenCooperationTargetCityId}
+              onChange={(event) => setCooperationTargetCityId(event.currentTarget.value as CityId)}>
+              {cooperationTargetOptions.map((cityId) => <option key={cityId} value={cityId}>{state.cities[cityId]?.name ?? cityId}</option>)}
+            </select></label>
+            <button className="secondary-button support-request-submit" type="submit" disabled={diplomacyUsed || (player?.gold ?? 0) < COOPERATION_CONFIG.requestGoldCost}
+              data-testid="request-cooperation" data-state={diplomacyUsed ? "waiting" : "ready"}>
+              <strong>별도 전선 합공 요청</strong><small>{diplomacyUsed ? "이번 달 외교 행동 사용" : `금 ${COOPERATION_CONFIG.requestGoldCost} · ${formatAbsoluteMonth(absoluteMonth(state.year, state.month) + COOPERATION_CONFIG.expiresAfterMonths)}까지 유효`}</small>
+            </button>
+          </> : <p className="muted-note" data-testid="cooperation-unavailable">양쪽에서 지금 합법 출진할 수 있는 서로 다른 적 도시가 없습니다.</p>}
+        </form>}
+        {activeCooperationOperations.length > 0 && <ul className="support-contract-list cooperation-list" data-testid="cooperation-list">
+          {activeCooperationOperations.map((operation) => {
+            const isProvider = operation.providerFactionId === state.playerFactionId;
+            const partner = isProvider ? operation.requesterFactionId : operation.providerFactionId;
+            const requestCity = state.cities[operation.requesterTargetCityId]?.name ?? operation.requesterTargetCityId;
+            const providerCity = operation.providerTargetCityId === undefined ? "수락 후 후보 확인"
+              : state.cities[operation.providerTargetCityId]?.name ?? operation.providerTargetCityId;
+            const accept: GameCommand = { type: "respondCooperation", operationId: operation.operationId, response: "accept" };
+            const reject: GameCommand = { type: "respondCooperation", operationId: operation.operationId, response: "reject" };
+            const cancel: GameCommand = { type: "cancelCooperation", operationId: operation.operationId };
+            return <li className="support-contract-row cooperation-row" key={operation.operationId} data-operation-id={operation.operationId}>
+              <div><strong>{isProvider ? `요청: ${state.factions[partner]?.name ?? "세력"}` : `협력: ${state.factions[partner]?.name ?? "세력"}`}</strong>
+                <span>{state.factions[operation.targetFactionId]?.name ?? "적 세력"} · {requestCity} / {providerCity}</span>
+                <span>{operation.status === "pending" ? "응답 대기" : "수락됨 · 실제 출진 대기"} · {formatAbsoluteMonth(operation.expiresAtMonth)} 만료</span></div>
+              {operation.status === "pending" && isProvider && <div className="support-contract-actions">
+                {commandIsAvailable(legal, accept) && <button className="secondary-button" type="button" onClick={() => apply(accept)} data-testid="accept-cooperation">수락</button>}
+                {commandIsAvailable(legal, reject) && <button className="quiet-button small" type="button" onClick={() => apply(reject)} data-testid="reject-cooperation">
+                  거절 · 신뢰도 -{COOPERATION_CONFIG.rejectionReputationCost}</button>}
+              </div>}
+              {!isProvider && commandIsAvailable(legal, cancel) && <button className="quiet-button small" type="button" onClick={() => apply(cancel)} data-testid="cancel-cooperation">취소</button>}
+            </li>;
+          })}
+        </ul>}
+        {activeCooperationOperations.length === 0 && cooperationOperations.length > 0 && <p className="muted-note" data-testid="cooperation-last-result">
+          최근 협약: {cooperationOperations[0]!.status === "fulfilled" ? "별도 전선 출진 이행" : cooperationOperations[0]!.status === "rejected" ? "거절"
+            : cooperationOperations[0]!.status === "expired" ? "기한 만료" : "취소"}
+          {cooperationOperations[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(cooperationOperations[0]!.closedAtMonth)}`}
         </p>}
       </section>}
     </div>

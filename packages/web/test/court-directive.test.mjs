@@ -50,6 +50,51 @@ test("protection is persistent and checks automatic execution and both decision 
   assert.ok(audit.ok && audit.value.matches);
 });
 
+test("advisor multi-choice decisions accept only stable legal options and replay the selected contract", async () => {
+  const starting = await createBrowserSession(guandu.scenario, guandu.source, 840, player);
+  const legal = listLegalCommands(starting.state, player);
+  const march = legal.find((command) => command.type === "march");
+  const truce = legal.find((command) => command.type === "negotiate" && command.objective === "truce");
+  assert.ok(march);
+  assert.ok(truce);
+  const proposal = { type: "proposeAdvisorDecision", order: march, choices: [
+    { id: `solo-${march.targetCityId}`, kind: "solo", order: march },
+    { id: `truce-${truce.targetFactionId}`, kind: "truce", order: truce },
+  ] };
+  const proposed = stepGame(starting.state, proposal, starting.rng);
+  assert.equal(proposed.ok, true, JSON.stringify(proposed.error));
+  assert.equal(proposed.nextState.pendingDecision.choices.length, 2);
+  const options = listLegalCommands(proposed.nextState, player).filter((command) => command.type === "advisorDecision");
+  assert.deepEqual(options.map((command) => command.choice), ["select", "select", "delegate", "decline"]);
+  assert.equal(stepGame(proposed.nextState, { type: "advisorDecision", choice: "select", optionId: "unlisted" }, proposed.nextRng).ok, false);
+
+  const pendingSession = {
+    ...starting,
+    state: proposed.nextState,
+    rng: proposed.nextRng,
+    replay: {
+      ...starting.replay,
+      commands: [{ index: 0, command: proposal, outcome: { ok: true } }],
+      domainEvents: proposed.events.map((event) => ({ commandIndex: 0, event })),
+      snapshots: [starting.replay.snapshots[0], { afterCommandCount: 1, state: proposed.nextState, rng: proposed.nextRng }],
+    },
+  };
+  const selected = applyBrowserCommand(pendingSession, { type: "advisorDecision", choice: "select", optionId: `truce-${truce.targetFactionId}` });
+  assert.equal(selected.ok, true, selected.error);
+  assert.ok(selected.events.some((event) => event.type === "advisorDecisionResolved" && event.choice === "select"
+    && event.optionId === `truce-${truce.targetFactionId}`));
+  const compact = compactReplay(selected.session.replay);
+  const restored = await restoreBrowserSession(guandu.scenario, guandu.source, compact);
+  assert.deepEqual(restored?.state, selected.session.state);
+  const audit = manager.auditReplay(JSON.stringify(compact));
+  assert.ok(audit.ok && audit.value.matches);
+
+  const delegated = stepGame(proposed.nextState, { type: "advisorDecision", choice: "delegate" }, proposed.nextRng);
+  assert.equal(delegated.ok, true, JSON.stringify(delegated.error));
+  assert.equal(delegated.events[0].optionId, proposal.choices[0].id);
+  assert.equal(delegated.nextState.pendingDecision, null);
+});
+
 function playFourMonths(scenario, faction, seed, directive) {
   const created = manager.createSession(scenario, seed, faction);
   assert.equal(created.ok, true, created.error);

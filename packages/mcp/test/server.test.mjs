@@ -380,3 +380,76 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     await client.close().catch(() => {});
   }
 });
+
+test("MCP records a cooperative operation and automatic ally acceptance in the replay", { timeout: 20_000 }, async () => {
+  const client = new Client({ name: "sanguo-lite-mcp-cooperation-contract", version: "0.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["dist/packages/mcp/src/server.js"],
+    cwd: process.cwd(),
+    stderr: "pipe",
+  });
+  transport.stderr?.on("data", (chunk) => process.stderr.write(`MCP server: ${chunk.toString()}`));
+
+  try {
+    await client.connect(transport);
+    const created = await callTool(client, "create_session", {
+      scenarioId: "scen_red_cliffs_realm_208",
+      seed: 14_300,
+      activeFactionId: "fac_liu_bei",
+    });
+    const beforeTroops = created.value.state.cities.city_jiangxia.troops;
+    const operationId = "mcp-cooperation-contract";
+    const requested = await callTool(client, "apply_command", {
+      sessionId: created.value.sessionId,
+      command: {
+        type: "requestCooperation",
+        operationId,
+        providerFactionId: "fac_sun_quan",
+        targetFactionId: "fac_cao",
+        requesterTargetCityId: "city_xiangyang",
+      },
+    });
+    assert.equal(requested.value.outcome.ok, true, JSON.stringify(requested.value.outcome.error));
+    assert.equal(requested.value.state.cooperationOperations[0].status, "pending");
+    assert.equal(requested.value.state.factions.fac_liu_bei.gold, created.value.state.factions.fac_liu_bei.gold - 200);
+    assert.equal(requested.value.state.cities.city_jiangxia.troops, beforeTroops);
+
+    const advanced = await callTool(client, "advance_turns", {
+      sessionId: created.value.sessionId,
+      turns: 1,
+      aiPolicy: "auto",
+    });
+    let state = advanced.value.state;
+    for (let guard = 0; guard < 100 && state.phase === "event"; guard += 1) {
+      const event = state.events.find(({ id }) => id === state.pendingEventId);
+      assert.ok(event?.choices[0], `Missing response for ${state.pendingEventId}.`);
+      const legal = await callTool(client, "list_legal_commands", {
+        sessionId: created.value.sessionId,
+        factionId: state.activeFactionId,
+      });
+      const choice = event.choices.find(({ id, costsRequired }) => costsRequired !== true
+        && legal.value.some((command) => command.type === "chooseEvent" && command.choiceId === id))
+        ?? event.choices.find(({ id }) => legal.value.some((command) => command.type === "chooseEvent" && command.choiceId === id));
+      assert.ok(choice, `No legal response for event ${event.id}.`);
+      const response = await callTool(client, "apply_command", {
+        sessionId: created.value.sessionId,
+        command: { type: "chooseEvent", choiceId: choice.id },
+      });
+      assert.equal(response.value.outcome.ok, true);
+      state = response.value.state;
+    }
+    assert.equal(state.cooperationOperations[0].status, "accepted");
+    assert.notEqual(state.cooperationOperations[0].providerTargetCityId, "city_xiangyang");
+
+    const replay = await callTool(client, "export_replay", {
+      sessionId: created.value.sessionId,
+      compression: "gzip-base64",
+      format: "compact",
+    });
+    const audit = await callTool(client, "audit_replay", { replayGzipBase64: replay.value.gzipBase64 });
+    assert.equal(audit.value.matches, true, JSON.stringify(audit.value.mismatch));
+  } finally {
+    await client.close().catch(() => {});
+  }
+});

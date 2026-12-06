@@ -114,6 +114,7 @@ export class GameSessionManager {
       advisorBalanceRulesVersion: 4,
       nestedCommandRulesVersion: 1,
       ...(state.supportContractsRulesVersion === 1 ? { supportContractsRulesVersion: 1 as const } : {}),
+      ...(state.cooperationRulesVersion === 1 ? { cooperationRulesVersion: 1 as const } : {}),
       strategicDecisionsRulesVersion: 1,
       recaptureMemoryRulesVersion: 1,
       battlefieldRulesVersion: 3,
@@ -368,7 +369,7 @@ export class GameSessionManager {
 
     let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay),
       replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
-      replay.supportContractsRulesVersion ?? 0);
+      replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -485,6 +486,9 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("requestSupport"), requestId: z.string().min(1).max(128), providerFactionId: z.string().min(1), gold: z.number().int().min(0), food: z.number().int().min(0) }),
   z.object({ type: z.literal("respondSupport"), requestId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) }),
   z.object({ type: z.literal("fulfillSupport"), requestId: z.string().min(1).max(128) }),
+  z.object({ type: z.literal("requestCooperation"), operationId: z.string().min(1).max(128), providerFactionId: z.string().min(1), targetFactionId: z.string().min(1), requesterTargetCityId: z.string().min(1) }),
+  z.object({ type: z.literal("respondCooperation"), operationId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) }),
+  z.object({ type: z.literal("cancelCooperation"), operationId: z.string().min(1).max(128) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
 ]);
 
@@ -500,19 +504,23 @@ export const setCourtDirectiveSchema = z.object({
     protectedFactionId: z.string().min(1).optional(),
   }).nullable(),
 });
-export const advisorDecisionSchema = z.object({ type: z.literal("advisorDecision"), choice: z.enum(["approve", "alternative", "decline", "release", "invite"]) });
+export const advisorDecisionSchema = z.object({ type: z.literal("advisorDecision"), choice: z.enum(["approve", "alternative", "decline", "release", "invite", "select", "delegate"]), optionId: z.string().min(1).max(128).optional() });
 export const endTurnSchema = z.object({ type: z.literal("endTurn"), delegateRemaining: z.literal(true).optional() });
 export const requestSupportCommandSchema = z.object({ type: z.literal("requestSupport"), requestId: z.string().min(1).max(128), providerFactionId: z.string().min(1), gold: z.number().int().min(0), food: z.number().int().min(0) });
 export const respondSupportCommandSchema = z.object({ type: z.literal("respondSupport"), requestId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
 export const fulfillSupportCommandSchema = z.object({ type: z.literal("fulfillSupport"), requestId: z.string().min(1).max(128) });
 export const cancelSupportCommandSchema = z.object({ type: z.literal("cancelSupport"), requestId: z.string().min(1).max(128) });
+export const requestCooperationCommandSchema = z.object({ type: z.literal("requestCooperation"), operationId: z.string().min(1).max(128), providerFactionId: z.string().min(1), targetFactionId: z.string().min(1), requesterTargetCityId: z.string().min(1) });
+export const respondCooperationCommandSchema = z.object({ type: z.literal("respondCooperation"), operationId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
+export const cancelCooperationCommandSchema = z.object({ type: z.literal("cancelCooperation"), operationId: z.string().min(1).max(128) });
 const decisionOrderSchema = factionActionCommandSchema.refine((order) =>
-  ["march", "negotiate", "breakAlliance", "declareHostility", "recruitGeneral", "approveStrategyPolicy"].includes(order.type));
+  ["march", "negotiate", "breakAlliance", "declareHostility", "recruitGeneral", "approveStrategyPolicy", "requestSupport", "requestCooperation", "transportTroops"].includes(order.type));
 
 const replayCommandSchema = z.discriminatedUnion("type", [
   assignAdvisorSchema, dismissAdvisorSchema, advisorDecisionSchema, setCourtDirectiveSchema,
   z.object({ type: z.literal("executeAdvisorOrder"), order: decisionOrderSchema }),
-  z.object({ type: z.literal("proposeAdvisorDecision"), order: decisionOrderSchema, alternative: decisionOrderSchema.optional() }),
+  z.object({ type: z.literal("proposeAdvisorDecision"), order: decisionOrderSchema, alternative: decisionOrderSchema.optional(),
+    choices: z.array(z.object({ id: z.string().min(1).max(128), kind: z.enum(["solo", "support", "cooperation", "defense", "truce", "other"]), order: decisionOrderSchema })).min(2).max(4).optional() }),
   z.object({ type: z.literal("delegateRemaining"), policy: z.enum(strategyPolicies) }),
   approvalCommandSchema,
   z.object({ type: z.literal("delegateBattle") }),
@@ -538,6 +546,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   requestSupportCommandSchema, respondSupportCommandSchema, fulfillSupportCommandSchema, cancelSupportCommandSchema,
+  requestCooperationCommandSchema, respondCooperationCommandSchema, cancelCooperationCommandSchema,
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
   z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
   z.object({ type: z.literal("waitBattleUnit"), generalId: z.string().min(1) }),
@@ -564,6 +573,7 @@ const replaySchema = z.object({
   nestedCommandRulesVersion: z.literal(1).optional(),
   supplyEconomyRulesVersion: z.literal(1).optional(),
   supportContractsRulesVersion: z.literal(1).optional(),
+  cooperationRulesVersion: z.literal(1).optional(),
   realmEconomyRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
   recaptureMemoryRulesVersion: z.literal(1).optional(),
