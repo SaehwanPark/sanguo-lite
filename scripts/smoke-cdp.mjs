@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 const port = Number(process.argv[2] ?? "9222");
+const viewport = parseViewport(process.argv[3]);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(read, label) {
   const limit = Date.now() + 45_000;
@@ -85,6 +86,19 @@ async function press(testId) {
   })()`);
 }
 try {
+  if (viewport !== null) {
+    await call("Emulation.setDeviceMetricsOverride", {
+      width: viewport.width,
+      height: viewport.height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    assert.deepEqual(await evaluate("({ width: window.innerWidth, height: window.innerHeight })"), viewport,
+      "The browser did not apply the requested CSS viewport.");
+  }
+  if (await evaluate("document.hidden")) {
+    throw new Error("The CDP application target is hidden. Bring it to the foreground to verify audio playback.");
+  }
   await call("Network.enable");
   await visible("campaign-title");
   await evaluate(`(() => {
@@ -107,7 +121,15 @@ try {
   await press("continue-game");
   await visible("hex-map");
   assert.deepEqual([...externalRequests], []);
-  console.log("PASS title, new campaign, playable command, battle, local audio and autosave reload");
+  const dimensions = viewport === null ? "" : ` at ${viewport.width}×${viewport.height}`;
+  console.log(`PASS title, new campaign, playable command, battle, local audio and autosave reload${dimensions}`);
 } finally {
   socket.close();
+}
+
+function parseViewport(value) {
+  if (value === undefined) return null;
+  const match = /^(\d+)x(\d+)$/.exec(value);
+  assert.ok(match, `Viewport must be WIDTHxHEIGHT, got '${value}'.`);
+  return { width: Number(match[1]), height: Number(match[2]) };
 }
