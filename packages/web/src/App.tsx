@@ -17,6 +17,7 @@ import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
 import { previewSupportRequest, supportDebtBetween, supportRejectionReputation } from "../../core/src/support-contracts.js";
 import { SUPPORT_CONTRACT_CONFIG } from "../../core/src/support-contract-config.js";
 import { COOPERATION_CONFIG } from "../../core/src/cooperation-config.js";
+import { ANTI_HEGEMONY_CONFIG } from "../../core/src/anti-hegemony-config.js";
 import { relationBetween } from "../../core/src/relations.js";
 import { cityAdministrativeEfficiency, foodStorageCapacity } from "../../core/src/economy.js";
 import { MODELING_CONFIG } from "../../core/src/modeling-config.js";
@@ -41,6 +42,7 @@ import {
   previewCoercionOffer,
   previewAnnexationOffer,
   annexationAcceptanceScore,
+  antiHegemonyAcceptanceScore,
   estimateGeneralRecruitmentSuccessChance,
   estimateGeneralSearchSuccessChance,
   estimatePrisonerRecruitChance,
@@ -280,6 +282,11 @@ function labelForCommand(command: GameCommand, state?: GameState): string {
     case "respondCoercion": return command.response === "accept" ? "위압 요구 수락" : "위압 요구 거절";
     case "requestAnnexation": return "평화 합병 제안";
     case "respondAnnexation": return command.response === "accept" ? "평화 합병 수락" : "평화 합병 거절";
+    case "inviteAntiHegemony": return "반패권 연합 초대";
+    case "respondAntiHegemonyInvitation": return command.response === "accept" ? "연합 초대 수락" : "연합 초대 거절";
+    case "leaveAntiHegemonyCoalition": return "반패권 연합 탈퇴";
+    case "proposeAntiHegemonyRenewal": return "연합 기간 갱신 제안";
+    case "respondAntiHegemonyRenewal": return command.response === "accept" ? "연합 갱신 동의" : "연합 갱신 거절";
     case "march": return "출진";
     case "moveBattleUnit": return "부대 이동";
     case "waitBattleUnit": return "부대 대기";
@@ -330,6 +337,16 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     annexationExpired: "평화 합병 제안 만료",
     annexationCancelled: "평화 합병 제안 취소",
     annexationAccepted: "평화 합병 성립",
+    antiHegemonyInvitationSent: "반패권 연합 초대",
+    antiHegemonyInvitationAccepted: "반패권 연합 가입",
+    antiHegemonyInvitationRejected: "반패권 연합 초대 거절",
+    antiHegemonyInvitationExpired: "반패권 연합 초대 만료",
+    antiHegemonyMemberLeft: "반패권 연합 탈퇴",
+    antiHegemonyCoalitionClosed: "반패권 연합 종료",
+    antiHegemonyRenewalProposed: "반패권 연합 갱신 제안",
+    antiHegemonyRenewalAccepted: "반패권 연합 갱신",
+    antiHegemonyRenewalRejected: "반패권 연합 갱신 거절",
+    antiHegemonyRenewalExpired: "반패권 연합 갱신 만료",
     battleDelegated: "전투 위임",
     battleDeploymentConfirmed: "편성 확정",
     cityDevelopmentImproved: "개발 완료",
@@ -2277,6 +2294,15 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
   const annexationPreview = previewAnnexationOffer(annexationPreviewState, state.playerFactionId, targetFactionId);
   const annexationPowerRatio = publicFactionPowerRatio(state, state.playerFactionId, targetFactionId);
   const requestAnnexationCommand = legal.find((command) => command.type === "requestAnnexation" && command.targetFactionId === targetFactionId);
+  const antiHegemonyCoalition = (state.antiHegemonyCoalitions ?? []).find((item) => item.targetFactionId === targetFactionId
+    && item.status === "active" && absoluteMonth(state.year, state.month) < item.expiresAtMonth);
+  const antiHegemonyInvitations = (state.antiHegemonyInvitations ?? []).filter((item) => item.targetFactionId === targetFactionId
+    && item.status === "pending" && (item.proposerFactionId === state.playerFactionId || item.inviteeFactionId === state.playerFactionId))
+    .sort((left, right) => left.responseDueMonth - right.responseDueMonth || left.invitationId.localeCompare(right.invitationId));
+  const antiHegemonyInviteCommands = legal.filter((command): command is Extract<GameCommand, { type: "inviteAntiHegemony" }> =>
+    command.type === "inviteAntiHegemony" && command.targetFactionId === targetFactionId);
+  const antiHegemonyRenewal = (state.antiHegemonyRenewals ?? []).find((item) => item.coalitionId === antiHegemonyCoalition?.coalitionId
+    && item.status === "pending");
   const owedToTarget = target === undefined ? 0 : supportDebtBetween(state, state.playerFactionId, target.id);
   const owedByTarget = target === undefined ? 0 : supportDebtBetween(state, target.id, state.playerFactionId);
   const diplomacyUsed = player?.diplomacyUsedThisTurn ?? true;
@@ -2524,6 +2550,63 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
           {annexationOffers[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(annexationOffers[0]!.closedAtMonth)}`}
         </p>}
       </section>}
+      {state.antiHegemonyRulesVersion === 1 && state.campaignRules.strategy === "realm"
+        && (target !== undefined || antiHegemonyCoalition !== undefined || antiHegemonyInvitations.length > 0)
+        && <section className="support-contract-panel anti-hegemony-panel" aria-label="반패권 연합" data-testid="anti-hegemony-panel">
+          <div className="subsection-heading"><span>반패권 연합</span><small>위협 {ANTI_HEGEMONY_CONFIG.hegemonThreshold}+ · 거리 {ANTI_HEGEMONY_CONFIG.maximumTargetDistanceHops}홉 이내 · {ANTI_HEGEMONY_CONFIG.coalitionDurationMonths}개월</small></div>
+          <p className="support-contract-guidance">가입해도 양자 동맹이나 적대 관계는 바뀌지 않습니다. 회원끼리는 계약 기간 동안 선전포고와 출진이 막히며, 연합 가입만으로 대상에게 전쟁을 시작하지 않습니다. P3A 합공은 직접 동맹과 각자의 합법 전선을 계속 요구합니다.</p>
+          {antiHegemonyCoalition !== undefined && <div className="anti-hegemony-status" data-testid="anti-hegemony-status">
+            <strong>{state.factions[antiHegemonyCoalition.leaderFactionId]?.name ?? "세력"} 주도 · {state.factions[targetFactionId]?.name ?? "대상"} 견제</strong>
+            <span>회원: {antiHegemonyCoalition.memberFactionIds.map((id) => state.factions[id]?.name ?? id).join(" · ")}</span>
+            <span>{formatAbsoluteMonth(antiHegemonyCoalition.expiresAtMonth)} 만료 · 양자 외교 관계 유지</span>
+            {state.playerFactionId === antiHegemonyCoalition.leaderFactionId && commandIsAvailable(legal,
+              { type: "proposeAntiHegemonyRenewal", renewalId: `anti-hegemony-renewal-${antiHegemonyCoalition.coalitionId}-${absoluteMonth(state.year, state.month)}`, coalitionId: antiHegemonyCoalition.coalitionId })
+              && <button className="secondary-button" type="button" onClick={() => apply({ type: "proposeAntiHegemonyRenewal",
+                renewalId: `anti-hegemony-renewal-${antiHegemonyCoalition.coalitionId}-${absoluteMonth(state.year, state.month)}`,
+                coalitionId: antiHegemonyCoalition.coalitionId })} data-testid="propose-anti-hegemony-renewal">기간 갱신 제안</button>}
+            {antiHegemonyRenewal !== undefined && <div className="anti-hegemony-renewal" data-testid="anti-hegemony-renewal">
+              <span>갱신 동의: {antiHegemonyRenewal.acceptedByFactionIds.map((id) => state.factions[id]?.name ?? id).join(" · ") || "아직 없음"}</span>
+              {(["accept", "reject"] as const).map((response) => {
+                const command: GameCommand = { type: "respondAntiHegemonyRenewal", renewalId: antiHegemonyRenewal.renewalId, response };
+                return commandIsAvailable(legal, command) ? <button key={response} className={response === "accept" ? "secondary-button" : "quiet-button small"}
+                  type="button" onClick={() => apply(command)} data-testid={`anti-hegemony-renewal-${response}`}>
+                  {response === "accept" ? "갱신 동의" : "거절"}</button> : null;
+              })}
+            </div>}
+            {antiHegemonyCoalition.memberFactionIds.includes(state.playerFactionId)
+              && commandIsAvailable(legal, { type: "leaveAntiHegemonyCoalition", coalitionId: antiHegemonyCoalition.coalitionId })
+              && <button className="quiet-button small" type="button" onClick={() => apply({ type: "leaveAntiHegemonyCoalition", coalitionId: antiHegemonyCoalition.coalitionId })}
+                data-testid="leave-anti-hegemony">연합 탈퇴</button>}
+          </div>}
+          {antiHegemonyInviteCommands.length > 0 && <ul className="support-contract-list anti-hegemony-invite-list" data-testid="anti-hegemony-invite-options">
+            {antiHegemonyInviteCommands.map((command) => {
+              const score = antiHegemonyAcceptanceScore(state, command.inviteeFactionId, command.targetFactionId, state.playerFactionId);
+              return <li className="support-contract-row" key={command.invitationId}>
+                <div><strong>{state.factions[command.inviteeFactionId]?.name ?? command.inviteeFactionId} 초대</strong>
+                  <span>예상 수락 평가 {score} / 100 · 응답 {ANTI_HEGEMONY_CONFIG.invitationExpiresAfterMonths}개월</span></div>
+                <button className="secondary-button" type="button" onClick={() => apply(command)} data-testid="invite-anti-hegemony">초대 보내기</button>
+              </li>;
+            })}
+          </ul>}
+          {antiHegemonyInvitations.length > 0 && <ul className="support-contract-list anti-hegemony-invitation-list" data-testid="anti-hegemony-invitations">
+            {antiHegemonyInvitations.map((invitation) => {
+              const isProposer = invitation.proposerFactionId === state.playerFactionId;
+              const accept: GameCommand = { type: "respondAntiHegemonyInvitation", invitationId: invitation.invitationId, response: "accept" };
+              const reject: GameCommand = { type: "respondAntiHegemonyInvitation", invitationId: invitation.invitationId, response: "reject" };
+              const score = antiHegemonyAcceptanceScore(state, state.playerFactionId, targetFactionId, invitation.proposerFactionId);
+              return <li className="support-contract-row" key={invitation.invitationId} data-invitation-id={invitation.invitationId}>
+                <div><strong>{isProposer ? `${state.factions[invitation.inviteeFactionId]?.name ?? "세력"} 응답 대기` : `${state.factions[invitation.proposerFactionId]?.name ?? "세력"}의 초대`}</strong>
+                  <span>{isProposer ? "대상의 선택을 기다립니다" : `현재 수락 평가 ${score} / 100`} · {formatAbsoluteMonth(invitation.responseDueMonth)}까지 응답</span></div>
+                {!isProposer && <div className="support-contract-actions">
+                  {commandIsAvailable(legal, accept) && <button className="secondary-button" type="button" onClick={() => apply(accept)} data-testid="accept-anti-hegemony">수락</button>}
+                  {commandIsAvailable(legal, reject) && <button className="quiet-button small" type="button" onClick={() => apply(reject)} data-testid="reject-anti-hegemony">거절</button>}
+                </div>}
+              </li>;
+            })}
+          </ul>}
+          {antiHegemonyCoalition === undefined && antiHegemonyInviteCommands.length === 0 && antiHegemonyInvitations.length === 0
+            && <p className="muted-note" data-testid="anti-hegemony-unavailable">우리와 후보 세력이 모두 위협 기준을 충족하고 회원 간 직접 적대 관계가 없어야 초대할 수 있습니다.</p>}
+        </section>}
     </div>
   );
 }

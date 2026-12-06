@@ -202,8 +202,58 @@ export interface CooperationOperation {
   readonly expiresAtMonth: number;
   readonly requesterBattleId?: BattleId;
   readonly providerBattleId?: BattleId;
+  /** Present only when this operation reserves the target for a shared anti-hegemony coalition. */
+  readonly antiHegemonyCoalitionId?: string;
   readonly closedAtMonth?: number;
   readonly closeReason?: "requester-cancelled" | "rejected" | "expired" | "relationship-lost" | "faction-eliminated";
+}
+
+export type AntiHegemonyInvitationStatus = "pending" | "accepted" | "rejected" | "expired" | "cancelled";
+export type AntiHegemonyCoalitionStatus = "active" | "expired" | "dissolved";
+export type AntiHegemonyCoalitionCloseReason = "expired" | "leader-eliminated" | "target-eliminated" | "too-few-members";
+export type AntiHegemonyRenewalStatus = "pending" | "accepted" | "rejected" | "expired" | "cancelled";
+
+export interface AntiHegemonyInvitation {
+  readonly invitationId: string;
+  readonly coalitionId: string;
+  readonly proposerFactionId: FactionId;
+  readonly inviteeFactionId: FactionId;
+  readonly targetFactionId: FactionId;
+  readonly requestedAtMonth: number;
+  readonly responseDueMonth: number;
+  readonly status: AntiHegemonyInvitationStatus;
+  readonly closedAtMonth?: number;
+  readonly closeReason?: "rejected" | "expired" | "eligibility-lost" | "faction-eliminated";
+}
+
+export interface AntiHegemonyCoalition {
+  readonly coalitionId: string;
+  readonly leaderFactionId: FactionId;
+  readonly targetFactionId: FactionId;
+  readonly memberFactionIds: readonly FactionId[];
+  readonly formedAtMonth: number;
+  readonly expiresAtMonth: number;
+  readonly status: AntiHegemonyCoalitionStatus;
+  readonly closedAtMonth?: number;
+  readonly closeReason?: AntiHegemonyCoalitionCloseReason;
+}
+
+export interface AntiHegemonyRenewal {
+  readonly renewalId: string;
+  readonly coalitionId: string;
+  readonly proposerFactionId: FactionId;
+  readonly requiredFactionIds: readonly FactionId[];
+  readonly acceptedByFactionIds: readonly FactionId[];
+  readonly proposedAtMonth: number;
+  readonly responseDueMonth: number;
+  readonly status: AntiHegemonyRenewalStatus;
+  readonly closedAtMonth?: number;
+}
+
+export interface AntiHegemonyCooldown {
+  readonly factionId: FactionId;
+  readonly targetFactionId: FactionId;
+  readonly expiresAtMonth: number;
 }
 
 export type CoercionOfferStatus = "pending" | "accepted" | "rejected" | "expired" | "cancelled";
@@ -519,6 +569,8 @@ export interface GameState {
   readonly coercionRulesVersion?: 1;
   /** Absent in older saves; 1 enables peaceful annexation offers. */
   readonly annexationRulesVersion?: 1;
+  /** Absent from old saves; 1 enables anti-hegemony coalition contracts. */
+  readonly antiHegemonyRulesVersion?: 1;
   /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade, 4 city specialization; absent means historical behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
@@ -541,6 +593,10 @@ export interface GameState {
   readonly cooperationOperations?: readonly CooperationOperation[];
   readonly coercionOffers?: readonly CoercionOffer[];
   readonly annexationOffers?: readonly AnnexationOffer[];
+  readonly antiHegemonyInvitations?: readonly AntiHegemonyInvitation[];
+  readonly antiHegemonyCoalitions?: readonly AntiHegemonyCoalition[];
+  readonly antiHegemonyRenewals?: readonly AntiHegemonyRenewal[];
+  readonly antiHegemonyCooldowns?: readonly AntiHegemonyCooldown[];
   readonly traits: readonly Trait[];
   readonly events: readonly GameEvent[];
   readonly cityEvents?: CityEventTable;
@@ -607,6 +663,11 @@ export type GameCommand =
   | { readonly type: "respondCoercion"; readonly offerId: string; readonly response: "accept" | "reject" }
   | { readonly type: "requestAnnexation"; readonly offerId: string; readonly targetFactionId: FactionId }
   | { readonly type: "respondAnnexation"; readonly offerId: string; readonly response: "accept" | "reject" }
+  | { readonly type: "inviteAntiHegemony"; readonly invitationId: string; readonly inviteeFactionId: FactionId; readonly targetFactionId: FactionId }
+  | { readonly type: "respondAntiHegemonyInvitation"; readonly invitationId: string; readonly response: "accept" | "reject" }
+  | { readonly type: "leaveAntiHegemonyCoalition"; readonly coalitionId: string }
+  | { readonly type: "proposeAntiHegemonyRenewal"; readonly renewalId: string; readonly coalitionId: string }
+  | { readonly type: "respondAntiHegemonyRenewal"; readonly renewalId: string; readonly response: "accept" | "reject" }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[]; readonly reinforcements?: readonly TroopContribution[] }
   | { readonly type: "moveBattleUnit"; readonly generalId: GeneralId; readonly destination: HexCoordinate }
   | { readonly type: "waitBattleUnit"; readonly generalId: GeneralId }
@@ -651,6 +712,11 @@ export type FactionActionCommand =
   | { readonly type: "respondCoercion"; readonly offerId: string; readonly response: "accept" | "reject" }
   | { readonly type: "requestAnnexation"; readonly offerId: string; readonly targetFactionId: FactionId }
   | { readonly type: "respondAnnexation"; readonly offerId: string; readonly response: "accept" | "reject" }
+  | { readonly type: "inviteAntiHegemony"; readonly invitationId: string; readonly inviteeFactionId: FactionId; readonly targetFactionId: FactionId }
+  | { readonly type: "respondAntiHegemonyInvitation"; readonly invitationId: string; readonly response: "accept" | "reject" }
+  | { readonly type: "leaveAntiHegemonyCoalition"; readonly coalitionId: string }
+  | { readonly type: "proposeAntiHegemonyRenewal"; readonly renewalId: string; readonly coalitionId: string }
+  | { readonly type: "respondAntiHegemonyRenewal"; readonly renewalId: string; readonly response: "accept" | "reject" }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[]; readonly reinforcements?: readonly TroopContribution[] };
 
 export type DomainError =
@@ -733,7 +799,9 @@ export type DomainError =
   | { readonly code: "coercion-transfer-unaffordable"; readonly offerId: string; readonly required: number; readonly available: number }
   | { readonly code: "coercion-hostility-restrained"; readonly targetFactionId: FactionId; readonly untilMonth: number }
   | { readonly code: "annexation-offer-unavailable"; readonly reason: "phase" | "faction" | "power" | "isolation" | "safety" | "offer-id" | "active-offer" | "cooldown" | "diplomacy-action" | "rules" | "response-expired" | "references" }
-  | { readonly code: "annexation-offer-state"; readonly offerId: string; readonly status: AnnexationOfferStatus };
+  | { readonly code: "annexation-offer-state"; readonly offerId: string; readonly status: AnnexationOfferStatus }
+  | { readonly code: "anti-hegemony-contract-unavailable"; readonly reason: "rules" | "phase" | "faction" | "target" | "threat" | "distance" | "relationship" | "diplomacy-action" | "active-coalition" | "active-invitation" | "cooldown" | "invitation-id" | "response-expired" | "coalition" | "membership" | "renewal" }
+  | { readonly code: "anti-hegemony-contract-state"; readonly contractId: string; readonly status: AntiHegemonyInvitationStatus | AntiHegemonyRenewalStatus };
 
 
 export type DomainEvent =
@@ -770,6 +838,16 @@ export type DomainEvent =
   | { readonly type: "annexationExpired"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId }
   | { readonly type: "annexationCancelled"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly reason: "faction-eliminated" | "eligibility-lost" }
   | { readonly type: "annexationAccepted"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly capitalCityId: CityId; readonly cityIds: readonly CityId[]; readonly goldTransferred: number; readonly foodTransferred: number; readonly troopsTransferred: number; readonly generalsRetained: number; readonly captivesTransferred: number; readonly supportDebtInherited: number; readonly supportDebtExtinguished: number }
+  | { readonly type: "antiHegemonyInvitationSent"; readonly invitationId: string; readonly coalitionId: string; readonly proposerFactionId: FactionId; readonly inviteeFactionId: FactionId; readonly targetFactionId: FactionId; readonly responseDueMonth: number }
+  | { readonly type: "antiHegemonyInvitationAccepted"; readonly invitationId: string; readonly coalitionId: string; readonly leaderFactionId: FactionId; readonly inviteeFactionId: FactionId; readonly targetFactionId: FactionId; readonly expiresAtMonth: number; readonly formed: boolean }
+  | { readonly type: "antiHegemonyInvitationRejected"; readonly invitationId: string; readonly proposerFactionId: FactionId; readonly inviteeFactionId: FactionId; readonly targetFactionId: FactionId }
+  | { readonly type: "antiHegemonyInvitationExpired"; readonly invitationId: string; readonly proposerFactionId: FactionId; readonly inviteeFactionId: FactionId; readonly targetFactionId: FactionId }
+  | { readonly type: "antiHegemonyMemberLeft"; readonly coalitionId: string; readonly factionId: FactionId; readonly leaderFactionId: FactionId; readonly dissolved: boolean }
+  | { readonly type: "antiHegemonyCoalitionClosed"; readonly coalitionId: string; readonly targetFactionId: FactionId; readonly reason: AntiHegemonyCoalitionCloseReason }
+  | { readonly type: "antiHegemonyRenewalProposed"; readonly renewalId: string; readonly coalitionId: string; readonly proposerFactionId: FactionId; readonly requiredFactionIds: readonly FactionId[]; readonly responseDueMonth: number }
+  | { readonly type: "antiHegemonyRenewalAccepted"; readonly renewalId: string; readonly coalitionId: string; readonly expiresAtMonth: number }
+  | { readonly type: "antiHegemonyRenewalRejected"; readonly renewalId: string; readonly coalitionId: string; readonly factionId: FactionId }
+  | { readonly type: "antiHegemonyRenewalExpired"; readonly renewalId: string; readonly coalitionId: string }
   | { readonly type: "capitalRelocated"; readonly factionId: FactionId; readonly previousCityId: CityId; readonly cityId: CityId }
   | { readonly type: "factionEliminated"; readonly factionId: FactionId; readonly cityId: CityId }
   | {

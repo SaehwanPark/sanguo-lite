@@ -119,6 +119,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       scenarioId: "scen_guandu_realm_200", seed: 1_410, activeFactionId: "fac_cao",
     });
     assert.equal(specializationSession.value.state.realmEconomyRulesVersion, 4);
+    assert.equal(specializationSession.value.state.antiHegemonyRulesVersion, 1);
     const specialization = await callTool(client, "apply_command", {
       sessionId: specializationSession.value.sessionId,
       command: { type: "setCitySpecialization", cityId: "city_xuchang", specialization: "farmingLogistics" },
@@ -128,6 +129,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const specializationReplay = await callTool(client, "export_replay", { sessionId: specializationSession.value.sessionId });
     const specializationAudit = await callTool(client, "audit_replay", { replayJson: specializationReplay.value.json });
     assert.equal(specializationAudit.value.matches, true);
+    assert.equal(specializationReplay.value.replay.antiHegemonyRulesVersion, 1);
     assert.equal(specializationReplay.value.replay.coercionRulesVersion, 1);
     const legacyCoercionReplay = structuredClone(specializationReplay.value.replay);
     delete legacyCoercionReplay.coercionRulesVersion;
@@ -147,6 +149,20 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const legacyAnnexationAudit = await callTool(client, "audit_replay", { replayJson: JSON.stringify(legacyAnnexationReplay) });
     assert.equal(legacyAnnexationAudit.value.matches, true, JSON.stringify(legacyAnnexationAudit.value.mismatch));
     assert.equal(legacyAnnexationAudit.value.finalState.annexationRulesVersion, undefined);
+    const legacyAntiHegemonyReplay = structuredClone(specializationReplay.value.replay);
+    delete legacyAntiHegemonyReplay.antiHegemonyRulesVersion;
+    for (const snapshot of legacyAntiHegemonyReplay.snapshots) {
+      delete snapshot.state.antiHegemonyRulesVersion;
+      delete snapshot.state.antiHegemonyInvitations;
+      delete snapshot.state.antiHegemonyCoalitions;
+      delete snapshot.state.antiHegemonyRenewals;
+      delete snapshot.state.antiHegemonyCooldowns;
+    }
+    const legacyAntiHegemonyAudit = await callTool(client, "audit_replay", {
+      replayJson: JSON.stringify(legacyAntiHegemonyReplay),
+    });
+    assert.equal(legacyAntiHegemonyAudit.value.matches, true, JSON.stringify(legacyAntiHegemonyAudit.value.mismatch));
+    assert.equal(legacyAntiHegemonyAudit.value.finalState.antiHegemonyRulesVersion, undefined);
 
     const annexationSession = await callTool(client, "create_session", {
       scenarioId: "scen_red_cliffs_realm_208", seed: 1_425, activeFactionId: "fac_cao",
@@ -171,6 +187,25 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     assert.equal(annexationRejectSchema.value.outcome.ok, false);
     assert.equal(annexationRejectSchema.value.outcome.error.reason, "phase");
+
+    const coalitionSession = await callTool(client, "create_session", {
+      scenarioId: "scen_red_cliffs_realm_208", seed: 1_426, activeFactionId: "fac_sun_quan",
+    });
+    const coalitionLegal = await callTool(client, "list_legal_commands", {
+      sessionId: coalitionSession.value.sessionId, factionId: "fac_sun_quan",
+    });
+    const coalitionInvitation = coalitionLegal.value.find((command) => command.type === "inviteAntiHegemony"
+      && command.inviteeFactionId === "fac_liu_bei" && command.targetFactionId === "fac_cao");
+    assert.ok(coalitionInvitation);
+    const coalitionApplied = await callTool(client, "apply_command", {
+      sessionId: coalitionSession.value.sessionId, command: coalitionInvitation,
+    });
+    assert.equal(coalitionApplied.value.outcome.ok, true);
+    assert.equal(coalitionApplied.value.events[0].type, "antiHegemonyInvitationSent");
+    const coalitionReplay = await callTool(client, "export_replay", { sessionId: coalitionSession.value.sessionId });
+    assert.equal(coalitionReplay.value.replay.antiHegemonyRulesVersion, 1);
+    const coalitionAudit = await callTool(client, "audit_replay", { replayJson: coalitionReplay.value.json });
+    assert.equal(coalitionAudit.value.matches, true, JSON.stringify(coalitionAudit.value.mismatch));
 
     const supportSession = await callTool(client, "create_session", {
       scenarioId: "scen_red_cliffs_realm_208", seed: 1_421, activeFactionId: "fac_liu_bei",

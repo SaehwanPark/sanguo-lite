@@ -4,6 +4,7 @@ import { relationBetween } from "./relations.js";
 import { cityActionError } from "./city-actions.js";
 import { reject } from "./command-context.js";
 import { COOPERATION_CONFIG } from "./cooperation-config.js";
+import { sharedAntiHegemonyCoalition } from "./anti-hegemony-contracts.js";
 import type { CityId, CooperationOperation, DomainError, GameCommand, GameState, FactionId, RngState, StepGameResult } from "./model.js";
 
 const operationsOf = (state: GameState): readonly CooperationOperation[] => state.cooperationOperations ?? [];
@@ -34,6 +35,7 @@ function operationError(
   requesterTargetCityId: CityId,
   requesterCommands: readonly GameCommand[],
   providerCommands: readonly GameCommand[],
+  antiHegemonyCoalitionId?: string,
 ): DomainError | null {
   if (state.cooperationRulesVersion !== 1) return { code: "cooperation-request-unavailable", reason: "rules" };
   if (state.phase !== "strategy" || state.activeFactionId !== requesterId) return { code: "cooperation-request-unavailable", reason: "phase" };
@@ -60,6 +62,11 @@ function operationError(
   const existing = operationsOf(state).find((operation) => activeStatuses.has(operation.status)
     && [operation.requesterFactionId, operation.providerFactionId].some((id) => id === requesterId || id === providerId));
   if (existing !== undefined) return { code: "cooperation-request-unavailable", reason: "active-operation" };
+  if (operationsOf(state).some((operation) => activeStatuses.has(operation.status)
+    && operation.antiHegemonyCoalitionId !== undefined && operation.targetFactionId === targetId
+    && (antiHegemonyCoalitionId === undefined || operation.antiHegemonyCoalitionId === antiHegemonyCoalitionId))) {
+    return { code: "cooperation-request-unavailable", reason: "active-operation" };
+  }
   const requester = state.factions[requesterId]!;
   if (requester.diplomacyUsedThisTurn) return { code: "cooperation-request-unavailable", reason: "diplomacy-action" };
   if (requester.gold < COOPERATION_CONFIG.requestGoldCost) {
@@ -90,12 +97,15 @@ export function requestCooperation(
     return reject({ code: "cooperation-request-unavailable", reason: "operation-id" });
   }
   const requesterId = state.activeFactionId;
-  const error = operationError(state, requesterId, providerId, targetId, requesterTargetCityId, requesterCommands, providerCommands);
+  const coalition = sharedAntiHegemonyCoalition(state, requesterId, providerId, targetId);
+  const error = operationError(state, requesterId, providerId, targetId, requesterTargetCityId,
+    requesterCommands, providerCommands, coalition?.coalitionId);
   if (error !== null) return reject(error);
   const month = currentMonth(state);
   const operation: CooperationOperation = {
     operationId, requesterFactionId: requesterId, providerFactionId: providerId, targetFactionId: targetId,
     requesterTargetCityId, status: "pending", requestedAtMonth: month,
+    ...(coalition === undefined ? {} : { antiHegemonyCoalitionId: coalition.coalitionId }),
     expiresAtMonth: month + COOPERATION_CONFIG.expiresAfterMonths,
   };
   const requester = state.factions[requesterId]!;

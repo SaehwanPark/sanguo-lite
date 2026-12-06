@@ -12,6 +12,8 @@ import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { canAcceptSupport, canFulfillSupport, previewSupportRequest, supportDebtBetween,
   supportRelationshipEligible } from "./support-contracts.js";
 import { chooseCooperationMarch } from "./cooperation-contracts.js";
+import { antiHegemonyAcceptanceScore, activeAntiHegemonyCoalitionForTarget, previewAntiHegemonyInvitation } from "./anti-hegemony-contracts.js";
+import { ANTI_HEGEMONY_CONFIG } from "./anti-hegemony-config.js";
 import { relationBetween } from "./relations.js";
 import { SUPPORT_CONTRACT_CONFIG } from "./support-contract-config.js";
 import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, crossingArchetypeActive, findBattleObjectiveMove, findVictoryObjective, fortressArchetypeActive, hexDistance, isTacticalOutpost } from "./battle-map.js";
@@ -286,6 +288,15 @@ export function nextMonthCommand(
     if (annexationPriority !== null) {
       return {
         command: { type: "aiAction", factionId, command: annexationPriority },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
+          factionIndex, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
+      };
+    }
+    const antiHegemonyPriority = aiState.antiHegemonyRulesVersion === 1
+      ? chooseAiAntiHegemonyPriorityAction(aiState, factionId, legal) : null;
+    if (antiHegemonyPriority !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: antiHegemonyPriority },
         progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
           factionIndex, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
       };
@@ -1575,6 +1586,60 @@ function chooseAiCooperationPriorityAction(
         || operation.providerFactionId === factionId && operation.providerBattleId === undefined)) {
       return chooseCooperationMarch(state, factionId, legalCommands);
     }
+  }
+  return null;
+}
+
+function chooseAiAntiHegemonyPriorityAction(
+  state: GameState,
+  factionId: FactionId,
+  legalCommands: readonly GameCommand[],
+): FactionActionCommand | null {
+  const invitations = [...(state.antiHegemonyInvitations ?? [])].filter((item) => item.status === "pending"
+    && item.inviteeFactionId === factionId).sort((left, right) => left.responseDueMonth - right.responseDueMonth
+      || left.invitationId.localeCompare(right.invitationId));
+  for (const invitation of invitations) {
+    const accept = legalCommands.find((command): command is Extract<GameCommand, { type: "respondAntiHegemonyInvitation" }> =>
+      command.type === "respondAntiHegemonyInvitation" && command.invitationId === invitation.invitationId && command.response === "accept");
+    if (accept !== undefined && antiHegemonyAcceptanceScore(state, factionId, invitation.targetFactionId,
+      invitation.proposerFactionId) >= ANTI_HEGEMONY_CONFIG.aiAcceptanceThreshold) return accept;
+    const reject = legalCommands.find((command): command is Extract<GameCommand, { type: "respondAntiHegemonyInvitation" }> =>
+      command.type === "respondAntiHegemonyInvitation" && command.invitationId === invitation.invitationId && command.response === "reject");
+    if (reject !== undefined) return reject;
+  }
+  const renewals = [...(state.antiHegemonyRenewals ?? [])].filter((item) => item.status === "pending"
+    && item.requiredFactionIds.includes(factionId)).sort((left, right) => left.responseDueMonth - right.responseDueMonth
+      || left.renewalId.localeCompare(right.renewalId));
+  for (const renewal of renewals) {
+    const coalition = (state.antiHegemonyCoalitions ?? []).find((item) => item.coalitionId === renewal.coalitionId
+      && item.status === "active");
+    const threat = coalition === undefined ? 0 : coalition.memberFactionIds.reduce((sum, memberId) =>
+      sum + evaluateFactionThreat(state, memberId, coalition.targetFactionId).score, 0) / coalition.memberFactionIds.length;
+    const accept = legalCommands.find((command): command is Extract<GameCommand, { type: "respondAntiHegemonyRenewal" }> =>
+      command.type === "respondAntiHegemonyRenewal" && command.renewalId === renewal.renewalId && command.response === "accept");
+    if (accept !== undefined && threat >= ANTI_HEGEMONY_CONFIG.aiRenewalThreshold) return accept;
+    const reject = legalCommands.find((command): command is Extract<GameCommand, { type: "respondAntiHegemonyRenewal" }> =>
+      command.type === "respondAntiHegemonyRenewal" && command.renewalId === renewal.renewalId && command.response === "reject");
+    if (reject !== undefined) return reject;
+  }
+  for (const invite of legalCommands) {
+    if (invite.type !== "inviteAntiHegemony") continue;
+    const preview = previewAntiHegemonyInvitation(state, factionId, invite.inviteeFactionId, invite.targetFactionId);
+    if (preview.available && preview.acceptanceScore >= ANTI_HEGEMONY_CONFIG.aiAcceptanceThreshold) return invite;
+  }
+  for (const renew of legalCommands) {
+    if (renew.type !== "proposeAntiHegemonyRenewal") continue;
+    const coalition = activeAntiHegemonyCoalitionForTarget(state, (state.antiHegemonyCoalitions ?? [])
+      .find((item) => item.coalitionId === renew.coalitionId)?.targetFactionId ?? factionId);
+    if (coalition !== undefined && coalition.memberFactionIds.reduce((sum, memberId) =>
+      sum + evaluateFactionThreat(state, memberId, coalition.targetFactionId).score, 0) / coalition.memberFactionIds.length
+      >= ANTI_HEGEMONY_CONFIG.aiRenewalThreshold) return renew;
+  }
+  const membership = (state.antiHegemonyCoalitions ?? []).find((item) => item.status === "active"
+    && item.memberFactionIds.includes(factionId));
+  if (membership !== undefined && evaluateFactionThreat(state, factionId, membership.targetFactionId).score < 50) {
+    return legalCommands.find((command): command is Extract<GameCommand, { type: "leaveAntiHegemonyCoalition" }> =>
+      command.type === "leaveAntiHegemonyCoalition" && command.coalitionId === membership.coalitionId) ?? null;
   }
   return null;
 }

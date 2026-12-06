@@ -8,6 +8,7 @@ import { clamp } from "./numbers.js";
 import { pairKey, relationBetween } from "./relations.js";
 import { nextInt } from "./rng.js";
 import { isCoercionNonAggressionActive } from "./coercion-contracts.js";
+import { isAntiHegemonyNonAggressionActive } from "./anti-hegemony-contracts.js";
 
 export const DIPLOMACY_COST = 200;
 const TRUCE_DURATION_MONTHS = 6;
@@ -207,6 +208,7 @@ export function canDeclareHostility(state: GameState, factionId: FactionId, targ
   return factionId !== targetFactionId && state.factions[factionId]?.capitalCityId != null
     && state.factions[targetFactionId]?.capitalCityId != null
     && !isCoercionNonAggressionActive(state, factionId, targetFactionId)
+    && !isAntiHegemonyNonAggressionActive(state, factionId, targetFactionId)
     && (current === undefined || (current.status === "neutral" && current.expiresAtMonth === null));
 }
 
@@ -263,6 +265,9 @@ export function breakAlliance(
   }
   if (relationBetween(state.diplomacy, faction.id, targetFactionId) !== "allied") {
     return reject({ code: "diplomacy-objective-unavailable", factionId: faction.id, targetFactionId, objective: "alliance" });
+  }
+  if (isAntiHegemonyNonAggressionActive(state, faction.id, targetFactionId)) {
+    return reject({ code: "anti-hegemony-contract-unavailable", reason: "relationship" });
   }
   if (faction.gold < DIPLOMACY_COST) {
     return reject({ code: "insufficient-gold", required: DIPLOMACY_COST, available: faction.gold });

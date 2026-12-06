@@ -563,6 +563,7 @@ test("browser restoration and MCP audit preserve both recorded decision rules ve
   const { scenario: realm, source } = (await readCampaignCatalog()).get("scen_guandu_realm_200");
   const browser = await createBrowserSession(realm, source, 809, "fac_cao");
   assert.equal(browser.replay.nestedCommandRulesVersion, 1);
+  assert.equal(browser.replay.antiHegemonyRulesVersion, 1);
   const { prisonerLoyaltyRulesVersion, simulationModelingRulesVersion, nestedCommandRulesVersion, ...oldReplay } = browser.replay;
   const initial = oldReplay.snapshots[0];
   const order = {
@@ -602,8 +603,22 @@ test("browser restoration and MCP audit preserve both recorded decision rules ve
     const document = { ...replay, commands: recorded, snapshots, domainEvents };
     const restored = await restoreBrowserSession(realm, source, document);
     assert.deepEqual(restored?.state, state);
+    assert.equal(restored?.state.antiHegemonyRulesVersion, 1);
     await auditBrowserReplay(document);
   }
+
+  const legacy = structuredClone(browser.replay);
+  delete legacy.antiHegemonyRulesVersion;
+  for (const snapshot of legacy.snapshots) {
+    delete snapshot.state.antiHegemonyRulesVersion;
+    delete snapshot.state.antiHegemonyInvitations;
+    delete snapshot.state.antiHegemonyCoalitions;
+    delete snapshot.state.antiHegemonyRenewals;
+    delete snapshot.state.antiHegemonyCooldowns;
+  }
+  const restoredLegacy = await restoreBrowserSession(realm, source, legacy);
+  assert.equal(restoredLegacy?.state.antiHegemonyRulesVersion, undefined);
+  await auditBrowserReplay(legacy);
 });
 
 test("manual formation can retreat with the quoted losses or delegate the remaining battle", async () => {

@@ -133,6 +133,11 @@ function involvesFaction(event: DomainEvent, factionId: FactionId, before?: Game
     && (battle.attackerFactionId === factionId || battle.defenderFactionId === factionId))) return true;
   if ("factionId" in event && event.factionId === factionId) return true;
   if ("targetFactionId" in event && event.targetFactionId === factionId) return true;
+  if ("factionId" in event && event.factionId === factionId) return true;
+  if ("proposerFactionId" in event && event.proposerFactionId === factionId) return true;
+  if ("inviteeFactionId" in event && event.inviteeFactionId === factionId) return true;
+  if ("leaderFactionId" in event && event.leaderFactionId === factionId) return true;
+  if ("requiredFactionIds" in event && event.requiredFactionIds.includes(factionId)) return true;
   if ("attackerFactionId" in event && (event.attackerFactionId === factionId || event.defenderFactionId === factionId)) return true;
   if ("winnerFactionId" in event && event.winnerFactionId === factionId) return true;
   if (event.type === "battleResolved" && event.loserFactionId === factionId) return true;
@@ -311,6 +316,39 @@ export function summarizeDomainEvent(
     const transferred = [event.goldTransferred > 0 ? `금 ${formatNumber(event.goldTransferred)}` : "",
       event.foodTransferred > 0 ? `군량 ${formatNumber(event.foodTransferred)}` : ""].filter(Boolean).join(" · ");
     return `${factionName(event.targetFactionId)} → ${factionName(event.proposerFactionId)} 평화 합병 · 도시 ${event.cityIds.length}곳 · 병력 ${formatNumber(event.troopsTransferred)}명 · 장수 ${event.generalsRetained}명${transferred === "" ? "" : ` · ${transferred}`}${event.supportDebtInherited > 0 ? ` · 지원 채무 승계 ${formatNumber(event.supportDebtInherited)}` : ""}${event.supportDebtExtinguished > 0 ? ` · 양자 채무 소멸 ${formatNumber(event.supportDebtExtinguished)}` : ""}`;
+  }
+  if (event.type === "antiHegemonyInvitationSent") {
+    return `${factionName(event.proposerFactionId)} → ${factionName(event.inviteeFactionId)} 반패권 연합 초대 · ${factionName(event.targetFactionId)} 견제 · ${formatAbsoluteMonth(event.responseDueMonth)}까지 응답`;
+  }
+  if (event.type === "antiHegemonyInvitationAccepted") {
+    return `${factionName(event.inviteeFactionId)} · ${factionName(event.targetFactionId)} 견제 연합 ${event.formed ? "결성" : "가입"} · ${formatAbsoluteMonth(event.expiresAtMonth)}까지`;
+  }
+  if (event.type === "antiHegemonyInvitationRejected") {
+    return `${factionName(event.inviteeFactionId)} · ${factionName(event.proposerFactionId)}의 연합 초대 거절`;
+  }
+  if (event.type === "antiHegemonyInvitationExpired") {
+    return `반패권 연합 초대 만료 · ${factionName(event.proposerFactionId)} → ${factionName(event.inviteeFactionId)}`;
+  }
+  if (event.type === "antiHegemonyMemberLeft") {
+    return `${factionName(event.factionId)} 연합 탈퇴 · ${event.dissolved ? "연합 해산" : `새 맹주 ${factionName(event.leaderFactionId)}`}`;
+  }
+  if (event.type === "antiHegemonyCoalitionClosed") {
+    const reason = event.reason === "expired" ? "기간 만료"
+      : event.reason === "leader-eliminated" ? "맹주 멸망"
+        : event.reason === "target-eliminated" ? "대상 멸망" : "회원 부족";
+    return `${factionName(event.targetFactionId)} 견제 연합 종료 · ${reason}`;
+  }
+  if (event.type === "antiHegemonyRenewalProposed") {
+    return `${factionName(event.proposerFactionId)} 연합 기간 갱신 제안 · ${formatAbsoluteMonth(event.responseDueMonth)}까지 회원 동의`;
+  }
+  if (event.type === "antiHegemonyRenewalAccepted") {
+    return `반패권 연합 갱신 · ${formatAbsoluteMonth(event.expiresAtMonth)}까지`;
+  }
+  if (event.type === "antiHegemonyRenewalRejected") {
+    return `${factionName(event.factionId)} 연합 갱신 거절`;
+  }
+  if (event.type === "antiHegemonyRenewalExpired") {
+    return `반패권 연합 갱신 응답 만료`;
   }
   if (event.type === "supportRequested") {
     const requested = [event.gold > 0 ? `금 ${formatNumber(event.gold)}` : "", event.food > 0 ? `군량 ${formatNumber(event.food)}` : ""]
