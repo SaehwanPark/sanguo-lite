@@ -15,7 +15,7 @@
 
 - **보존 원칙**: 위 P5 FAIL 판정과 원시 기록은 수정·삭제하지 않고 당시 기록으로 보존한다.
 - **결함 경로**: 당시 `scripts/audit-advisor-balance.mjs`는 월중(`afterMonthKey === beforeMonthKey`)에 `state.phase === "ended"`가 되면 `completedTurns`가 증가하지 않아 `snapshots.at(-1)?.turn !== completedTurns` 조건이 `false`가 되었고, 마지막 종료 상태 스냅샷을 누락했다. 이로 인해 96개월 비교(`comparison`)가 직전 월 `ongoing` 스냅샷을 읽어 96개월 통일률·생존률·목표 밴드·Loss·정체·개입/성향 비교 지표를 왜곡할 수 있었다(최종 `outcome`/도시 수 직접 집계는 영향 없음).
-- **수정 및 후속**: `#161-B1`에서 월중 종료 시점(`completedTurns + 1`, `endedMidMonth`)과 동일 월 상태 정렬·흡수 상태·정체 상한을 수정하고 회귀 테스트를 추가했다. 현행 출시 설정 기준의 MCP 재검증 결과는 `#161-B3`에서 별도 기록으로 연결한다.
+- **수정 및 후속**: `#161-B1`에서 월중 종료 시점(`completedTurns + 1`, `endedMidMonth`)과 동일 월 상태 정렬·흡수 상태·정체 상한을 수정하고 회귀 테스트를 추가했다. 현행 출시 설정 기준의 MCP 재검증 및 정오표 영향은 [현행 설정 MCP 기준선 및 교착 원인 진단](../../../docs/simulation-audit/post-p5-baseline-and-diagnosis.md)에 기록했다.
 
 ## 단계별 재현 자료
 
