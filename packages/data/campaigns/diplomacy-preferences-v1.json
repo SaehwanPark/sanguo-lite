@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "scenarios": {
+    "scen_coalition_realm_190": {
+      "fac_dong": ["expansion", "opportunism"],
+      "fac_yuan": ["expansion", "legitimacy"],
+      "fac_cao": ["expansion", "opportunism"],
+      "fac_yuan_shu": ["expansion", "legitimacy"],
+      "fac_liu_biao": ["statusQuo", "legitimacy"],
+      "fac_han_fu": ["statusQuo"],
+      "fac_gongsun_zan": ["expansion", "opportunism"],
+      "fac_gongsun_du": ["statusQuo", "opportunism"],
+      "fac_liu_yan": ["statusQuo", "legitimacy"],
+      "fac_ma": ["statusQuo", "opportunism"],
+      "fac_tao_qian": ["statusQuo", "legitimacy"],
+      "fac_kong": ["statusQuo", "legitimacy"],
+      "fac_sun_jian": ["expansion", "legitimacy"],
+      "fac_liu_yao": ["statusQuo"]
+    },
+    "scen_guandu_realm_200": {
+      "fac_cao": ["legitimacy", "opportunism"],
+      "fac_yuan": ["expansion", "legitimacy"],
+      "fac_sun_ce": ["expansion", "opportunism"],
+      "fac_liu_biao": ["statusQuo", "legitimacy"],
+      "fac_liu_zhang": ["statusQuo", "legitimacy"],
+      "fac_ma": ["statusQuo", "opportunism"],
+      "fac_liu_bei": ["legitimacy", "opportunism"],
+      "fac_zhang_lu": ["statusQuo", "legitimacy"],
+      "fac_gongsun_du": ["statusQuo", "opportunism"]
+    },
+    "scen_red_cliffs_realm_208": {
+      "fac_cao": ["expansion", "legitimacy"],
+      "fac_sun_quan": ["legitimacy", "opportunism"],
+      "fac_liu_bei": ["legitimacy", "opportunism"],
+      "fac_liu_zhang": ["statusQuo", "legitimacy"],
+      "fac_zhang_lu": ["statusQuo"],
+      "fac_ma": ["statusQuo", "opportunism"],
+      "fac_gongsun_kang": ["statusQuo", "opportunism"],
+      "fac_han_xuan": ["statusQuo"]
+    }
+  }
+}

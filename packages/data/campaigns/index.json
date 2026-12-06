@@ -12,7 +12,8 @@
       "cityEvents": "events-v1.json",
       "cityActions": "ap5",
       "advisorStyles": "styles-v1",
-      "advisorCourt": "court-v1"
+      "advisorCourt": "court-v1",
+      "diplomaticPreferences": "diplomacy-preferences-v1.json"
     },
     {
       "placement": "coalition-realm-190.json",
@@ -25,7 +26,8 @@
       "cityEvents": "events-v1.json",
       "cityActions": "ap5",
       "advisorStyles": "styles-v1",
-      "advisorCourt": "court-v1"
+      "advisorCourt": "court-v1",
+      "diplomaticPreferences": "diplomacy-preferences-v1.json"
     },
     {
       "placement": "red-cliffs-realm-208.json",
@@ -38,7 +40,8 @@
       "cityEvents": "events-v1.json",
       "cityActions": "ap5",
       "advisorStyles": "styles-v1",
-      "advisorCourt": "court-v1"
+      "advisorCourt": "court-v1",
+      "diplomaticPreferences": "diplomacy-preferences-v1.json"
     }
   ]
 }

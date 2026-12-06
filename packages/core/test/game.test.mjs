@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createRng, nextInt } from "../../../dist/packages/core/src/rng.js";
-import { beginMonthClose, nextMonthCommand, planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
+import { beginMonthClose, diplomacyPreferenceScore, nextMonthCommand, planAutomaticActions, planAutomaticBattleActions } from "../../../dist/packages/core/src/automation.js";
 import {
   REWARD_GENERAL_GOLD,
   cityEconomicReasonTags,
@@ -366,6 +366,31 @@ test("automatic diplomacy waits three full months before retrying the same offer
     factionId: "fac_yuan",
     command: { type: "negotiate", targetFactionId: "fac_extra", objective: "truce" },
   });
+});
+
+test("stable diplomatic preferences softly rank legal AI offers without changing neutral legacy states", () => {
+  const initial = createInitialState(scenario, "fac_cao");
+  const cities = Object.fromEntries(Object.entries(initial.cities).map(([id, city]) => [id, {
+    ...city,
+    troops: city.factionId === "fac_cao" ? 15_000 : 5_000,
+  }]));
+  const base = { ...initial, cities };
+  const hostility = { type: "declareHostility", targetFactionId: "fac_yuan" };
+  const alliance = { type: "negotiate", targetFactionId: "fac_yuan", objective: "alliance" };
+  const withPreference = (preferences, targetReputation = 60) => ({
+    ...base,
+    factions: {
+      ...base.factions,
+      fac_cao: { ...base.factions.fac_cao, diplomaticPreferences: preferences },
+      fac_yuan: { ...base.factions.fac_yuan, reputation: targetReputation },
+    },
+  });
+
+  assert.equal(diplomacyPreferenceScore(base, "fac_cao", hostility), 0);
+  assert.equal(diplomacyPreferenceScore(withPreference(["expansion"]), "fac_cao", hostility), 8);
+  assert.equal(diplomacyPreferenceScore(withPreference(["statusQuo"]), "fac_cao", hostility), -9);
+  assert.equal(diplomacyPreferenceScore(withPreference(["opportunism"]), "fac_cao", hostility), 7);
+  assert.equal(diplomacyPreferenceScore(withPreference(["legitimacy"], 90), "fac_cao", alliance), 7);
 });
 
 test("breaking an alliance spends one diplomacy action and restores legal sorties", () => {

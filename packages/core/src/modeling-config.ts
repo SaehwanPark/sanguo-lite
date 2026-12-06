@@ -187,6 +187,22 @@ export const MODELING_CONFIG = {
       diplomacySuccessPerPoint: 0.4,
       lowReputationIntentThreshold: 40,
     },
+    preferences: {
+      /** Soft preference scores applied only after candidate legality has been established. */
+      scoreByPreference: {
+        expansion: { hostility: 8, breakAlliance: 3, alliance: -3, truce: -2 },
+        statusQuo: { hostility: -9, breakAlliance: -7, alliance: 5, truce: 6 },
+        legitimacy: { hostility: -5, breakAlliance: -6, alliance: 5, truce: 4 },
+        opportunism: { hostility: 1, breakAlliance: 0, alliance: 1, truce: 0 },
+      },
+      maxScoreAdjustment: 12,
+      /** Opportunists more strongly consider hostile openings when their army is larger. */
+      opportunityStrengthRatioPerPoint: 6,
+      maxOpportunityStrengthBonus: 6,
+      /** A legitimacy preference favors treaty partners with a stronger reputation. */
+      partnerReputationDivisor: 15,
+      maxPartnerReputationBonus: 3,
+    },
   },
   friction: {
     baseHalfWidth: 0.18,
