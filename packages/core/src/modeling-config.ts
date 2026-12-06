@@ -194,6 +194,28 @@ export const MODELING_CONFIG = {
         preferenceScores: { expansion: -18, statusQuo: 8, legitimacy: 6, opportunism: 8 },
       },
     },
+    annexation: {
+      /** Candidate threshold is a starting hypothesis, not an automatic acceptance rule. */
+      minimumPowerRatio: 5,
+      offerExpiresAfterMonths: 2,
+      pairCooldownMonths: 6,
+      aiAcceptanceThreshold: 66,
+      aiPriorityBase: 42,
+      aiPriorityPerAcceptancePoint: 0.45,
+      aggressionOnSuccess: 1,
+      acceptance: {
+        baseScore: 30,
+        powerRatioBonusPerPoint: 4,
+        isolationBonus: 14,
+        externalAlliancePenalty: 18,
+        acceptedSupportPenalty: 16,
+        safeRelationshipBonus: 8,
+        hostileRelationshipPenalty: 18,
+        retainedGeneralsBonus: 12,
+        proposerReputationPerPoint: 0.35,
+        preferenceScores: { expansion: -16, statusQuo: -4, legitimacy: 10, opportunism: 12 },
+      },
+    },
     reputation: {
       min: 0,
       max: 100,

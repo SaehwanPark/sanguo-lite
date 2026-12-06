@@ -1,0 +1,585 @@
+{
+  "formatVersion": 1,
+  "title": "P3B-2 peaceful annexation MCP audit",
+  "applicationVersion": "1.46.0",
+  "cli": "node scripts/audit-p3b2-annexation.mjs --seed-start=14400 --seed-count=3 --verify-replay",
+  "ruleContract": {
+    "minimumCandidatePowerRatio": 5,
+    "offerExpiresAfterMonths": 2,
+    "pairCooldownMonths": 6,
+    "aiAcceptanceThreshold": 66,
+    "debtMigration": "Rewrite target debtor/creditor IDs to the annexer, aggregate same-direction pairs, and extinguish self-debt without a resource transfer."
+  },
+  "summary": {
+    "runs": 18,
+    "accepted": 9,
+    "rejected": 6,
+    "cancelled": 3,
+    "replayAuditsPassed": 18
+  },
+  "deterministicRepeat": {
+    "scenarioId": "scen_coalition_realm_190",
+    "seed": 14400,
+    "replaySha256": "ca5c885a7eeb524b840f54ac40adcd17a3daf322e3c532b1fe45299049805695",
+    "matches": true
+  },
+  "cases": [
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_kong",
+      "context": "isolated single-city target accepts at just above the 5x candidate threshold",
+      "expectedResponse": "accepted",
+      "seed": 14400,
+      "powerRatio": 5.266666666666667,
+      "acceptanceScore": 71,
+      "response": "accepted",
+      "acceptedAtMonth": 2282,
+      "responseEvent": {
+        "type": "annexationAccepted",
+        "offerId": "annexation-fac_cao-fac_kong-2282",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_kong",
+        "capitalCityId": "city_beihai",
+        "cityIds": [
+          "city_beihai"
+        ],
+        "goldTransferred": 3444,
+        "foodTransferred": 13192,
+        "troopsTransferred": 6305,
+        "generalsRetained": 1,
+        "captivesTransferred": 0,
+        "supportDebtInherited": 0,
+        "supportDebtExtinguished": 0
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 25
+      },
+      "replayCommands": 25,
+      "replaySha256": "ca5c885a7eeb524b840f54ac40adcd17a3daf322e3c532b1fe45299049805695",
+      "replayFile": "replays/scen_coalition_realm_190-seed-14400-fac_cao-fac_kong.json.gz"
+    },
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_kong",
+      "context": "isolated single-city target accepts at just above the 5x candidate threshold",
+      "expectedResponse": "accepted",
+      "seed": 14401,
+      "powerRatio": 5.266666666666667,
+      "acceptanceScore": 71,
+      "response": "accepted",
+      "acceptedAtMonth": 2282,
+      "responseEvent": {
+        "type": "annexationAccepted",
+        "offerId": "annexation-fac_cao-fac_kong-2282",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_kong",
+        "capitalCityId": "city_beihai",
+        "cityIds": [
+          "city_beihai"
+        ],
+        "goldTransferred": 3444,
+        "foodTransferred": 13192,
+        "troopsTransferred": 6305,
+        "generalsRetained": 1,
+        "captivesTransferred": 0,
+        "supportDebtInherited": 0,
+        "supportDebtExtinguished": 0
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 25
+      },
+      "replayCommands": 25,
+      "replaySha256": "71be94eab107887a19b58139f92c804d4fc393c982a75a3e8850ade7d0ff0ac2",
+      "replayFile": "replays/scen_coalition_realm_190-seed-14401-fac_cao-fac_kong.json.gz"
+    },
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_kong",
+      "context": "isolated single-city target accepts at just above the 5x candidate threshold",
+      "expectedResponse": "accepted",
+      "seed": 14402,
+      "powerRatio": 5.266666666666667,
+      "acceptanceScore": 71,
+      "response": "accepted",
+      "acceptedAtMonth": 2282,
+      "responseEvent": {
+        "type": "annexationAccepted",
+        "offerId": "annexation-fac_cao-fac_kong-2282",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_kong",
+        "capitalCityId": "city_beihai",
+        "cityIds": [
+          "city_beihai"
+        ],
+        "goldTransferred": 3444,
+        "foodTransferred": 13192,
+        "troopsTransferred": 6305,
+        "generalsRetained": 1,
+        "captivesTransferred": 0,
+        "supportDebtInherited": 0,
+        "supportDebtExtinguished": 0
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 25
+      },
+      "replayCommands": 25,
+      "replaySha256": "8da63f1ef3f7366d28c71355fbdb31c0ed06ae542c7ae9d2b29b84ec05b18d29",
+      "replayFile": "replays/scen_coalition_realm_190-seed-14402-fac_cao-fac_kong.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "very weak isolated target in the Guandu realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14400,
+      "powerRatio": 10,
+      "acceptanceScore": 92,
+      "response": "accepted",
+      "acceptedAtMonth": 2401,
+      "responseEvent": {
+        "type": "annexationAccepted",
+        "offerId": "annexation-fac_cao-fac_gongsun_du-2401",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_gongsun_du",
+        "capitalCityId": "city_yangping",
+        "cityIds": [
+          "city_yangping"
+        ],
+        "goldTransferred": 2813,
+        "foodTransferred": 9118,
+        "troopsTransferred": 9700,
+        "generalsRetained": 2,
+        "captivesTransferred": 0,
+        "supportDebtInherited": 0,
+        "supportDebtExtinguished": 0
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 220
+      },
+      "replayCommands": 220,
+      "replaySha256": "cb9f8477e4e8240584f447b463dff175f578884866a47bd8b4d1dbde34b2d848",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14400-fac_cao-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "very weak isolated target in the Guandu realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14401,
+      "powerRatio": 10,
+      "acceptanceScore": 92,
+      "response": "accepted",
+      "acceptedAtMonth": 2401,
+      "responseEvent": {
+        "type": "annexationAccepted",
+        "offerId": "annexation-fac_cao-fac_gongsun_du-2401",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_gongsun_du",
+        "capitalCityId": "city_yangping",
+        "cityIds": [
+          "city_yangping"
+        ],
+        "goldTransferred": 2813,
+        "foodTransferred": 9118,
+        "troopsTransferred": 9700,
+        "generalsRetained": 2,
+        "captivesTransferred": 0,
+        "supportDebtInherited": 0,
+        "supportDebtExtinguished": 0
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 217
+      },
+      "replayCommands": 217,
+      "replaySha256": "ebba7fd535486657cddc80a1010fc9eb8e474721c1a08f69a7272c68ad764bbf",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14401-fac_cao-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "very weak isolated target in the Guandu realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14402,
+      "powerRatio": 10,
+      "acceptanceScore": 92,
+      "response": "accepted",
+      "acceptedAtMonth": 2401,
+      "responseEvent": {
+        "type": "annexationAccepted",
+        "offerId": "annexation-fac_cao-fac_gongsun_du-2401",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_gongsun_du",
+        "capitalCityId": "city_yangping",
+        "cityIds": [
+          "city_yangping"
+        ],
+        "goldTransferred": 2813,
+        "foodTransferred": 9118,
+        "troopsTransferred": 9700,
+        "generalsRetained": 2,
+        "captivesTransferred": 0,
+        "supportDebtInherited": 0,
+        "supportDebtExtinguished": 0
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 220
+      },
+      "replayCommands": 220,
+      "replaySha256": "4fda9ee616fd5548238fcd78cad85a9e518f2aed737ed9e9f6d2372e88dcf20a",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14402-fac_cao-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_gongsun_kang",
+      "context": "very weak isolated target in the Red Cliffs realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14400,
+      "powerRatio": 20,
+      "acceptanceScore": 100,
+      "response": "accepted",
+      "acceptedAtMonth": 2505,
+      "responseEvent": {
+        "type": "annexationAccepted",
+        "offerId": "annexation-fac_cao-fac_gongsun_kang-2505",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_gongsun_kang",
+        "capitalCityId": "city_yangping",
+        "cityIds": [
+          "city_yangping"
+        ],
+        "goldTransferred": 3444,
+        "foodTransferred": 12028,
+        "troopsTransferred": 10185,
+        "generalsRetained": 1,
+        "captivesTransferred": 0,
+        "supportDebtInherited": 0,
+        "supportDebtExtinguished": 0
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 269
+      },
+      "replayCommands": 269,
+      "replaySha256": "5b2be76425ebd787d70f3405a48829ded746022e516aa18fad6cfd8e57988ee8",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14400-fac_cao-fac_gongsun_kang.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_gongsun_kang",
+      "context": "very weak isolated target in the Red Cliffs realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14401,
+      "powerRatio": 20,
+      "acceptanceScore": 100,
+      "response": "accepted",
+      "acceptedAtMonth": 2505,
+      "responseEvent": {
+        "type": "annexationAccepted",
+        "offerId": "annexation-fac_cao-fac_gongsun_kang-2505",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_gongsun_kang",
+        "capitalCityId": "city_yangping",
+        "cityIds": [
+          "city_yangping"
+        ],
+        "goldTransferred": 3444,
+        "foodTransferred": 12028,
+        "troopsTransferred": 10185,
+        "generalsRetained": 1,
+        "captivesTransferred": 0,
+        "supportDebtInherited": 0,
+        "supportDebtExtinguished": 0
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 269
+      },
+      "replayCommands": 269,
+      "replaySha256": "f9e5836f5e38c83e87e5ae62fe22656c3e667314ebb21ad078ffddc96c009823",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14401-fac_cao-fac_gongsun_kang.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_gongsun_kang",
+      "context": "very weak isolated target in the Red Cliffs realm campaign",
+      "expectedResponse": "accepted",
+      "seed": 14402,
+      "powerRatio": 20,
+      "acceptanceScore": 100,
+      "response": "accepted",
+      "acceptedAtMonth": 2505,
+      "responseEvent": {
+        "type": "annexationAccepted",
+        "offerId": "annexation-fac_cao-fac_gongsun_kang-2505",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_gongsun_kang",
+        "capitalCityId": "city_yangping",
+        "cityIds": [
+          "city_yangping"
+        ],
+        "goldTransferred": 3444,
+        "foodTransferred": 12028,
+        "troopsTransferred": 10185,
+        "generalsRetained": 1,
+        "captivesTransferred": 0,
+        "supportDebtInherited": 0,
+        "supportDebtExtinguished": 0
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 269
+      },
+      "replayCommands": 269,
+      "replaySha256": "fdb5fe58a2769de793d18f7632779ef6938dafcda4c60daf24a0c77ceedd0cb5",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14402-fac_cao-fac_gongsun_kang.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_yuan",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "the target is eliminated by another AI faction before it can respond",
+      "expectedResponse": "cancelled",
+      "seed": 14400,
+      "powerRatio": 5.6,
+      "acceptanceScore": 48,
+      "response": "cancelled",
+      "acceptedAtMonth": null,
+      "responseEvent": {
+        "type": "annexationCancelled",
+        "offerId": "annexation-fac_yuan-fac_gongsun_du-2401",
+        "proposerFactionId": "fac_yuan",
+        "targetFactionId": "fac_gongsun_du",
+        "reason": "faction-eliminated"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 140
+      },
+      "replayCommands": 140,
+      "replaySha256": "92aa27a372213a583e9cc434bb5325cbd3baafe6b0c0c616450471000f1b6e28",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14400-fac_yuan-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_yuan",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "the target is eliminated by another AI faction before it can respond",
+      "expectedResponse": "cancelled",
+      "seed": 14401,
+      "powerRatio": 5.6,
+      "acceptanceScore": 48,
+      "response": "cancelled",
+      "acceptedAtMonth": null,
+      "responseEvent": {
+        "type": "annexationCancelled",
+        "offerId": "annexation-fac_yuan-fac_gongsun_du-2401",
+        "proposerFactionId": "fac_yuan",
+        "targetFactionId": "fac_gongsun_du",
+        "reason": "faction-eliminated"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 140
+      },
+      "replayCommands": 140,
+      "replaySha256": "2b44ec51b37b2afba4e4c2d013dcd6f13aa9bdf386b6b24c3339308d7a1ef261",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14401-fac_yuan-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_yuan",
+      "targetFactionId": "fac_gongsun_du",
+      "context": "the target is eliminated by another AI faction before it can respond",
+      "expectedResponse": "cancelled",
+      "seed": 14402,
+      "powerRatio": 5.6,
+      "acceptanceScore": 48,
+      "response": "cancelled",
+      "acceptedAtMonth": null,
+      "responseEvent": {
+        "type": "annexationCancelled",
+        "offerId": "annexation-fac_yuan-fac_gongsun_du-2401",
+        "proposerFactionId": "fac_yuan",
+        "targetFactionId": "fac_gongsun_du",
+        "reason": "faction-eliminated"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 140
+      },
+      "replayCommands": 140,
+      "replaySha256": "6883a30a627f77635ceb6773795a68b715d21317d9deb246636634c2830eafc6",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14402-fac_yuan-fac_gongsun_du.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_liu_bei",
+      "context": "eligible power ratio but the target's diplomatic evaluation remains below threshold",
+      "expectedResponse": "rejected",
+      "seed": 14400,
+      "powerRatio": 5.555555555555555,
+      "acceptanceScore": 62,
+      "response": "rejected",
+      "acceptedAtMonth": null,
+      "responseEvent": {
+        "type": "annexationRejected",
+        "offerId": "annexation-fac_cao-fac_liu_bei-2401",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_liu_bei"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 221
+      },
+      "replayCommands": 221,
+      "replaySha256": "29b553288dd7122a26787b7d77830c4d8184cf361ca4cda610c2d72ac379b783",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14400-fac_cao-fac_liu_bei.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_liu_bei",
+      "context": "eligible power ratio but the target's diplomatic evaluation remains below threshold",
+      "expectedResponse": "rejected",
+      "seed": 14401,
+      "powerRatio": 5.555555555555555,
+      "acceptanceScore": 62,
+      "response": "rejected",
+      "acceptedAtMonth": null,
+      "responseEvent": {
+        "type": "annexationRejected",
+        "offerId": "annexation-fac_cao-fac_liu_bei-2401",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_liu_bei"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 220
+      },
+      "replayCommands": 220,
+      "replaySha256": "f50805c18c3f29ea6f9a5a04ceb28de0ec91972df47b15552514a4f594a0beac",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14401-fac_cao-fac_liu_bei.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_liu_bei",
+      "context": "eligible power ratio but the target's diplomatic evaluation remains below threshold",
+      "expectedResponse": "rejected",
+      "seed": 14402,
+      "powerRatio": 5.555555555555555,
+      "acceptanceScore": 62,
+      "response": "rejected",
+      "acceptedAtMonth": null,
+      "responseEvent": {
+        "type": "annexationRejected",
+        "offerId": "annexation-fac_cao-fac_liu_bei-2401",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_liu_bei"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 221
+      },
+      "replayCommands": 221,
+      "replaySha256": "dec9b1b58a4b33469c7d3a23e48fcdf3fa99f6a3c13d6b2abfcaee4133e94c0a",
+      "replayFile": "replays/scen_guandu_realm_200-seed-14402-fac_cao-fac_liu_bei.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_han_xuan",
+      "context": "eligible power ratio but a conservative target does not accept annexation",
+      "expectedResponse": "rejected",
+      "seed": 14400,
+      "powerRatio": 6.666666666666667,
+      "acceptanceScore": 41,
+      "response": "rejected",
+      "acceptedAtMonth": null,
+      "responseEvent": {
+        "type": "annexationRejected",
+        "offerId": "annexation-fac_cao-fac_han_xuan-2505",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_han_xuan"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 271
+      },
+      "replayCommands": 271,
+      "replaySha256": "fd9033b31e10c81303aa8e9ac97ab2554415c953e29bef2745296b1801952c29",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14400-fac_cao-fac_han_xuan.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_han_xuan",
+      "context": "eligible power ratio but a conservative target does not accept annexation",
+      "expectedResponse": "rejected",
+      "seed": 14401,
+      "powerRatio": 6.666666666666667,
+      "acceptanceScore": 41,
+      "response": "rejected",
+      "acceptedAtMonth": null,
+      "responseEvent": {
+        "type": "annexationRejected",
+        "offerId": "annexation-fac_cao-fac_han_xuan-2505",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_han_xuan"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 271
+      },
+      "replayCommands": 271,
+      "replaySha256": "f847fad9c6cc6a05655967c41a9d9b181cfc9584c1e3e15568d44f8bf31c801b",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14401-fac_cao-fac_han_xuan.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "proposerFactionId": "fac_cao",
+      "targetFactionId": "fac_han_xuan",
+      "context": "eligible power ratio but a conservative target does not accept annexation",
+      "expectedResponse": "rejected",
+      "seed": 14402,
+      "powerRatio": 6.666666666666667,
+      "acceptanceScore": 41,
+      "response": "rejected",
+      "acceptedAtMonth": null,
+      "responseEvent": {
+        "type": "annexationRejected",
+        "offerId": "annexation-fac_cao-fac_han_xuan-2505",
+        "proposerFactionId": "fac_cao",
+        "targetFactionId": "fac_han_xuan"
+      },
+      "replayAudit": {
+        "matches": true,
+        "commandsReplayed": 271
+      },
+      "replayCommands": 271,
+      "replaySha256": "1fc0b2f7b31773d5bf942d705bdbebd259e1f0160e17429d7f888c79ac228911",
+      "replayFile": "replays/scen_red_cliffs_realm_208-seed-14402-fac_cao-fac_han_xuan.json.gz"
+    }
+  ],
+  "limitations": [
+    "The audit submits one scripted proposal per case; it measures contract response and replay integrity, not organic proposal frequency or campaign balance.",
+    "Seed variation changes campaign RNG and subsequent AI actions; candidate eligibility and the initial score use the same starting scenario for each case.",
+    "The scripted scenarios do not exercise every corrupted-reference guard; those guards have focused core tests."
+  ]
+}

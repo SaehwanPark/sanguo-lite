@@ -6,6 +6,9 @@ import { cancelCooperation, canAcceptCooperation, reconcileCooperationOperations
   requestCooperation, respondCooperation } from "./cooperation-contracts.js";
 import { canAcceptCoercion, coercionHostilityError, previewCoercionOffer, reconcileCoercionOffers,
   requestCoercion, respondCoercion } from "./coercion-contracts.js";
+import { canAcceptAnnexation, previewAnnexationOffer, reconcileAnnexationOffers,
+  requestAnnexation, respondAnnexation } from "./annexation-contracts.js";
+export { annexationAcceptanceScore, previewAnnexationOffer } from "./annexation-contracts.js";
 export { coercionAcceptanceScore, estimatePublicFactionPower, previewCoercionOffer, publicFactionPowerRatio } from "./coercion-contracts.js";
 export { DIPLOMACY_COST, estimateDiplomacySuccessChance, previewNegotiation } from "./diplomacy-commands.js";
 import { getAvailableOwnedCity, reject } from "./command-context.js";
@@ -726,6 +729,12 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
           offerId: `coercion-${faction.id}-${target.id}-${absoluteMonth(state.year, state.month)}`,
           targetFactionId: target.id });
       }
+      if (state.annexationRulesVersion === 1) {
+        const preview = previewAnnexationOffer(state, faction.id, target.id);
+        if (preview.available) commands.push({ type: "requestAnnexation",
+          offerId: `annexation-${faction.id}-${target.id}-${absoluteMonth(state.year, state.month)}`,
+          targetFactionId: target.id });
+      }
       if (faction.gold < DIPLOMACY_COST) continue;
       const relation = relationBetween(state.diplomacy, faction.id, target.id);
       if (realm && canDeclareHostility(state, faction.id, target.id)) {
@@ -760,6 +769,15 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
     commands.push({ type: "respondCoercion", offerId: offer.offerId, response: "reject" });
     if (canAcceptCoercion(state, faction.id, offer.offerId)) {
       commands.push({ type: "respondCoercion", offerId: offer.offerId, response: "accept" });
+    }
+  }
+  for (const offer of state.annexationRulesVersion === 1 ? state.annexationOffers ?? [] : []) {
+    if (offer.targetFactionId !== faction.id || offer.status !== "pending"
+      || absoluteMonth(state.year, state.month) >= offer.responseDueMonth
+      || state.battle !== null || state.pendingEventId !== null || state.pendingDecision != null) continue;
+    commands.push({ type: "respondAnnexation", offerId: offer.offerId, response: "reject" });
+    if (canAcceptAnnexation(state, faction.id, offer.offerId)) {
+      commands.push({ type: "respondAnnexation", offerId: offer.offerId, response: "accept" });
     }
   }
   if (state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId) {
@@ -844,7 +862,7 @@ export function stepGame(
   const rules = resolveRules(options);
   const result = recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules);
   const withMemory = rules.recaptureMemory ? recordRecaptureMemory(state, result) : result;
-  return reconcileCoercionOffers(reconcileCooperationOperations(reconcileSupportContracts(withMemory)));
+  return reconcileAnnexationOffers(reconcileCoercionOffers(reconcileCooperationOperations(reconcileSupportContracts(withMemory))));
 }
 
 /** Returns the same rejection as execution without advancing the caller's state or random stream. */
@@ -986,6 +1004,17 @@ function applyCommand(
     case "respondCoercion": {
       const respond = () => respondCoercion(state, command.offerId, command.response, rng);
       return command.response === "accept" ? applyDiplomaticAction(state, "support", respond) : respond();
+    }
+    case "requestAnnexation":
+      return applyDiplomaticAction(state, "support", () => requestAnnexation(state, command.offerId, command.targetFactionId, rng));
+    case "respondAnnexation": {
+      // Annexation consumes the target capital's remaining action points inside the atomic transfer.
+      const result = respondAnnexation(state, command.offerId, command.response, rng);
+      if (!result.ok || command.response !== "accept") return result;
+      const annexation = result.events.find((event) => event.type === "annexationAccepted");
+      if (annexation?.type !== "annexationAccepted") return result;
+      const end = resolveCampaignEnd(result.nextState, annexation.capitalCityId);
+      return end === null ? result : { ...result, nextState: end.state, events: [...result.events, end.event] };
     }
     case "march":
       return march(state, command, rng, rules);

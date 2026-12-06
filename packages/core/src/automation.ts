@@ -23,7 +23,9 @@ import {
   defaultStrategyPolicy,
   estimateBattleAttackCasualties,
   estimateDiplomacySuccessChance,
+  annexationAcceptanceScore,
   coercionAcceptanceScore,
+  previewAnnexationOffer,
   previewCoercionOffer,
   estimatePrisonerRecruitChance,
   isGeneralActive,
@@ -40,6 +42,7 @@ import type {
   DomainError,
   DiplomacyObjective,
   CityId,
+  AnnexationOffer,
   CoercionOffer,
   FactionActionCommand,
   FactionId,
@@ -278,6 +281,15 @@ export function nextMonthCommand(
       };
     }
     const legal = listLegalCommands(aiState, factionId, siegeRules);
+    const annexationPriority = aiState.annexationRulesVersion === 1
+      ? chooseAiAnnexationPriorityAction(aiState, factionId, legal) : null;
+    if (annexationPriority !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: annexationPriority },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
+          factionIndex, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
+      };
+    }
     const coercionPriority = aiState.coercionRulesVersion === 1
       ? chooseAiCoercionPriorityAction(aiState, factionId, legal) : null;
     if (coercionPriority !== null) {
@@ -1341,6 +1353,20 @@ function chooseAiDiplomacyAction(
           candidates.push({ item: command, score: MODELING_CONFIG.diplomacy.coercion.aiPriorityBase
             + acceptance * MODELING_CONFIG.diplomacy.coercion.aiPriorityPerAcceptancePoint });
         }
+      } else if (command.type === "requestAnnexation") {
+        // The player court exposes actions as advisor decisions, which currently have no
+        // annexation offer choice. Leave this command for direct player control there.
+        if (isCourtPlayer) continue;
+        const preview = previewAnnexationOffer(state, factionId, command.targetFactionId);
+        if (!preview.available || preview.powerRatio === undefined || preview.responseDueMonth === undefined) continue;
+        const offer: AnnexationOffer = { offerId: command.offerId, proposerFactionId: factionId,
+          targetFactionId: command.targetFactionId, powerRatioAtOffer: preview.powerRatio,
+          requestedAtMonth: absoluteMonth(state.year, state.month), responseDueMonth: preview.responseDueMonth, status: "pending" };
+        const acceptance = annexationAcceptanceScore(state, offer);
+        if (acceptance >= MODELING_CONFIG.diplomacy.annexation.aiAcceptanceThreshold) {
+          candidates.push({ item: command, score: MODELING_CONFIG.diplomacy.annexation.aiPriorityBase
+            + acceptance * MODELING_CONFIG.diplomacy.annexation.aiPriorityPerAcceptancePoint });
+        }
       } else if (command.type === "negotiate" && command.objective === "alliance") {
         if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "alliance")) continue;
         if (hostile(state, factionId, command.targetFactionId)) continue;
@@ -1508,6 +1534,24 @@ function chooseAiCoercionPriorityAction(
     && coercionAcceptanceScore(state, offer) >= MODELING_CONFIG.diplomacy.coercion.aiAcceptanceThreshold) return accept;
   return legalCommands.find((command): command is Extract<GameCommand, { type: "respondCoercion" }> =>
     command.type === "respondCoercion" && command.offerId === offer.offerId && command.response === "reject") ?? null;
+}
+
+function chooseAiAnnexationPriorityAction(
+  state: GameState,
+  factionId: FactionId,
+  legalCommands: readonly GameCommand[],
+): FactionActionCommand | null {
+  const offers = [...(state.annexationOffers ?? [])].filter((offer) =>
+    offer.targetFactionId === factionId && offer.status === "pending")
+    .sort((left, right) => left.responseDueMonth - right.responseDueMonth || left.offerId.localeCompare(right.offerId));
+  const offer = offers[0];
+  if (offer === undefined) return null;
+  const accept = legalCommands.find((command): command is Extract<GameCommand, { type: "respondAnnexation" }> =>
+    command.type === "respondAnnexation" && command.offerId === offer.offerId && command.response === "accept");
+  if (accept !== undefined
+    && annexationAcceptanceScore(state, offer) >= MODELING_CONFIG.diplomacy.annexation.aiAcceptanceThreshold) return accept;
+  return legalCommands.find((command): command is Extract<GameCommand, { type: "respondAnnexation" }> =>
+    command.type === "respondAnnexation" && command.offerId === offer.offerId && command.response === "reject") ?? null;
 }
 
 function chooseAiCooperationPriorityAction(

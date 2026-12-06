@@ -1,6 +1,6 @@
 {
   "name": "sanguo-lite",
-  "version": "1.45.0",
+  "version": "1.46.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "audit:p3a-support": "npm run build && node scripts/audit-p3a-support.mjs",
     "audit:p3a-cooperation": "npm run build && node scripts/audit-p3a-cooperation.mjs",
     "audit:p3b1-coercion": "npm run build && node scripts/audit-p3b1-coercion.mjs",
+    "audit:p3b2-annexation": "npm run build && node scripts/audit-p3b2-annexation.mjs",
     "audit:simulations": "npm run build && node scripts/audit-simulations.mjs",
     "audit:diplomacy": "npm run build && node scripts/audit-diplomacy.mjs",
     "audit:advisor-balance": "npm run build && node scripts/audit-advisor-balance.mjs",

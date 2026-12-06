@@ -226,6 +226,22 @@ export interface CoercionOffer {
   readonly closeReason?: "rejected" | "offer-expired" | "agreement-expired" | "faction-eliminated" | "alliance-formed";
 }
 
+export type AnnexationOfferStatus = "pending" | "accepted" | "rejected" | "expired" | "cancelled";
+
+/** A time-limited proposal to peacefully absorb an isolated faction. */
+export interface AnnexationOffer {
+  readonly offerId: string;
+  readonly proposerFactionId: FactionId;
+  readonly targetFactionId: FactionId;
+  readonly powerRatioAtOffer: number;
+  readonly requestedAtMonth: number;
+  readonly responseDueMonth: number;
+  readonly status: AnnexationOfferStatus;
+  readonly acceptedAtMonth?: number;
+  readonly closedAtMonth?: number;
+  readonly closeReason?: "rejected" | "offer-expired" | "faction-eliminated" | "eligibility-lost" | "annexation-accepted";
+}
+
 export interface SupportContract {
   readonly requestId: string;
   readonly requesterFactionId: FactionId;
@@ -501,6 +517,8 @@ export interface GameState {
   readonly cooperationRulesVersion?: 1;
   /** Absent in old saves; 1 enables asymmetrical diplomacy contracts. */
   readonly coercionRulesVersion?: 1;
+  /** Absent in older saves; 1 enables peaceful annexation offers. */
+  readonly annexationRulesVersion?: 1;
   /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade, 4 city specialization; absent means historical behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
@@ -522,6 +540,7 @@ export interface GameState {
   readonly supportDebts?: readonly SupportDebt[];
   readonly cooperationOperations?: readonly CooperationOperation[];
   readonly coercionOffers?: readonly CoercionOffer[];
+  readonly annexationOffers?: readonly AnnexationOffer[];
   readonly traits: readonly Trait[];
   readonly events: readonly GameEvent[];
   readonly cityEvents?: CityEventTable;
@@ -586,6 +605,8 @@ export type GameCommand =
   | { readonly type: "cancelCooperation"; readonly operationId: string }
   | { readonly type: "requestCoercion"; readonly offerId: string; readonly targetFactionId: FactionId }
   | { readonly type: "respondCoercion"; readonly offerId: string; readonly response: "accept" | "reject" }
+  | { readonly type: "requestAnnexation"; readonly offerId: string; readonly targetFactionId: FactionId }
+  | { readonly type: "respondAnnexation"; readonly offerId: string; readonly response: "accept" | "reject" }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[]; readonly reinforcements?: readonly TroopContribution[] }
   | { readonly type: "moveBattleUnit"; readonly generalId: GeneralId; readonly destination: HexCoordinate }
   | { readonly type: "waitBattleUnit"; readonly generalId: GeneralId }
@@ -628,6 +649,8 @@ export type FactionActionCommand =
   | { readonly type: "cancelCooperation"; readonly operationId: string }
   | { readonly type: "requestCoercion"; readonly offerId: string; readonly targetFactionId: FactionId }
   | { readonly type: "respondCoercion"; readonly offerId: string; readonly response: "accept" | "reject" }
+  | { readonly type: "requestAnnexation"; readonly offerId: string; readonly targetFactionId: FactionId }
+  | { readonly type: "respondAnnexation"; readonly offerId: string; readonly response: "accept" | "reject" }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[]; readonly reinforcements?: readonly TroopContribution[] };
 
 export type DomainError =
@@ -708,7 +731,9 @@ export type DomainError =
   | { readonly code: "coercion-offer-id-conflict"; readonly offerId: string }
   | { readonly code: "coercion-offer-state"; readonly offerId: string; readonly status: CoercionOfferStatus }
   | { readonly code: "coercion-transfer-unaffordable"; readonly offerId: string; readonly required: number; readonly available: number }
-  | { readonly code: "coercion-hostility-restrained"; readonly targetFactionId: FactionId; readonly untilMonth: number };
+  | { readonly code: "coercion-hostility-restrained"; readonly targetFactionId: FactionId; readonly untilMonth: number }
+  | { readonly code: "annexation-offer-unavailable"; readonly reason: "phase" | "faction" | "power" | "isolation" | "safety" | "offer-id" | "active-offer" | "cooldown" | "diplomacy-action" | "rules" | "response-expired" | "references" }
+  | { readonly code: "annexation-offer-state"; readonly offerId: string; readonly status: AnnexationOfferStatus };
 
 
 export type DomainEvent =
@@ -740,6 +765,11 @@ export type DomainEvent =
   | { readonly type: "coercionRejected"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId }
   | { readonly type: "coercionExpired"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly phase: "offer" | "agreement" }
   | { readonly type: "coercionCancelled"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly reason: "faction-eliminated" | "alliance-formed" }
+  | { readonly type: "annexationOffered"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly powerRatio: number; readonly responseDueMonth: number }
+  | { readonly type: "annexationRejected"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId }
+  | { readonly type: "annexationExpired"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId }
+  | { readonly type: "annexationCancelled"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly reason: "faction-eliminated" | "eligibility-lost" }
+  | { readonly type: "annexationAccepted"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly capitalCityId: CityId; readonly cityIds: readonly CityId[]; readonly goldTransferred: number; readonly foodTransferred: number; readonly troopsTransferred: number; readonly generalsRetained: number; readonly captivesTransferred: number; readonly supportDebtInherited: number; readonly supportDebtExtinguished: number }
   | { readonly type: "capitalRelocated"; readonly factionId: FactionId; readonly previousCityId: CityId; readonly cityId: CityId }
   | { readonly type: "factionEliminated"; readonly factionId: FactionId; readonly cityId: CityId }
   | {
