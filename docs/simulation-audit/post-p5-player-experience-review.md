@@ -125,7 +125,16 @@
 
 ## 7. 실행 DAG와 완료 계약
 
-각 노드는 관련 수직 슬라이스를 묶은 이슈다. 상위 Epic은 조율/인계용으로만 두고 코드 슬라이스를 만들지 않는다.
+각 노드는 관련 수직 슬라이스를 묶은 이슈다. 상위 [Epic #159](https://github.com/SaehwanPark/sanguo-lite/issues/159)은 조율/인계용으로만 두고 코드 슬라이스를 만들지 않는다.
+
+| 노드 | 이슈 | 선행 |
+| --- | --- | --- |
+| A | [#160 청사진·하네스](https://github.com/SaehwanPark/sanguo-lite/issues/160) | 없음 |
+| B | [#161 계측·MCP·진단](https://github.com/SaehwanPark/sanguo-lite/issues/161) | #160 |
+| C | [#162 책사 전략](https://github.com/SaehwanPark/sanguo-lite/issues/162) | #161 |
+| D | [#163 후반·밸런스](https://github.com/SaehwanPark/sanguo-lite/issues/163) | #162 |
+| E | [#164 군주 개입·통합 검증](https://github.com/SaehwanPark/sanguo-lite/issues/164) | #163 |
+| F | [#165 artifact 정리](https://github.com/SaehwanPark/sanguo-lite/issues/165) | #164 (읽기 전용 인벤토리는 #160 이후 가능) |
 
 ```text
 A  공통 청사진·MCP/GUI 예외·DAG 하네스
