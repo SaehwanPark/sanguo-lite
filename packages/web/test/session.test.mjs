@@ -564,6 +564,7 @@ test("browser restoration and MCP audit preserve both recorded decision rules ve
   const browser = await createBrowserSession(realm, source, 809, "fac_cao");
   assert.equal(browser.replay.nestedCommandRulesVersion, 1);
   assert.equal(browser.replay.antiHegemonyRulesVersion, 1);
+  assert.equal(browser.replay.intelligenceRulesVersion, 1);
   const { prisonerLoyaltyRulesVersion, simulationModelingRulesVersion, nestedCommandRulesVersion, ...oldReplay } = browser.replay;
   const initial = oldReplay.snapshots[0];
   const order = {
@@ -609,15 +610,18 @@ test("browser restoration and MCP audit preserve both recorded decision rules ve
 
   const legacy = structuredClone(browser.replay);
   delete legacy.antiHegemonyRulesVersion;
+  delete legacy.intelligenceRulesVersion;
   for (const snapshot of legacy.snapshots) {
     delete snapshot.state.antiHegemonyRulesVersion;
     delete snapshot.state.antiHegemonyInvitations;
     delete snapshot.state.antiHegemonyCoalitions;
     delete snapshot.state.antiHegemonyRenewals;
     delete snapshot.state.antiHegemonyCooldowns;
+    delete snapshot.state.intelligenceRulesVersion;
   }
   const restoredLegacy = await restoreBrowserSession(realm, source, legacy);
   assert.equal(restoredLegacy?.state.antiHegemonyRulesVersion, undefined);
+  assert.equal(restoredLegacy?.state.intelligenceRulesVersion, undefined);
   await auditBrowserReplay(legacy);
 });
 

@@ -37,6 +37,7 @@ import { capturedCityMorale, cityAdministrativeEfficiency, monthlyIncomeForCity,
 import { computeTradeSettlement } from "./trade.js";
 import { adjustFactionReputation, applyQuarterlyReputationUpdates, factionReputation, identifyHegemon } from "./diplomacy.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
+import { observeAiActionForFaction } from "./intelligence.js";
 import {
   CITY_GARRISON_CAP,
   FORMATION_ROUND_LIMIT,
@@ -1260,9 +1261,13 @@ function applyAiAction(
   if (!result.ok) {
     return result;
   }
+  const reports = observeAiActionForFaction(state, factionId, state.playerFactionId, result.events);
   return {
     ...result,
     nextState: { ...result.nextState, activeFactionId: state.playerFactionId },
+    ...(reports.length === 0 ? {} : {
+      events: [...result.events, ...reports.map((report) => ({ type: "intelligenceReportRecorded" as const, report }))],
+    }),
   };
 }
 

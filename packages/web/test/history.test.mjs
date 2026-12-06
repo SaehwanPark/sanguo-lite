@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { applyBrowserCommand, createBrowserSession } from "../../../dist/packages/web/src/session.js";
-import { latestMonthOutcome, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "../../../dist/packages/web/src/history.js";
+import { latestMonthOutcome, recentCampaignHistory, replayEventDate, summarizeDomainEvent, summarizeEventChoice, summarizeResolvedBattle } from "../../../dist/packages/web/src/history.js";
 import { parseScenario } from "../../../dist/packages/core/src/scenario.js";
 
 const scenarioSource = readFileSync(new URL("../../data/scenarios/guandu-200.json", import.meta.url), "utf8");
@@ -147,4 +147,62 @@ test("diplomacy history names both factions, costs, relation changes, and truce 
   const replay = { ...session.replay, domainEvents: [expirationEntry, nextMonthEntry] };
   assert.deepEqual(replayEventDate(replay, expirationEntry), { year: 200, month: 7 });
   assert.match(summarizeDomainEvent(expired, session.state, beforeNegotiation), /조조군 · 원소군 휴전 만료 · 적대 관계 복귀/);
+});
+
+test("intelligence history shows evidence, confidence, reasons, alternatives, and horizon", async () => {
+  const session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  const event = {
+    type: "intelligenceReportRecorded",
+    report: {
+      reportId: "intel-test",
+      observerFactionId: "fac_cao",
+      subjectFactionId: "fac_yuan",
+      relatedFactionIds: ["fac_cao", "fac_yuan"],
+      observedAtMonth: 2401,
+      evidenceKind: "garrison-buildup",
+      sourceEventType: "troopsRecruited",
+      locationCityId: "city_ye",
+      targetCityId: "city_ye",
+      troopCount: 1_000,
+      predictedTargetCityIds: ["city_xuchang"],
+      assessmentKind: "possible-march",
+      confidence: 78,
+      rationale: ["within-two-hops", "adjacent-frontier", "garrison-increase"],
+      alternatives: ["접경 수비 보강", "예비 병력 재배치"],
+      expiresAtMonth: 2404,
+    },
+  };
+  const summary = summarizeDomainEvent(event, session.state, session.state);
+  assert.match(summary, /원소군 접경 병력 증강 · 업 1,000명 · 허창 출진 추정 · 신뢰도 78%/);
+  assert.match(summary, /근거: 2홉 관찰권\/ 접경 인접\/ 주둔 증강/);
+  assert.match(summary, /대안: 접경 수비 보강\/예비 병력 재배치/);
+  assert.match(summary, /200년 4월까지 관찰/);
+  const replay = { ...session.replay, domainEvents: [{ commandIndex: 0, event }] };
+  assert.equal(recentCampaignHistory(replay, "fac_cao").length, 1);
+  assert.equal(recentCampaignHistory(replay, "fac_yuan").length, 0);
+});
+
+test("intelligence history identifies an actual public food-support transfer", async () => {
+  const session = await createBrowserSession(scenario, scenarioSource, 809, "fac_cao");
+  const event = {
+    type: "intelligenceReportRecorded",
+    report: {
+      reportId: "intel-food-support",
+      observerFactionId: "fac_cao",
+      subjectFactionId: "fac_yuan",
+      relatedFactionIds: ["fac_cao", "fac_yuan"],
+      observedAtMonth: 2401,
+      evidenceKind: "food-support-delivery",
+      sourceEventType: "supportFulfilled",
+      foodCount: 4_000,
+      predictedTargetCityIds: [],
+      assessmentKind: "supply-transfer-observed",
+      confidence: 100,
+      rationale: ["public-diplomacy-event", "food-support"],
+      alternatives: [],
+    },
+  };
+  const summary = summarizeDomainEvent(event, session.state, session.state);
+  assert.match(summary, /원소군 공개 군량 지원 · 군량 4,000 이전 · 군량 지원 이행 관측 · 신뢰도 100%/);
+  assert.match(summary, /지원 계약 군량 이전/);
 });

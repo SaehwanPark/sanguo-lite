@@ -120,6 +120,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     assert.equal(specializationSession.value.state.realmEconomyRulesVersion, 4);
     assert.equal(specializationSession.value.state.antiHegemonyRulesVersion, 1);
+    assert.equal(specializationSession.value.state.intelligenceRulesVersion, 1);
     const specialization = await callTool(client, "apply_command", {
       sessionId: specializationSession.value.sessionId,
       command: { type: "setCitySpecialization", cityId: "city_xuchang", specialization: "farmingLogistics" },
@@ -131,6 +132,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     assert.equal(specializationAudit.value.matches, true);
     assert.equal(specializationReplay.value.replay.antiHegemonyRulesVersion, 1);
     assert.equal(specializationReplay.value.replay.coercionRulesVersion, 1);
+    assert.equal(specializationReplay.value.replay.intelligenceRulesVersion, 1);
     const legacyCoercionReplay = structuredClone(specializationReplay.value.replay);
     delete legacyCoercionReplay.coercionRulesVersion;
     for (const snapshot of legacyCoercionReplay.snapshots) {
@@ -163,6 +165,14 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     assert.equal(legacyAntiHegemonyAudit.value.matches, true, JSON.stringify(legacyAntiHegemonyAudit.value.mismatch));
     assert.equal(legacyAntiHegemonyAudit.value.finalState.antiHegemonyRulesVersion, undefined);
+    const legacyIntelligenceReplay = structuredClone(specializationReplay.value.replay);
+    delete legacyIntelligenceReplay.intelligenceRulesVersion;
+    for (const snapshot of legacyIntelligenceReplay.snapshots) delete snapshot.state.intelligenceRulesVersion;
+    const legacyIntelligenceAudit = await callTool(client, "audit_replay", {
+      replayJson: JSON.stringify(legacyIntelligenceReplay),
+    });
+    assert.equal(legacyIntelligenceAudit.value.matches, true, JSON.stringify(legacyIntelligenceAudit.value.mismatch));
+    assert.equal(legacyIntelligenceAudit.value.finalState.intelligenceRulesVersion, undefined);
 
     const annexationSession = await callTool(client, "create_session", {
       scenarioId: "scen_red_cliffs_realm_208", seed: 1_425, activeFactionId: "fac_cao",
