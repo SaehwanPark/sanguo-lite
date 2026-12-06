@@ -129,6 +129,7 @@ export function replayEventDate(replay: ReplayDocument, entry: ReplayEvent, inde
 
 function involvesFaction(event: DomainEvent, factionId: FactionId, before?: GameState, after?: GameState): boolean {
   if (event.type === "campaignEnded" || event.type === "turnAdvanced") return true;
+  if (event.type === "intelligenceReportRecorded" && event.report.observerFactionId === factionId) return true;
   if ("battleId" in event && [before?.battle, after?.battle].some((battle) => battle?.id === event.battleId
     && (battle.attackerFactionId === factionId || battle.defenderFactionId === factionId))) return true;
   if ("factionId" in event && event.factionId === factionId) return true;
@@ -349,6 +350,38 @@ export function summarizeDomainEvent(
   }
   if (event.type === "antiHegemonyRenewalExpired") {
     return `반패권 연합 갱신 응답 만료`;
+  }
+  if (event.type === "intelligenceReportRecorded") {
+    const report = event.report;
+    const subject = factionName(report.subjectFactionId);
+    const evidence = report.evidenceKind === "garrison-buildup" ? "접경 병력 증강"
+      : report.evidenceKind === "troop-transfer" ? "병력 이동"
+        : report.evidenceKind === "frontier-march" ? "출진 관측"
+          : report.evidenceKind === "food-support-delivery" ? "공개 군량 지원" : "공개 외교 교섭";
+    const location = report.locationCityId === undefined ? "" : ` · ${cityName(report.locationCityId)}`;
+    const movement = report.troopCount === undefined
+      ? report.foodCount === undefined ? "" : ` · 군량 ${formatNumber(report.foodCount)} 이전`
+      : ` ${formatNumber(report.troopCount)}명`;
+    const assessment = report.assessmentKind === "possible-march"
+      ? ` · ${report.predictedTargetCityIds.map(cityName).join("·") || "접경"} 출진 추정 · 신뢰도 ${report.confidence}%`
+      : report.assessmentKind === "march-observed" ? " · 출진 사실 관측 · 신뢰도 100%"
+        : report.assessmentKind === "supply-transfer-observed" ? " · 군량 지원 이행 관측 · 신뢰도 100%"
+          : ` · 외교 압박 해석 · 신뢰도 ${report.confidence}%`;
+    const reasonLabels: Record<(typeof report.rationale)[number], string> = {
+      "within-two-hops": "2홉 관찰권",
+      "adjacent-frontier": "접경 인접",
+      "hostile-relationship": "적대 관계",
+      "garrison-increase": "주둔 증강",
+      "troop-transfer": "병력 수송",
+      "public-diplomacy-event": "공개 외교 사건",
+      "food-support": "지원 계약 군량 이전",
+      "nearby-march": "인접 출진",
+      "adviser-style-match": "책사 성향과 맞는 해석",
+    };
+    const reasons = report.rationale.length === 0 ? "" : ` · 근거: ${report.rationale.map((reason) => reasonLabels[reason]).join("/ ")}`;
+    const alternatives = report.alternatives.length === 0 ? "" : ` · 대안: ${report.alternatives.join("/")}`;
+    const expiry = report.expiresAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(report.expiresAtMonth)}까지 관찰`;
+    return `${subject} ${evidence}${location}${movement}${assessment}${reasons}${expiry}${alternatives}`;
   }
   if (event.type === "supportRequested") {
     const requested = [event.gold > 0 ? `금 ${formatNumber(event.gold)}` : "", event.food > 0 ? `군량 ${formatNumber(event.food)}` : ""]

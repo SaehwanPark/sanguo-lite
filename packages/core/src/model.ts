@@ -558,6 +558,43 @@ export interface AdvisorQuarter {
   readonly directiveReview?: CourtDirectivePeriod;
 }
 
+export type IntelligenceEvidenceKind = "garrison-buildup" | "troop-transfer" | "frontier-march" | "public-diplomacy" | "food-support-delivery";
+export type IntelligenceAssessmentKind = "possible-march" | "march-observed" | "possible-diplomatic-pressure" | "supply-transfer-observed";
+export type IntelligenceSourceEventType =
+  | "troopsRecruited" | "troopsTransported" | "battleStarted" | "diplomacySucceeded" | "diplomacyFailed" | "hostilityDeclared"
+  | "supportRequested" | "supportAccepted" | "supportRejected" | "supportFulfilled" | "supportExpired" | "supportCancelled"
+  | "cooperationRequested" | "cooperationAccepted" | "cooperationRejected" | "cooperationFulfilled" | "cooperationExpired" | "cooperationCancelled"
+  | "coercionOffered" | "coercionAccepted" | "coercionRejected" | "coercionExpired" | "coercionCancelled"
+  | "annexationOffered" | "annexationRejected" | "annexationExpired" | "annexationCancelled" | "annexationAccepted"
+  | "antiHegemonyInvitationSent" | "antiHegemonyInvitationAccepted" | "antiHegemonyInvitationRejected"
+  | "antiHegemonyInvitationExpired" | "antiHegemonyMemberLeft" | "antiHegemonyCoalitionClosed"
+  | "antiHegemonyRenewalProposed" | "antiHegemonyRenewalAccepted" | "antiHegemonyRenewalRejected" | "antiHegemonyRenewalExpired";
+
+export type IntelligenceReasonTag =
+  | "within-two-hops" | "adjacent-frontier" | "hostile-relationship" | "garrison-increase"
+  | "troop-transfer" | "public-diplomacy-event" | "food-support" | "nearby-march" | "adviser-style-match";
+
+export interface IntelligenceReport {
+  readonly reportId: string;
+  readonly observerFactionId: FactionId;
+  readonly subjectFactionId: FactionId;
+  readonly relatedFactionIds: readonly FactionId[];
+  readonly observedAtMonth: number;
+  readonly evidenceKind: IntelligenceEvidenceKind;
+  readonly sourceEventType: IntelligenceSourceEventType;
+  readonly locationCityId?: CityId;
+  readonly sourceCityId?: CityId;
+  readonly targetCityId?: CityId;
+  readonly troopCount?: number;
+  readonly foodCount?: number;
+  readonly predictedTargetCityIds: readonly CityId[];
+  readonly assessmentKind: IntelligenceAssessmentKind;
+  readonly confidence: number;
+  readonly rationale: readonly IntelligenceReasonTag[];
+  readonly alternatives: readonly string[];
+  readonly expiresAtMonth?: number;
+}
+
 export interface GameState {
   readonly recaptureMemory?: { readonly cityId: CityId; readonly lostAtMonth: number };
   readonly supplyEconomyRulesVersion?: 1;
@@ -571,6 +608,8 @@ export interface GameState {
   readonly annexationRulesVersion?: 1;
   /** Absent from old saves; 1 enables anti-hegemony coalition contracts. */
   readonly antiHegemonyRulesVersion?: 1;
+  /** Absent from old saves; 1 enables observation-based intelligence reports. */
+  readonly intelligenceRulesVersion?: 1;
   /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade, 4 city specialization; absent means historical behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
@@ -848,6 +887,7 @@ export type DomainEvent =
   | { readonly type: "antiHegemonyRenewalAccepted"; readonly renewalId: string; readonly coalitionId: string; readonly expiresAtMonth: number }
   | { readonly type: "antiHegemonyRenewalRejected"; readonly renewalId: string; readonly coalitionId: string; readonly factionId: FactionId }
   | { readonly type: "antiHegemonyRenewalExpired"; readonly renewalId: string; readonly coalitionId: string }
+  | { readonly type: "intelligenceReportRecorded"; readonly report: IntelligenceReport }
   | { readonly type: "capitalRelocated"; readonly factionId: FactionId; readonly previousCityId: CityId; readonly cityId: CityId }
   | { readonly type: "factionEliminated"; readonly factionId: FactionId; readonly cityId: CityId }
   | {

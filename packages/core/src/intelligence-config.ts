@@ -1,0 +1,26 @@
+export const INTELLIGENCE_CONFIG = {
+  observationRangeHops: 2,
+  predictionHorizonMonths: 3,
+  maximumPredictedCities: 4,
+  maximumForecastConfidence: 88,
+  confidenceAnchors: [
+    { intellect: 60, confidence: 30 },
+    { intellect: 79, confidence: 42 },
+    { intellect: 80, confidence: 46 },
+    { intellect: 84, confidence: 53 },
+    { intellect: 85, confidence: 56 },
+    { intellect: 92, confidence: 69 },
+    { intellect: 93, confidence: 72 },
+    { intellect: 94, confidence: 75 },
+    { intellect: 95, confidence: 78 },
+    { intellect: 100, confidence: 84 },
+  ],
+  bonuses: {
+    adjacentFrontier: 6,
+    hostileRelationship: 7,
+    troopTransfer: 4,
+    directObservation: 4,
+    styleMatch: 3,
+    alliedRelationship: -8,
+  },
+} as const;

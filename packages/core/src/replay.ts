@@ -52,6 +52,7 @@ export interface ReplayDocument {
   readonly coercionRulesVersion?: 1;
   readonly annexationRulesVersion?: 1;
   readonly antiHegemonyRulesVersion?: 1;
+  readonly intelligenceRulesVersion?: 1;
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly strategicDecisionsRulesVersion?: 1;
   readonly recaptureMemoryRulesVersion?: 1;

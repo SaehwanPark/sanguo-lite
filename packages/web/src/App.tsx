@@ -347,6 +347,7 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     antiHegemonyRenewalAccepted: "반패권 연합 갱신",
     antiHegemonyRenewalRejected: "반패권 연합 갱신 거절",
     antiHegemonyRenewalExpired: "반패권 연합 갱신 만료",
+    intelligenceReportRecorded: "첩보 판단",
     battleDelegated: "전투 위임",
     battleDeploymentConfirmed: "편성 확정",
     cityDevelopmentImproved: "개발 완료",
@@ -813,6 +814,7 @@ export function App() {
       "diplomacySucceeded",
       "battleStarted",
       "cityCaptured",
+      "intelligenceReportRecorded",
     ]);
     const entries: string[] = [];
     for (let index = replay.domainEvents.length - 1; index >= 0 && entries.length < 4; index -= 1) {
@@ -821,7 +823,8 @@ export function App() {
       if (!relevantTypes.has(item.type)) continue;
       const isPlayerEvent = ("factionId" in item && item.factionId === playerId)
         || ("newFactionId" in item && item.newFactionId === playerId)
-        || ("attackerFactionId" in item && item.attackerFactionId === playerId);
+        || ("attackerFactionId" in item && item.attackerFactionId === playerId)
+        || ("observerFactionId" in item && item.observerFactionId === playerId);
       if (!isPlayerEvent) continue;
       const before = replay.snapshots[entry.commandIndex]?.state;
       const after = replay.snapshots[entry.commandIndex + 1]?.state;
