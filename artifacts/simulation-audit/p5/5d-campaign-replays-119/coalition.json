@@ -1,0 +1,2791 @@
+{
+  "samples": [
+    {
+      "scenario": "scen_coalition_realm_190",
+      "faction": "fac_liu_biao",
+      "seed": 1400,
+      "policy": "observe",
+      "months": 119,
+      "outcome": null,
+      "finalCities": 10,
+      "commands": 3465,
+      "bytes": 5183609,
+      "battles": 32,
+      "captures": 21,
+      "truces": 42,
+      "eliminated": 2,
+      "longestWarGap": 14,
+      "longestTerritoryGap": 31,
+      "monthly": [
+        {
+          "year": 190,
+          "month": 2,
+          "cities": 6,
+          "troops": 44500,
+          "gold": 7950,
+          "food": 26300
+        },
+        {
+          "year": 190,
+          "month": 3,
+          "cities": 6,
+          "troops": 48500,
+          "gold": 6015,
+          "food": 26285
+        },
+        {
+          "year": 190,
+          "month": 4,
+          "cities": 7,
+          "troops": 46297,
+          "gold": 8762,
+          "food": 36539
+        },
+        {
+          "year": 190,
+          "month": 5,
+          "cities": 7,
+          "troops": 54297,
+          "gold": 3839,
+          "food": 30303
+        },
+        {
+          "year": 190,
+          "month": 6,
+          "cities": 7,
+          "troops": 54297,
+          "gold": 6326,
+          "food": 41686
+        },
+        {
+          "year": 190,
+          "month": 7,
+          "cities": 7,
+          "troops": 59297,
+          "gold": 4128,
+          "food": 42634
+        },
+        {
+          "year": 190,
+          "month": 8,
+          "cities": 7,
+          "troops": 61297,
+          "gold": 4810,
+          "food": 48868
+        },
+        {
+          "year": 190,
+          "month": 9,
+          "cities": 7,
+          "troops": 64297,
+          "gold": 4186,
+          "food": 53183
+        },
+        {
+          "year": 190,
+          "month": 10,
+          "cities": 7,
+          "troops": 64297,
+          "gold": 6833,
+          "food": 64798
+        },
+        {
+          "year": 190,
+          "month": 11,
+          "cities": 7,
+          "troops": 68297,
+          "gold": 5864,
+          "food": 68109
+        },
+        {
+          "year": 190,
+          "month": 12,
+          "cities": 7,
+          "troops": 72297,
+          "gold": 4579,
+          "food": 69623
+        },
+        {
+          "year": 191,
+          "month": 1,
+          "cities": 7,
+          "troops": 72297,
+          "gold": 7245,
+          "food": 70000
+        },
+        {
+          "year": 191,
+          "month": 2,
+          "cities": 7,
+          "troops": 72297,
+          "gold": 9997,
+          "food": 70000
+        },
+        {
+          "year": 191,
+          "month": 3,
+          "cities": 7,
+          "troops": 80297,
+          "gold": 5313,
+          "food": 63028
+        },
+        {
+          "year": 191,
+          "month": 4,
+          "cities": 8,
+          "troops": 73026,
+          "gold": 9295,
+          "food": 74863
+        },
+        {
+          "year": 191,
+          "month": 5,
+          "cities": 7,
+          "troops": 72752,
+          "gold": 4556,
+          "food": 70000
+        },
+        {
+          "year": 191,
+          "month": 6,
+          "cities": 7,
+          "troops": 76752,
+          "gold": 4577,
+          "food": 70000
+        },
+        {
+          "year": 191,
+          "month": 7,
+          "cities": 7,
+          "troops": 79752,
+          "gold": 4730,
+          "food": 70000
+        },
+        {
+          "year": 191,
+          "month": 8,
+          "cities": 7,
+          "troops": 79752,
+          "gold": 7957,
+          "food": 70000
+        },
+        {
+          "year": 191,
+          "month": 9,
+          "cities": 7,
+          "troops": 79752,
+          "gold": 11210,
+          "food": 70000
+        },
+        {
+          "year": 191,
+          "month": 10,
+          "cities": 7,
+          "troops": 89752,
+          "gold": 5108,
+          "food": 59118
+        },
+        {
+          "year": 191,
+          "month": 11,
+          "cities": 7,
+          "troops": 89752,
+          "gold": 8462,
+          "food": 68185
+        },
+        {
+          "year": 191,
+          "month": 12,
+          "cities": 7,
+          "troops": 89752,
+          "gold": 11872,
+          "food": 70000
+        },
+        {
+          "year": 192,
+          "month": 1,
+          "cities": 7,
+          "troops": 89752,
+          "gold": 15338,
+          "food": 70000
+        },
+        {
+          "year": 192,
+          "month": 2,
+          "cities": 7,
+          "troops": 89752,
+          "gold": 18857,
+          "food": 70000
+        },
+        {
+          "year": 192,
+          "month": 3,
+          "cities": 7,
+          "troops": 89752,
+          "gold": 22425,
+          "food": 70000
+        },
+        {
+          "year": 192,
+          "month": 4,
+          "cities": 7,
+          "troops": 89752,
+          "gold": 26002,
+          "food": 70000
+        },
+        {
+          "year": 192,
+          "month": 5,
+          "cities": 7,
+          "troops": 101752,
+          "gold": 18198,
+          "food": 55143
+        },
+        {
+          "year": 192,
+          "month": 6,
+          "cities": 7,
+          "troops": 115752,
+          "gold": 8444,
+          "food": 32552
+        },
+        {
+          "year": 192,
+          "month": 7,
+          "cities": 7,
+          "troops": 115752,
+          "gold": 12129,
+          "food": 38686
+        },
+        {
+          "year": 192,
+          "month": 8,
+          "cities": 7,
+          "troops": 108071,
+          "gold": 16053,
+          "food": 44319
+        },
+        {
+          "year": 192,
+          "month": 9,
+          "cities": 7,
+          "troops": 108071,
+          "gold": 19987,
+          "food": 52762
+        },
+        {
+          "year": 192,
+          "month": 10,
+          "cities": 8,
+          "troops": 107990,
+          "gold": 20987,
+          "food": 53192
+        },
+        {
+          "year": 192,
+          "month": 11,
+          "cities": 8,
+          "troops": 107990,
+          "gold": 25299,
+          "food": 66502
+        },
+        {
+          "year": 192,
+          "month": 12,
+          "cities": 8,
+          "troops": 107990,
+          "gold": 29668,
+          "food": 79367
+        },
+        {
+          "year": 193,
+          "month": 1,
+          "cities": 8,
+          "troops": 123990,
+          "gold": 18654,
+          "food": 58069
+        },
+        {
+          "year": 193,
+          "month": 2,
+          "cities": 8,
+          "troops": 131990,
+          "gold": 15486,
+          "food": 50957
+        },
+        {
+          "year": 193,
+          "month": 3,
+          "cities": 8,
+          "troops": 139990,
+          "gold": 12375,
+          "food": 43344
+        },
+        {
+          "year": 193,
+          "month": 4,
+          "cities": 9,
+          "troops": 133984,
+          "gold": 17767,
+          "food": 53430
+        },
+        {
+          "year": 193,
+          "month": 5,
+          "cities": 9,
+          "troops": 133984,
+          "gold": 22883,
+          "food": 67675
+        },
+        {
+          "year": 193,
+          "month": 6,
+          "cities": 9,
+          "troops": 144984,
+          "gold": 17495,
+          "food": 57768
+        },
+        {
+          "year": 193,
+          "month": 7,
+          "cities": 9,
+          "troops": 144984,
+          "gold": 22670,
+          "food": 70244
+        },
+        {
+          "year": 193,
+          "month": 8,
+          "cities": 9,
+          "troops": 152984,
+          "gold": 20410,
+          "food": 65179
+        },
+        {
+          "year": 193,
+          "month": 9,
+          "cities": 9,
+          "troops": 156984,
+          "gold": 21888,
+          "food": 66000
+        },
+        {
+          "year": 193,
+          "month": 10,
+          "cities": 9,
+          "troops": 166984,
+          "gold": 17462,
+          "food": 53032
+        },
+        {
+          "year": 193,
+          "month": 11,
+          "cities": 9,
+          "troops": 170984,
+          "gold": 18919,
+          "food": 52143
+        },
+        {
+          "year": 193,
+          "month": 12,
+          "cities": 9,
+          "troops": 170984,
+          "gold": 24253,
+          "food": 60017
+        },
+        {
+          "year": 194,
+          "month": 1,
+          "cities": 9,
+          "troops": 174984,
+          "gold": 25864,
+          "food": 60309
+        },
+        {
+          "year": 194,
+          "month": 2,
+          "cities": 9,
+          "troops": 178984,
+          "gold": 27512,
+          "food": 58329
+        },
+        {
+          "year": 194,
+          "month": 3,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 29117,
+          "food": 56253
+        },
+        {
+          "year": 194,
+          "month": 4,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 34650,
+          "food": 63245
+        },
+        {
+          "year": 194,
+          "month": 5,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 40233,
+          "food": 70244
+        },
+        {
+          "year": 194,
+          "month": 6,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 46027,
+          "food": 77650
+        },
+        {
+          "year": 194,
+          "month": 7,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 51709,
+          "food": 85254
+        },
+        {
+          "year": 194,
+          "month": 8,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 57450,
+          "food": 90000
+        },
+        {
+          "year": 194,
+          "month": 9,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 63442,
+          "food": 90000
+        },
+        {
+          "year": 194,
+          "month": 10,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 69447,
+          "food": 90000
+        },
+        {
+          "year": 194,
+          "month": 11,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 75474,
+          "food": 90000
+        },
+        {
+          "year": 194,
+          "month": 12,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 81398,
+          "food": 90000
+        },
+        {
+          "year": 195,
+          "month": 1,
+          "cities": 9,
+          "troops": 182984,
+          "gold": 87351,
+          "food": 90000
+        },
+        {
+          "year": 195,
+          "month": 2,
+          "cities": 10,
+          "troops": 172413,
+          "gold": 94475,
+          "food": 100000
+        },
+        {
+          "year": 195,
+          "month": 3,
+          "cities": 10,
+          "troops": 176413,
+          "gold": 97557,
+          "food": 100000
+        },
+        {
+          "year": 195,
+          "month": 4,
+          "cities": 10,
+          "troops": 180413,
+          "gold": 100320,
+          "food": 100000
+        },
+        {
+          "year": 195,
+          "month": 5,
+          "cities": 10,
+          "troops": 182413,
+          "gold": 105410,
+          "food": 100000
+        },
+        {
+          "year": 195,
+          "month": 6,
+          "cities": 10,
+          "troops": 182413,
+          "gold": 112644,
+          "food": 100000
+        },
+        {
+          "year": 195,
+          "month": 7,
+          "cities": 10,
+          "troops": 182413,
+          "gold": 120075,
+          "food": 100000
+        },
+        {
+          "year": 195,
+          "month": 8,
+          "cities": 10,
+          "troops": 182413,
+          "gold": 127422,
+          "food": 100000
+        },
+        {
+          "year": 195,
+          "month": 9,
+          "cities": 10,
+          "troops": 182413,
+          "gold": 134828,
+          "food": 100000
+        },
+        {
+          "year": 195,
+          "month": 10,
+          "cities": 9,
+          "troops": 162139,
+          "gold": 141239,
+          "food": 90000
+        },
+        {
+          "year": 195,
+          "month": 11,
+          "cities": 9,
+          "troops": 166139,
+          "gold": 144198,
+          "food": 90000
+        },
+        {
+          "year": 195,
+          "month": 12,
+          "cities": 9,
+          "troops": 149492,
+          "gold": 143311,
+          "food": 86253
+        },
+        {
+          "year": 196,
+          "month": 1,
+          "cities": 9,
+          "troops": 157492,
+          "gold": 142371,
+          "food": 86894
+        },
+        {
+          "year": 196,
+          "month": 2,
+          "cities": 9,
+          "troops": 157492,
+          "gold": 149081,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 3,
+          "cities": 9,
+          "troops": 164492,
+          "gold": 149239,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 4,
+          "cities": 9,
+          "troops": 168492,
+          "gold": 152215,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 5,
+          "cities": 9,
+          "troops": 168492,
+          "gold": 159230,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 6,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 164593,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 7,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 171865,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 8,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 179287,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 9,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 186758,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 10,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 194279,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 11,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 201792,
+          "food": 90000
+        },
+        {
+          "year": 196,
+          "month": 12,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 209523,
+          "food": 90000
+        },
+        {
+          "year": 197,
+          "month": 1,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 217303,
+          "food": 90000
+        },
+        {
+          "year": 197,
+          "month": 2,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 225123,
+          "food": 90000
+        },
+        {
+          "year": 197,
+          "month": 3,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 233084,
+          "food": 90000
+        },
+        {
+          "year": 197,
+          "month": 4,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 241084,
+          "food": 90000
+        },
+        {
+          "year": 197,
+          "month": 5,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 249045,
+          "food": 90000
+        },
+        {
+          "year": 197,
+          "month": 6,
+          "cities": 9,
+          "troops": 170492,
+          "gold": 257395,
+          "food": 90000
+        },
+        {
+          "year": 197,
+          "month": 7,
+          "cities": 10,
+          "troops": 166136,
+          "gold": 266470,
+          "food": 100000
+        },
+        {
+          "year": 197,
+          "month": 8,
+          "cities": 10,
+          "troops": 168136,
+          "gold": 273330,
+          "food": 100000
+        },
+        {
+          "year": 197,
+          "month": 9,
+          "cities": 10,
+          "troops": 172136,
+          "gold": 278070,
+          "food": 100000
+        },
+        {
+          "year": 197,
+          "month": 10,
+          "cities": 10,
+          "troops": 176136,
+          "gold": 282790,
+          "food": 100000
+        },
+        {
+          "year": 197,
+          "month": 11,
+          "cities": 10,
+          "troops": 176136,
+          "gold": 291711,
+          "food": 100000
+        },
+        {
+          "year": 197,
+          "month": 12,
+          "cities": 10,
+          "troops": 180136,
+          "gold": 297251,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 1,
+          "cities": 10,
+          "troops": 180136,
+          "gold": 306710,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 2,
+          "cities": 10,
+          "troops": 184136,
+          "gold": 312290,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 3,
+          "cities": 10,
+          "troops": 184136,
+          "gold": 321970,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 4,
+          "cities": 10,
+          "troops": 188136,
+          "gold": 327750,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 5,
+          "cities": 10,
+          "troops": 188136,
+          "gold": 337350,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 6,
+          "cities": 10,
+          "troops": 192136,
+          "gold": 343050,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 7,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 350830,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 8,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 360710,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 9,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 370410,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 10,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 380110,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 11,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 389810,
+          "food": 100000
+        },
+        {
+          "year": 198,
+          "month": 12,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 399510,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 1,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 409210,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 2,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 418910,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 3,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 428710,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 4,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 438510,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 5,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 448310,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 6,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 458110,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 7,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 467910,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 8,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 477710,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 9,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 487510,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 10,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 497310,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 11,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 507110,
+          "food": 100000
+        },
+        {
+          "year": 199,
+          "month": 12,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 516910,
+          "food": 100000
+        },
+        {
+          "year": 200,
+          "month": 1,
+          "cities": 10,
+          "troops": 194136,
+          "gold": 526790,
+          "food": 100000
+        }
+      ]
+    },
+    {
+      "scenario": "scen_coalition_realm_190",
+      "faction": "fac_yuan",
+      "seed": 1400,
+      "policy": "observe",
+      "months": 119,
+      "outcome": null,
+      "finalCities": 15,
+      "commands": 4417,
+      "bytes": 5989194,
+      "battles": 55,
+      "captures": 48,
+      "truces": 25,
+      "eliminated": 7,
+      "longestWarGap": 22,
+      "longestTerritoryGap": 22,
+      "monthly": [
+        {
+          "year": 190,
+          "month": 2,
+          "cities": 2,
+          "troops": 19500,
+          "gold": 5900,
+          "food": 18000
+        },
+        {
+          "year": 190,
+          "month": 3,
+          "cities": 2,
+          "troops": 19500,
+          "gold": 6512,
+          "food": 19581
+        },
+        {
+          "year": 190,
+          "month": 4,
+          "cities": 2,
+          "troops": 19500,
+          "gold": 7266,
+          "food": 20000
+        },
+        {
+          "year": 190,
+          "month": 5,
+          "cities": 2,
+          "troops": 23500,
+          "gold": 4055,
+          "food": 13095
+        },
+        {
+          "year": 190,
+          "month": 6,
+          "cities": 2,
+          "troops": 26500,
+          "gold": 1961,
+          "food": 7561
+        },
+        {
+          "year": 190,
+          "month": 7,
+          "cities": 2,
+          "troops": 26500,
+          "gold": 2501,
+          "food": 8231
+        },
+        {
+          "year": 190,
+          "month": 8,
+          "cities": 2,
+          "troops": 26500,
+          "gold": 3022,
+          "food": 8932
+        },
+        {
+          "year": 190,
+          "month": 9,
+          "cities": 2,
+          "troops": 28500,
+          "gold": 1812,
+          "food": 5277
+        },
+        {
+          "year": 190,
+          "month": 10,
+          "cities": 2,
+          "troops": 28500,
+          "gold": 2489,
+          "food": 5971
+        },
+        {
+          "year": 190,
+          "month": 11,
+          "cities": 2,
+          "troops": 29500,
+          "gold": 2271,
+          "food": 3926
+        },
+        {
+          "year": 190,
+          "month": 12,
+          "cities": 2,
+          "troops": 29500,
+          "gold": 2978,
+          "food": 4400
+        },
+        {
+          "year": 191,
+          "month": 1,
+          "cities": 2,
+          "troops": 29500,
+          "gold": 3708,
+          "food": 4906
+        },
+        {
+          "year": 191,
+          "month": 2,
+          "cities": 2,
+          "troops": 29500,
+          "gold": 4458,
+          "food": 5638
+        },
+        {
+          "year": 191,
+          "month": 3,
+          "cities": 2,
+          "troops": 30500,
+          "gold": 4328,
+          "food": 4645
+        },
+        {
+          "year": 191,
+          "month": 4,
+          "cities": 2,
+          "troops": 30500,
+          "gold": 5138,
+          "food": 5412
+        },
+        {
+          "year": 191,
+          "month": 5,
+          "cities": 2,
+          "troops": 30500,
+          "gold": 5968,
+          "food": 5818
+        },
+        {
+          "year": 191,
+          "month": 6,
+          "cities": 2,
+          "troops": 30500,
+          "gold": 6798,
+          "food": 6945
+        },
+        {
+          "year": 191,
+          "month": 7,
+          "cities": 2,
+          "troops": 31500,
+          "gold": 6748,
+          "food": 5867
+        },
+        {
+          "year": 191,
+          "month": 8,
+          "cities": 2,
+          "troops": 31500,
+          "gold": 7618,
+          "food": 6909
+        },
+        {
+          "year": 191,
+          "month": 9,
+          "cities": 2,
+          "troops": 32500,
+          "gold": 7588,
+          "food": 5866
+        },
+        {
+          "year": 191,
+          "month": 10,
+          "cities": 2,
+          "troops": 32500,
+          "gold": 8478,
+          "food": 7063
+        },
+        {
+          "year": 191,
+          "month": 11,
+          "cities": 2,
+          "troops": 32500,
+          "gold": 9398,
+          "food": 8260
+        },
+        {
+          "year": 191,
+          "month": 12,
+          "cities": 2,
+          "troops": 32500,
+          "gold": 10348,
+          "food": 9637
+        },
+        {
+          "year": 192,
+          "month": 1,
+          "cities": 2,
+          "troops": 32500,
+          "gold": 11308,
+          "food": 11074
+        },
+        {
+          "year": 192,
+          "month": 2,
+          "cities": 2,
+          "troops": 32500,
+          "gold": 12268,
+          "food": 12631
+        },
+        {
+          "year": 192,
+          "month": 3,
+          "cities": 2,
+          "troops": 32500,
+          "gold": 13238,
+          "food": 14248
+        },
+        {
+          "year": 192,
+          "month": 4,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 13318,
+          "food": 13660
+        },
+        {
+          "year": 192,
+          "month": 5,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 14318,
+          "food": 15192
+        },
+        {
+          "year": 192,
+          "month": 6,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 15318,
+          "food": 16400
+        },
+        {
+          "year": 192,
+          "month": 7,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 16338,
+          "food": 17651
+        },
+        {
+          "year": 192,
+          "month": 8,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 17378,
+          "food": 19423
+        },
+        {
+          "year": 192,
+          "month": 9,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 18438,
+          "food": 20000
+        },
+        {
+          "year": 192,
+          "month": 10,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 19508,
+          "food": 20000
+        },
+        {
+          "year": 192,
+          "month": 11,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 20588,
+          "food": 20000
+        },
+        {
+          "year": 192,
+          "month": 12,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 21688,
+          "food": 20000
+        },
+        {
+          "year": 193,
+          "month": 1,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 22798,
+          "food": 20000
+        },
+        {
+          "year": 193,
+          "month": 2,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 23918,
+          "food": 20000
+        },
+        {
+          "year": 193,
+          "month": 3,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 25048,
+          "food": 20000
+        },
+        {
+          "year": 193,
+          "month": 4,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 26188,
+          "food": 20000
+        },
+        {
+          "year": 193,
+          "month": 5,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 27338,
+          "food": 20000
+        },
+        {
+          "year": 193,
+          "month": 6,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 28498,
+          "food": 20000
+        },
+        {
+          "year": 193,
+          "month": 7,
+          "cities": 2,
+          "troops": 33500,
+          "gold": 29678,
+          "food": 20000
+        },
+        {
+          "year": 193,
+          "month": 8,
+          "cities": 3,
+          "troops": 27258,
+          "gold": 30943,
+          "food": 23520
+        },
+        {
+          "year": 193,
+          "month": 9,
+          "cities": 3,
+          "troops": 33258,
+          "gold": 26741,
+          "food": 18491
+        },
+        {
+          "year": 193,
+          "month": 10,
+          "cities": 3,
+          "troops": 38258,
+          "gold": 23550,
+          "food": 14250
+        },
+        {
+          "year": 193,
+          "month": 11,
+          "cities": 3,
+          "troops": 41258,
+          "gold": 22552,
+          "food": 13970
+        },
+        {
+          "year": 193,
+          "month": 12,
+          "cities": 3,
+          "troops": 44258,
+          "gold": 21601,
+          "food": 13406
+        },
+        {
+          "year": 194,
+          "month": 1,
+          "cities": 3,
+          "troops": 46258,
+          "gold": 21603,
+          "food": 14484
+        },
+        {
+          "year": 194,
+          "month": 2,
+          "cities": 4,
+          "troops": 39542,
+          "gold": 22503,
+          "food": 16164
+        },
+        {
+          "year": 194,
+          "month": 3,
+          "cities": 5,
+          "troops": 39381,
+          "gold": 23009,
+          "food": 21065
+        },
+        {
+          "year": 194,
+          "month": 4,
+          "cities": 6,
+          "troops": 38623,
+          "gold": 21854,
+          "food": 27296
+        },
+        {
+          "year": 194,
+          "month": 5,
+          "cities": 6,
+          "troops": 48623,
+          "gold": 15406,
+          "food": 25656
+        },
+        {
+          "year": 194,
+          "month": 6,
+          "cities": 6,
+          "troops": 56623,
+          "gold": 11437,
+          "food": 26572
+        },
+        {
+          "year": 194,
+          "month": 7,
+          "cities": 6,
+          "troops": 59623,
+          "gold": 12358,
+          "food": 37965
+        },
+        {
+          "year": 194,
+          "month": 8,
+          "cities": 6,
+          "troops": 61623,
+          "gold": 14801,
+          "food": 51411
+        },
+        {
+          "year": 194,
+          "month": 9,
+          "cities": 7,
+          "troops": 58066,
+          "gold": 15936,
+          "food": 61133
+        },
+        {
+          "year": 194,
+          "month": 10,
+          "cities": 7,
+          "troops": 63066,
+          "gold": 15487,
+          "food": 70000
+        },
+        {
+          "year": 194,
+          "month": 11,
+          "cities": 7,
+          "troops": 63066,
+          "gold": 19947,
+          "food": 70000
+        },
+        {
+          "year": 194,
+          "month": 12,
+          "cities": 7,
+          "troops": 65066,
+          "gold": 23219,
+          "food": 70000
+        },
+        {
+          "year": 195,
+          "month": 1,
+          "cities": 8,
+          "troops": 61610,
+          "gold": 25201,
+          "food": 80000
+        },
+        {
+          "year": 195,
+          "month": 2,
+          "cities": 8,
+          "troops": 74610,
+          "gold": 18032,
+          "food": 77725
+        },
+        {
+          "year": 195,
+          "month": 3,
+          "cities": 9,
+          "troops": 80559,
+          "gold": 16583,
+          "food": 81601
+        },
+        {
+          "year": 195,
+          "month": 4,
+          "cities": 9,
+          "troops": 88559,
+          "gold": 14430,
+          "food": 89996
+        },
+        {
+          "year": 195,
+          "month": 5,
+          "cities": 9,
+          "troops": 99559,
+          "gold": 8269,
+          "food": 88792
+        },
+        {
+          "year": 195,
+          "month": 6,
+          "cities": 9,
+          "troops": 101559,
+          "gold": 11686,
+          "food": 90000
+        },
+        {
+          "year": 195,
+          "month": 7,
+          "cities": 9,
+          "troops": 110559,
+          "gold": 8398,
+          "food": 90000
+        },
+        {
+          "year": 195,
+          "month": 8,
+          "cities": 9,
+          "troops": 111559,
+          "gold": 13029,
+          "food": 90000
+        },
+        {
+          "year": 195,
+          "month": 9,
+          "cities": 10,
+          "troops": 119074,
+          "gold": 9533,
+          "food": 83036
+        },
+        {
+          "year": 195,
+          "month": 10,
+          "cities": 11,
+          "troops": 122713,
+          "gold": 9696,
+          "food": 87606
+        },
+        {
+          "year": 195,
+          "month": 11,
+          "cities": 11,
+          "troops": 130713,
+          "gold": 9223,
+          "food": 99752
+        },
+        {
+          "year": 195,
+          "month": 12,
+          "cities": 11,
+          "troops": 137713,
+          "gold": 9477,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 1,
+          "cities": 11,
+          "troops": 142713,
+          "gold": 12055,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 2,
+          "cities": 11,
+          "troops": 142713,
+          "gold": 19446,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 3,
+          "cities": 11,
+          "troops": 142713,
+          "gold": 27031,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 4,
+          "cities": 11,
+          "troops": 142713,
+          "gold": 34795,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 5,
+          "cities": 11,
+          "troops": 158713,
+          "gold": 27118,
+          "food": 102076
+        },
+        {
+          "year": 196,
+          "month": 6,
+          "cities": 11,
+          "troops": 169713,
+          "gold": 24217,
+          "food": 100841
+        },
+        {
+          "year": 196,
+          "month": 7,
+          "cities": 11,
+          "troops": 170713,
+          "gold": 31233,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 8,
+          "cities": 11,
+          "troops": 170713,
+          "gold": 39774,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 9,
+          "cities": 11,
+          "troops": 174713,
+          "gold": 43665,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 10,
+          "cities": 11,
+          "troops": 174713,
+          "gold": 51612,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 11,
+          "cities": 11,
+          "troops": 183713,
+          "gold": 51208,
+          "food": 110000
+        },
+        {
+          "year": 196,
+          "month": 12,
+          "cities": 11,
+          "troops": 190713,
+          "gold": 52437,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 1,
+          "cities": 11,
+          "troops": 190713,
+          "gold": 60766,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 2,
+          "cities": 11,
+          "troops": 190713,
+          "gold": 69123,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 3,
+          "cities": 11,
+          "troops": 194713,
+          "gold": 73926,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 4,
+          "cities": 11,
+          "troops": 198713,
+          "gold": 78696,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 5,
+          "cities": 11,
+          "troops": 202713,
+          "gold": 83284,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 6,
+          "cities": 11,
+          "troops": 202713,
+          "gold": 91622,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 7,
+          "cities": 11,
+          "troops": 206713,
+          "gold": 96431,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 8,
+          "cities": 11,
+          "troops": 214713,
+          "gold": 97314,
+          "food": 109671
+        },
+        {
+          "year": 197,
+          "month": 9,
+          "cities": 11,
+          "troops": 214713,
+          "gold": 106276,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 10,
+          "cities": 11,
+          "troops": 218713,
+          "gold": 111167,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 11,
+          "cities": 11,
+          "troops": 222713,
+          "gold": 115849,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 12,
+          "cities": 11,
+          "troops": 226713,
+          "gold": 120392,
+          "food": 110000
+        },
+        {
+          "year": 198,
+          "month": 1,
+          "cities": 11,
+          "troops": 230713,
+          "gold": 124865,
+          "food": 110000
+        },
+        {
+          "year": 198,
+          "month": 2,
+          "cities": 11,
+          "troops": 230713,
+          "gold": 133780,
+          "food": 110000
+        },
+        {
+          "year": 198,
+          "month": 3,
+          "cities": 12,
+          "troops": 228499,
+          "gold": 143485,
+          "food": 120000
+        },
+        {
+          "year": 198,
+          "month": 4,
+          "cities": 13,
+          "troops": 235245,
+          "gold": 144398,
+          "food": 117729
+        },
+        {
+          "year": 198,
+          "month": 5,
+          "cities": 13,
+          "troops": 243245,
+          "gold": 147141,
+          "food": 122826
+        },
+        {
+          "year": 198,
+          "month": 6,
+          "cities": 13,
+          "troops": 245245,
+          "gold": 155992,
+          "food": 130000
+        },
+        {
+          "year": 198,
+          "month": 7,
+          "cities": 13,
+          "troops": 245245,
+          "gold": 167005,
+          "food": 130000
+        },
+        {
+          "year": 198,
+          "month": 8,
+          "cities": 14,
+          "troops": 244903,
+          "gold": 174925,
+          "food": 138302
+        },
+        {
+          "year": 198,
+          "month": 9,
+          "cities": 14,
+          "troops": 244903,
+          "gold": 186720,
+          "food": 140000
+        },
+        {
+          "year": 198,
+          "month": 10,
+          "cities": 14,
+          "troops": 247903,
+          "gold": 194599,
+          "food": 140000
+        },
+        {
+          "year": 198,
+          "month": 11,
+          "cities": 14,
+          "troops": 255903,
+          "gold": 197421,
+          "food": 140000
+        },
+        {
+          "year": 198,
+          "month": 12,
+          "cities": 14,
+          "troops": 267903,
+          "gold": 196085,
+          "food": 135500
+        },
+        {
+          "year": 199,
+          "month": 1,
+          "cities": 14,
+          "troops": 267903,
+          "gold": 207895,
+          "food": 140000
+        },
+        {
+          "year": 199,
+          "month": 2,
+          "cities": 15,
+          "troops": 267180,
+          "gold": 213402,
+          "food": 137665
+        },
+        {
+          "year": 199,
+          "month": 3,
+          "cities": 15,
+          "troops": 273180,
+          "gold": 219555,
+          "food": 150000
+        },
+        {
+          "year": 199,
+          "month": 4,
+          "cities": 15,
+          "troops": 285180,
+          "gold": 220252,
+          "food": 150000
+        },
+        {
+          "year": 199,
+          "month": 5,
+          "cities": 15,
+          "troops": 286180,
+          "gold": 231479,
+          "food": 150000
+        },
+        {
+          "year": 199,
+          "month": 6,
+          "cities": 15,
+          "troops": 268575,
+          "gold": 244330,
+          "food": 150000
+        },
+        {
+          "year": 199,
+          "month": 7,
+          "cities": 15,
+          "troops": 279575,
+          "gold": 246915,
+          "food": 150000
+        },
+        {
+          "year": 199,
+          "month": 8,
+          "cities": 15,
+          "troops": 287575,
+          "gold": 252434,
+          "food": 150000
+        },
+        {
+          "year": 199,
+          "month": 9,
+          "cities": 16,
+          "troops": 282640,
+          "gold": 262903,
+          "food": 160000
+        },
+        {
+          "year": 199,
+          "month": 10,
+          "cities": 16,
+          "troops": 257557,
+          "gold": 267113,
+          "food": 160000
+        },
+        {
+          "year": 199,
+          "month": 11,
+          "cities": 15,
+          "troops": 253804,
+          "gold": 279311,
+          "food": 150000
+        },
+        {
+          "year": 199,
+          "month": 12,
+          "cities": 16,
+          "troops": 233204,
+          "gold": 281569,
+          "food": 155712
+        },
+        {
+          "year": 200,
+          "month": 1,
+          "cities": 15,
+          "troops": 230261,
+          "gold": 286862,
+          "food": 150000
+        }
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "scenario": "scen_coalition_realm_190",
+      "faction": "fac_liu_biao",
+      "seed": 809,
+      "policy": "conquer",
+      "months": 99,
+      "outcome": "defeat",
+      "finalCities": 0,
+      "commands": 11012,
+      "bytes": 10612305,
+      "battles": 179,
+      "captures": 122,
+      "truces": 18,
+      "eliminated": 7,
+      "longestWarGap": 5,
+      "longestTerritoryGap": 7,
+      "monthly": [
+        {
+          "year": 190,
+          "month": 2,
+          "cities": 6,
+          "troops": 44500,
+          "gold": 7950,
+          "food": 26300
+        },
+        {
+          "year": 190,
+          "month": 3,
+          "cities": 9,
+          "troops": 40405,
+          "gold": 10447,
+          "food": 32065
+        },
+        {
+          "year": 190,
+          "month": 4,
+          "cities": 9,
+          "troops": 48044,
+          "gold": 4426,
+          "food": 26065
+        },
+        {
+          "year": 190,
+          "month": 5,
+          "cities": 9,
+          "troops": 50894,
+          "gold": 4545,
+          "food": 30456
+        },
+        {
+          "year": 190,
+          "month": 6,
+          "cities": 9,
+          "troops": 54894,
+          "gold": 4658,
+          "food": 36525
+        },
+        {
+          "year": 190,
+          "month": 7,
+          "cities": 8,
+          "troops": 51993,
+          "gold": 4299,
+          "food": 39767
+        },
+        {
+          "year": 190,
+          "month": 8,
+          "cities": 9,
+          "troops": 47566,
+          "gold": 4793,
+          "food": 44078
+        },
+        {
+          "year": 190,
+          "month": 9,
+          "cities": 9,
+          "troops": 51566,
+          "gold": 4827,
+          "food": 52931
+        },
+        {
+          "year": 190,
+          "month": 10,
+          "cities": 9,
+          "troops": 51019,
+          "gold": 4772,
+          "food": 59629
+        },
+        {
+          "year": 190,
+          "month": 11,
+          "cities": 9,
+          "troops": 47387,
+          "gold": 4971,
+          "food": 66523
+        },
+        {
+          "year": 190,
+          "month": 12,
+          "cities": 10,
+          "troops": 46764,
+          "gold": 5459,
+          "food": 75898
+        },
+        {
+          "year": 191,
+          "month": 1,
+          "cities": 10,
+          "troops": 51764,
+          "gold": 5569,
+          "food": 83864
+        },
+        {
+          "year": 191,
+          "month": 2,
+          "cities": 10,
+          "troops": 56764,
+          "gold": 5584,
+          "food": 91764
+        },
+        {
+          "year": 191,
+          "month": 3,
+          "cities": 10,
+          "troops": 61764,
+          "gold": 5623,
+          "food": 98727
+        },
+        {
+          "year": 191,
+          "month": 4,
+          "cities": 11,
+          "troops": 57817,
+          "gold": 6203,
+          "food": 105784
+        },
+        {
+          "year": 191,
+          "month": 5,
+          "cities": 11,
+          "troops": 60226,
+          "gold": 6297,
+          "food": 110000
+        },
+        {
+          "year": 191,
+          "month": 6,
+          "cities": 10,
+          "troops": 54439,
+          "gold": 5306,
+          "food": 100000
+        },
+        {
+          "year": 191,
+          "month": 7,
+          "cities": 10,
+          "troops": 59439,
+          "gold": 5346,
+          "food": 100000
+        },
+        {
+          "year": 191,
+          "month": 8,
+          "cities": 10,
+          "troops": 60942,
+          "gold": 5328,
+          "food": 100000
+        },
+        {
+          "year": 191,
+          "month": 9,
+          "cities": 10,
+          "troops": 64942,
+          "gold": 5443,
+          "food": 100000
+        },
+        {
+          "year": 191,
+          "month": 10,
+          "cities": 10,
+          "troops": 69942,
+          "gold": 5383,
+          "food": 100000
+        },
+        {
+          "year": 191,
+          "month": 11,
+          "cities": 10,
+          "troops": 64942,
+          "gold": 5378,
+          "food": 100000
+        },
+        {
+          "year": 191,
+          "month": 12,
+          "cities": 10,
+          "troops": 53586,
+          "gold": 5815,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 1,
+          "cities": 10,
+          "troops": 50426,
+          "gold": 5500,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 2,
+          "cities": 11,
+          "troops": 38629,
+          "gold": 5925,
+          "food": 107449
+        },
+        {
+          "year": 192,
+          "month": 3,
+          "cities": 11,
+          "troops": 40815,
+          "gold": 6066,
+          "food": 110000
+        },
+        {
+          "year": 192,
+          "month": 4,
+          "cities": 10,
+          "troops": 41870,
+          "gold": 5476,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 5,
+          "cities": 10,
+          "troops": 46870,
+          "gold": 5524,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 6,
+          "cities": 10,
+          "troops": 51870,
+          "gold": 5522,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 7,
+          "cities": 10,
+          "troops": 51079,
+          "gold": 5632,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 8,
+          "cities": 10,
+          "troops": 45888,
+          "gold": 5636,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 9,
+          "cities": 10,
+          "troops": 49435,
+          "gold": 5710,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 10,
+          "cities": 10,
+          "troops": 45941,
+          "gold": 5347,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 11,
+          "cities": 10,
+          "troops": 42849,
+          "gold": 5704,
+          "food": 100000
+        },
+        {
+          "year": 192,
+          "month": 12,
+          "cities": 11,
+          "troops": 42026,
+          "gold": 5882,
+          "food": 109923
+        },
+        {
+          "year": 193,
+          "month": 1,
+          "cities": 11,
+          "troops": 45826,
+          "gold": 6178,
+          "food": 110000
+        },
+        {
+          "year": 193,
+          "month": 2,
+          "cities": 11,
+          "troops": 46524,
+          "gold": 6070,
+          "food": 110000
+        },
+        {
+          "year": 193,
+          "month": 3,
+          "cities": 12,
+          "troops": 44064,
+          "gold": 6609,
+          "food": 118933
+        },
+        {
+          "year": 193,
+          "month": 4,
+          "cities": 12,
+          "troops": 50064,
+          "gold": 6585,
+          "food": 120000
+        },
+        {
+          "year": 193,
+          "month": 5,
+          "cities": 12,
+          "troops": 55064,
+          "gold": 6679,
+          "food": 120000
+        },
+        {
+          "year": 193,
+          "month": 6,
+          "cities": 12,
+          "troops": 55776,
+          "gold": 6739,
+          "food": 120000
+        },
+        {
+          "year": 193,
+          "month": 7,
+          "cities": 11,
+          "troops": 53081,
+          "gold": 6241,
+          "food": 110000
+        },
+        {
+          "year": 193,
+          "month": 8,
+          "cities": 13,
+          "troops": 48740,
+          "gold": 7418,
+          "food": 122045
+        },
+        {
+          "year": 193,
+          "month": 9,
+          "cities": 13,
+          "troops": 49841,
+          "gold": 7209,
+          "food": 123000
+        },
+        {
+          "year": 193,
+          "month": 10,
+          "cities": 12,
+          "troops": 53226,
+          "gold": 6900,
+          "food": 120000
+        },
+        {
+          "year": 193,
+          "month": 11,
+          "cities": 11,
+          "troops": 46388,
+          "gold": 6411,
+          "food": 110000
+        },
+        {
+          "year": 193,
+          "month": 12,
+          "cities": 11,
+          "troops": 47981,
+          "gold": 6360,
+          "food": 110000
+        },
+        {
+          "year": 194,
+          "month": 1,
+          "cities": 12,
+          "troops": 52021,
+          "gold": 6911,
+          "food": 119703
+        },
+        {
+          "year": 194,
+          "month": 2,
+          "cities": 13,
+          "troops": 51048,
+          "gold": 7331,
+          "food": 123000
+        },
+        {
+          "year": 194,
+          "month": 3,
+          "cities": 13,
+          "troops": 56826,
+          "gold": 7277,
+          "food": 123000
+        },
+        {
+          "year": 194,
+          "month": 4,
+          "cities": 14,
+          "troops": 59960,
+          "gold": 8022,
+          "food": 135339
+        },
+        {
+          "year": 194,
+          "month": 5,
+          "cities": 13,
+          "troops": 60934,
+          "gold": 7514,
+          "food": 130000
+        },
+        {
+          "year": 194,
+          "month": 6,
+          "cities": 14,
+          "troops": 60371,
+          "gold": 7788,
+          "food": 133000
+        },
+        {
+          "year": 194,
+          "month": 7,
+          "cities": 14,
+          "troops": 56594,
+          "gold": 7787,
+          "food": 133000
+        },
+        {
+          "year": 194,
+          "month": 8,
+          "cities": 14,
+          "troops": 48219,
+          "gold": 7925,
+          "food": 140000
+        },
+        {
+          "year": 194,
+          "month": 9,
+          "cities": 12,
+          "troops": 46658,
+          "gold": 7098,
+          "food": 120000
+        },
+        {
+          "year": 194,
+          "month": 10,
+          "cities": 12,
+          "troops": 49159,
+          "gold": 7130,
+          "food": 120000
+        },
+        {
+          "year": 194,
+          "month": 11,
+          "cities": 12,
+          "troops": 55159,
+          "gold": 7120,
+          "food": 120000
+        },
+        {
+          "year": 194,
+          "month": 12,
+          "cities": 11,
+          "troops": 59360,
+          "gold": 6568,
+          "food": 110000
+        },
+        {
+          "year": 195,
+          "month": 1,
+          "cities": 11,
+          "troops": 54313,
+          "gold": 6670,
+          "food": 110000
+        },
+        {
+          "year": 195,
+          "month": 2,
+          "cities": 11,
+          "troops": 59313,
+          "gold": 6710,
+          "food": 110000
+        },
+        {
+          "year": 195,
+          "month": 3,
+          "cities": 12,
+          "troops": 64433,
+          "gold": 7194,
+          "food": 118934
+        },
+        {
+          "year": 195,
+          "month": 4,
+          "cities": 10,
+          "troops": 53182,
+          "gold": 6366,
+          "food": 100000
+        },
+        {
+          "year": 195,
+          "month": 5,
+          "cities": 11,
+          "troops": 44581,
+          "gold": 6864,
+          "food": 107581
+        },
+        {
+          "year": 195,
+          "month": 6,
+          "cities": 11,
+          "troops": 42751,
+          "gold": 6847,
+          "food": 110000
+        },
+        {
+          "year": 195,
+          "month": 7,
+          "cities": 11,
+          "troops": 47918,
+          "gold": 6900,
+          "food": 110000
+        },
+        {
+          "year": 195,
+          "month": 8,
+          "cities": 11,
+          "troops": 52918,
+          "gold": 6879,
+          "food": 110000
+        },
+        {
+          "year": 195,
+          "month": 9,
+          "cities": 11,
+          "troops": 58918,
+          "gold": 6917,
+          "food": 110000
+        },
+        {
+          "year": 195,
+          "month": 10,
+          "cities": 11,
+          "troops": 63918,
+          "gold": 6923,
+          "food": 110000
+        },
+        {
+          "year": 195,
+          "month": 11,
+          "cities": 11,
+          "troops": 69918,
+          "gold": 7019,
+          "food": 110000
+        },
+        {
+          "year": 195,
+          "month": 12,
+          "cities": 10,
+          "troops": 65066,
+          "gold": 6599,
+          "food": 100000
+        },
+        {
+          "year": 196,
+          "month": 1,
+          "cities": 11,
+          "troops": 65885,
+          "gold": 7103,
+          "food": 104062
+        },
+        {
+          "year": 196,
+          "month": 2,
+          "cities": 10,
+          "troops": 66611,
+          "gold": 6599,
+          "food": 100000
+        },
+        {
+          "year": 196,
+          "month": 3,
+          "cities": 10,
+          "troops": 72611,
+          "gold": 6841,
+          "food": 100000
+        },
+        {
+          "year": 196,
+          "month": 4,
+          "cities": 11,
+          "troops": 64997,
+          "gold": 7178,
+          "food": 99610
+        },
+        {
+          "year": 196,
+          "month": 5,
+          "cities": 10,
+          "troops": 65316,
+          "gold": 6073,
+          "food": 86000
+        },
+        {
+          "year": 196,
+          "month": 6,
+          "cities": 11,
+          "troops": 59777,
+          "gold": 6827,
+          "food": 86885
+        },
+        {
+          "year": 196,
+          "month": 7,
+          "cities": 10,
+          "troops": 55907,
+          "gold": 6548,
+          "food": 90653
+        },
+        {
+          "year": 196,
+          "month": 8,
+          "cities": 9,
+          "troops": 45614,
+          "gold": 5794,
+          "food": 83000
+        },
+        {
+          "year": 196,
+          "month": 9,
+          "cities": 9,
+          "troops": 42050,
+          "gold": 5972,
+          "food": 76000
+        },
+        {
+          "year": 196,
+          "month": 10,
+          "cities": 9,
+          "troops": 37028,
+          "gold": 6256,
+          "food": 83355
+        },
+        {
+          "year": 196,
+          "month": 11,
+          "cities": 10,
+          "troops": 37117,
+          "gold": 6510,
+          "food": 89826
+        },
+        {
+          "year": 196,
+          "month": 12,
+          "cities": 10,
+          "troops": 40464,
+          "gold": 6523,
+          "food": 96809
+        },
+        {
+          "year": 197,
+          "month": 1,
+          "cities": 10,
+          "troops": 46464,
+          "gold": 6595,
+          "food": 100000
+        },
+        {
+          "year": 197,
+          "month": 2,
+          "cities": 11,
+          "troops": 49911,
+          "gold": 7333,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 3,
+          "cities": 10,
+          "troops": 51665,
+          "gold": 6692,
+          "food": 100000
+        },
+        {
+          "year": 197,
+          "month": 4,
+          "cities": 11,
+          "troops": 55612,
+          "gold": 7237,
+          "food": 106637
+        },
+        {
+          "year": 197,
+          "month": 5,
+          "cities": 12,
+          "troops": 57228,
+          "gold": 7979,
+          "food": 115768
+        },
+        {
+          "year": 197,
+          "month": 6,
+          "cities": 12,
+          "troops": 62228,
+          "gold": 7990,
+          "food": 120000
+        },
+        {
+          "year": 197,
+          "month": 7,
+          "cities": 11,
+          "troops": 66914,
+          "gold": 7390,
+          "food": 110000
+        },
+        {
+          "year": 197,
+          "month": 8,
+          "cities": 10,
+          "troops": 54841,
+          "gold": 6798,
+          "food": 100000
+        },
+        {
+          "year": 197,
+          "month": 9,
+          "cities": 9,
+          "troops": 42904,
+          "gold": 6291,
+          "food": 90000
+        },
+        {
+          "year": 197,
+          "month": 10,
+          "cities": 8,
+          "troops": 46187,
+          "gold": 5625,
+          "food": 80000
+        },
+        {
+          "year": 197,
+          "month": 11,
+          "cities": 9,
+          "troops": 48386,
+          "gold": 6212,
+          "food": 84948
+        },
+        {
+          "year": 197,
+          "month": 12,
+          "cities": 8,
+          "troops": 49224,
+          "gold": 5613,
+          "food": 80000
+        },
+        {
+          "year": 198,
+          "month": 1,
+          "cities": 6,
+          "troops": 35697,
+          "gold": 5003,
+          "food": 60000
+        },
+        {
+          "year": 198,
+          "month": 2,
+          "cities": 4,
+          "troops": 26825,
+          "gold": 3212,
+          "food": 40000
+        },
+        {
+          "year": 198,
+          "month": 3,
+          "cities": 3,
+          "troops": 12157,
+          "gold": 2532,
+          "food": 30000
+        },
+        {
+          "year": 198,
+          "month": 4,
+          "cities": 3,
+          "troops": 9974,
+          "gold": 2370,
+          "food": 30000
+        },
+        {
+          "year": 198,
+          "month": 5,
+          "cities": 1,
+          "troops": 3181,
+          "gold": 680,
+          "food": 10000
+        },
+        {
+          "year": 198,
+          "month": 5,
+          "cities": 0,
+          "troops": 0,
+          "gold": 580,
+          "food": 10000
+        }
+      ]
+    }
+  ]
+}

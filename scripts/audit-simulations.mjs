@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { trustedMcpAuditEnv } from "./lib/trusted-mcp-audit-env.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const defaults = { seedStart: 1200, seedCount: 8, turns: 12, output: "artifacts/simulation-audit/m5" };
@@ -21,6 +22,7 @@ const transport = new StdioClientTransport({
   command: process.execPath,
   args: ["dist/packages/mcp/src/server.js"],
   cwd: root,
+  env: trustedMcpAuditEnv(),
   stderr: "pipe",
 });
 transport.stderr?.on("data", (chunk) => process.stderr.write(`MCP server: ${chunk.toString()}`));

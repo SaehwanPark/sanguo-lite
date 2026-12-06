@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { trustedMcpAuditEnv } from "./lib/trusted-mcp-audit-env.mjs";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const options = parseOptions(process.argv.slice(2));
@@ -19,6 +20,7 @@ const transport = new StdioClientTransport({
   command: process.execPath,
   args: ["dist/packages/mcp/src/server.js"],
   cwd: root,
+  env: trustedMcpAuditEnv(),
   stderr: "pipe",
 });
 transport.stderr?.on("data", (chunk) => process.stderr.write("MCP server: " + chunk.toString()));

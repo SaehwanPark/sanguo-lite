@@ -108,7 +108,9 @@ test("settleMonthlyEconomy scales AI income by difficulty without giving player 
 test("withAuditAdvisor injects virtual advisor without mutating source scenario and preserves replay determinism", () => {
   const before = JSON.stringify(lookaheadScenario);
   const injected = withAuditAdvisor(lookaheadScenario, "fac_cao", 75);
+  const offensive = withAuditAdvisor(lookaheadScenario, "fac_cao", 75, "offensive");
   assert.equal(JSON.stringify(lookaheadScenario), before);
+  assert.equal(offensive.scenario.generals.find((general) => general.id === offensive.advisorId).advisorStyle, "offensive");
 
   const run = (seed) => {
     let state = createInitialState(injected.scenario, "fac_cao", "normal");
