@@ -81,6 +81,10 @@ export const MODELING_CONFIG = {
   economy: {
     /** Concave diminishing-returns exponent for domestic investments (0..100). */
     diminishingReturnsGamma: 0.65,
+    citySpecialization: {
+      /** Initial v4 hypothesis: a city's monthly specialization adjusts matching advisor action scores. */
+      actionPriorityMultiplier: 1.015,
+    },
     agriculture: {
       /** Food produced per agriculture point before supply, administration, and harvest losses. */
       foodPerAgriculturePoint: 6,

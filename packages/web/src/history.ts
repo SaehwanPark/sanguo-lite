@@ -3,7 +3,7 @@ import { timeLimitDefenseLabel } from "./battle-rules-copy.js";
 import { battleTerrainName } from "./BattleMarkers.js";
 import { describeCourtDirective, strategyPolicyLabels } from "./advice.js";
 import { DIPLOMACY_COST, eventCostError } from "../../core/src/game.js";
-import type { DomainEvent, EventChoice, EventEffect, FactionId, GameState } from "../../core/src/model.js";
+import type { CitySpecialization, DomainEvent, EventChoice, EventEffect, FactionId, GameState } from "../../core/src/model.js";
 import type { ReplayDocument, ReplayEvent } from "../../core/src/replay.js";
 
 export interface ReplayEventDate {
@@ -159,6 +159,13 @@ const battleReasons = {
   routed: "전멸·패주", retreat: "퇴각", objective: "본성 점령", timeLimit: timeLimitDefenseLabel, attrition: "소모전 함락", empty: "빈 도시 진입",
 } as const;
 
+const citySpecializationLabels: Readonly<Record<CitySpecialization, string>> = {
+  farmingLogistics: "둔전 병참",
+  commercialTrade: "상업 교역",
+  militaryFortress: "군사 요새",
+  royalGovernance: "왕도 치세",
+};
+
 export function summarizeDomainEvent(
   event: DomainEvent,
   stateAfter?: GameState,
@@ -217,6 +224,13 @@ export function summarizeDomainEvent(
   }
   if (event.type === "cityCaptured") {
     return `${cityName(event.cityId)} · ${factionName(event.previousFactionId)} → ${factionName(event.newFactionId)} · 생존 병력 ${formatNumber(event.survivingTroops)}명`;
+  }
+  if (event.type === "citySpecializationScheduled") {
+    const assignment = event.specialization === null ? "책사 자동" : `${citySpecializationLabels[event.specialization]} 고정`;
+    return `${cityName(event.cityId)} · ${assignment} 예약 · ${formatAbsoluteMonth(event.effectiveAtMonth)}부터 적용`;
+  }
+  if (event.type === "citySpecializationApplied") {
+    return `${cityName(event.cityId)} · ${citySpecializationLabels[event.specialization]} · ${event.pinned ? "도시별 고정" : "책사 자동 배정"}`;
   }
   if (event.type === "battleAttackResolved") {
     const counter = event.counterCasualties === undefined ? "" : ` · 반격 피해 ${formatNumber(event.counterCasualties)}명`;

@@ -1,6 +1,6 @@
 {
   "name": "sanguo-lite",
-  "version": "1.40.0",
+  "version": "1.41.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "audit:release": "npm run build && node scripts/audit-release.mjs",
     "audit:agriculture": "npm run build && node scripts/audit-p2-2b-agriculture.mjs",
     "audit:trade": "npm run build && node scripts/audit-p2-2c-trade.mjs",
+    "audit:specialization": "npm run build && node scripts/audit-p2-2d-specialization.mjs",
     "audit:simulations": "npm run build && node scripts/audit-simulations.mjs",
     "audit:diplomacy": "npm run build && node scripts/audit-diplomacy.mjs",
     "audit:advisor-balance": "npm run build && node scripts/audit-advisor-balance.mjs",

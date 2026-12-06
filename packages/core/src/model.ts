@@ -21,6 +21,8 @@ export const strategyPolicies = ["stabilize", "arm", "muster"] as const;
 export type StrategyPolicy = typeof strategyPolicies[number];
 
 export type DelegationPolicy = "economy" | "military" | "balanced";
+export const citySpecializations = ["farmingLogistics", "commercialTrade", "militaryFortress", "royalGovernance"] as const;
+export type CitySpecialization = typeof citySpecializations[number];
 export type CampaignResult = "victory" | "defeat";
 
 export interface CampaignRules {
@@ -119,6 +121,12 @@ export interface City {
   readonly troops: number;
   readonly isSupplied: boolean;
   readonly delegationPolicy: DelegationPolicy | null;
+  /** Current monthly assignment. Absent in historical saves that predate specialization rules. */
+  readonly specialization?: CitySpecialization;
+  readonly specializationPinned?: boolean;
+  /** A requested assignment or null for automatic selection, applied at the next month boundary. */
+  readonly pendingSpecialization?: CitySpecialization | null | undefined;
+  readonly specializationChangeMonth?: number | undefined;
   readonly governorGeneralId?: GeneralId | null;
   readonly actionPoints?: number;
   readonly actionHistoryThisTurn?: readonly CityAction[];
@@ -413,7 +421,7 @@ export interface AdvisorQuarter {
 export interface GameState {
   readonly recaptureMemory?: { readonly cityId: CityId; readonly lostAtMonth: number };
   readonly supplyEconomyRulesVersion?: 1;
-  /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade; absent means historical settlement behavior. */
+  /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade, 4 city specialization; absent means historical behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
   readonly scenarioId: ScenarioId;
@@ -469,6 +477,7 @@ export type GameCommand =
   | { readonly type: "setBattleControl"; readonly control: BattleControl; readonly defenders?: readonly GeneralId[] }
   | { readonly type: "shootBattleUnit"; readonly attackerGeneralId: GeneralId; readonly targetGeneralId: GeneralId }
   | { readonly type: "setCitiesDelegation"; readonly cityIds: readonly CityId[]; readonly policy: DelegationPolicy | null }
+  | { readonly type: "setCitySpecialization"; readonly cityId: CityId; readonly specialization: CitySpecialization | null }
   | { readonly type: "moveGeneral"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId }
   | { readonly type: "declareHostility"; readonly targetFactionId: FactionId }
   | { readonly type: "developCity"; readonly cityId: CityId }
@@ -545,6 +554,8 @@ export type DomainError =
   | { readonly code: "city-delegated"; readonly cityId: CityId }
   | { readonly code: "city-stat-at-maximum"; readonly cityId: CityId; readonly stat: "commerce" | "irrigation" }
   | { readonly code: "city-stabilization-unavailable"; readonly cityId: CityId }
+  | { readonly code: "city-specialization-unavailable"; readonly cityId: CityId }
+  | { readonly code: "city-specialization-change-throttled"; readonly cityId: CityId }
   | { readonly code: "invalid-troop-count"; readonly count: number }
   | { readonly code: "city-troop-capacity-exceeded"; readonly cityId: CityId; readonly maximum: number }
   | { readonly code: "no-hidden-general"; readonly cityId: CityId }
@@ -657,6 +668,20 @@ export type DomainEvent =
       readonly cityId: CityId;
       readonly factionId: FactionId;
       readonly policy: DelegationPolicy | null;
+    }
+  | {
+      readonly type: "citySpecializationScheduled";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly specialization: CitySpecialization | null;
+      readonly effectiveAtMonth: number;
+    }
+  | {
+      readonly type: "citySpecializationApplied";
+      readonly cityId: CityId;
+      readonly factionId: FactionId;
+      readonly specialization: CitySpecialization;
+      readonly pinned: boolean;
     }
   | {
       readonly type: "generalSearchFailed";

@@ -13,6 +13,7 @@ import { ADVISOR_BALANCE_CONFIG, advisorBalanceConfigForReplay, resolveDecisionP
 import { advisorActive, canAskAdvisorDecision, recordCourtOutcome, requiresMarchApproval, setCourtAdvisor, strategistEligible } from "./advisor-court.js";
 import { courtDirectiveAllows, courtDirectiveFor, validCourtDirective } from "./court-directive.js";
 import { recordRecaptureMemory } from "./recapture-memory.js";
+import { citySpecializationActionMultiplier, effectiveCitySpecialization, nextSpecializationApplicationMonth } from "./city-specialization.js";
 import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining,  resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier } from "./city-actions.js";
 import { analyzeEnvelopment, coordinateKey, crossingArchetypeActive, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
@@ -45,6 +46,7 @@ import type {
   City,
   CityAction,
   CityId,
+  CitySpecialization,
   DelegationPolicy,
   DomainError,
   DomainEvent,
@@ -64,7 +66,7 @@ import type {
 } from "./model.js";
 import { createRng, frictionHalfWidth, nextFrictionMultiplier, nextInt, selectWithTemperature, normalizeDecisionScores, seededDecisionRng } from "./rng.js";
 import { assessStrategyPolicies } from "./strategy.js";
-import { recruitmentTerms, strategyPolicies } from "./model.js";
+import { citySpecializations, recruitmentTerms, strategyPolicies } from "./model.js";
 import { isAppearanceDue } from "./state.js";
 
 const MAX_CITY_TROOPS = CITY_GARRISON_CAP;
@@ -599,6 +601,13 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       continue;
     }
 
+    if (realm && faction.id === state.playerFactionId && (state.realmEconomyRulesVersion ?? 0) >= 4
+      && city.specializationChangeMonth !== absoluteMonth(state.year, state.month)) {
+      commands.push(...[...citySpecializations, null].map((specialization) => ({
+        type: "setCitySpecialization" as const, cityId: city.id, specialization,
+      })));
+    }
+
     const canSpend = (action: CityAction, troops = 0) => cityActionError(city, action, troops) === null;
     if ((includeDelegatedCities || city.delegationPolicy === null) && !city.actedThisTurn) {
       commands.push(...cityEconomyCommands(state, city, faction));
@@ -877,6 +886,8 @@ function applyCommand(
       return transportTroops(state, command.sourceCityId, command.targetCityId, command.count, rng);
     case "setCityDelegation":
       return setCityDelegation(state, command.cityId, command.policy, rng);
+    case "setCitySpecialization":
+      return setCitySpecialization(state, command.cityId, command.specialization, rng);
     case "searchGeneral":
       return searchGeneral(state, command.cityId, rng);
     case "recruitGeneral":
@@ -1417,6 +1428,46 @@ function setCityDelegation(
     },
     nextRng: rng,
     events: [{ type: "delegationChanged", cityId, factionId: faction.id, policy }],
+  };
+}
+
+function setCitySpecialization(
+  state: GameState,
+  cityId: CityId,
+  specialization: CitySpecialization | null,
+  rng: RngState,
+): StepGameResult {
+  if (state.phase !== "strategy") return reject({ code: "invalid-phase", phase: state.phase });
+  if (state.campaignRules.strategy !== "realm" || (state.realmEconomyRulesVersion ?? 0) < 4) {
+    return reject({ code: "city-specialization-unavailable", cityId });
+  }
+  if (state.activeFactionId !== state.playerFactionId) return reject({ code: "city-specialization-unavailable", cityId });
+  const city = state.cities[cityId];
+  if (city === undefined) return reject({ code: "city-not-found", cityId });
+  if (city.factionId !== state.activeFactionId) return reject({ code: "city-not-owned", cityId, factionId: state.activeFactionId });
+
+  const hasPendingRequest = city.pendingSpecialization !== undefined;
+  const repeatsPendingRequest = hasPendingRequest && city.pendingSpecialization === specialization;
+  const repeatsCurrentSelection = !hasPendingRequest && (specialization === null
+    ? city.specializationPinned !== true
+    : city.specializationPinned === true && city.specialization === specialization);
+  if (repeatsPendingRequest || repeatsCurrentSelection) {
+    return { ok: true, nextState: state, nextRng: rng, events: [] };
+  }
+  if (city.specializationChangeMonth === absoluteMonth(state.year, state.month)) {
+    return reject({ code: "city-specialization-change-throttled", cityId });
+  }
+
+  return {
+    ok: true,
+    nextState: { ...state, cities: { ...state.cities, [cityId]: {
+      ...city, pendingSpecialization: specialization, specializationChangeMonth: absoluteMonth(state.year, state.month),
+    } } },
+    nextRng: rng,
+    events: [{
+      type: "citySpecializationScheduled", cityId, factionId: city.factionId, specialization,
+      effectiveAtMonth: nextSpecializationApplicationMonth(state),
+    }],
   };
 }
 
@@ -2983,9 +3034,12 @@ function greedyCityAction(
   if ((city.actionPoints ?? 0) < 1) return null;
   const faction = state.factions[city.factionId]!;
   const candidates: { command: PolicyAction; score: number }[] = [];
+  const specialization = (state.realmEconomyRulesVersion ?? 0) >= 4 && state.campaignRules.strategy === "realm"
+    ? effectiveCitySpecialization(state, city) : undefined;
   const offer = (command: PolicyAction, score: number) => {
     if (cityActionError(city, command.type, "count" in command ? command.count : 0) === null) {
-      candidates.push({ command, score });
+      candidates.push({ command, score: score * (specialization === undefined
+        ? 1 : citySpecializationActionMultiplier(specialization, command.type)) });
     }
   };
   const isApCourtAi = state.campaignRules.advisorCourt !== undefined && city.actionPoints !== undefined && city.factionId !== state.playerFactionId;
@@ -3232,27 +3286,31 @@ function chooseDelegatedCommand(state: GameState, cityId: CityId, policy: Delega
     byType("improveCityIrrigation"),
     byType("recruitTroops"),
   ].filter((command): command is GameCommand => command !== undefined);
-  if (available.length === 0) {
+  const governanceRecovery = state.campaignRules.strategy === "realm" && (state.realmEconomyRulesVersion ?? 0) >= 4
+    && effectiveCitySpecialization(state, city) === "royalGovernance" ? byType("stabilizeCity") : undefined;
+  if (available.length === 0 && governanceRecovery === undefined) {
     return null;
   }
-
-  if (policy === "economy") {
-    if (city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) return byType("stabilizeCity") ?? byType("improveCityCommerce") ?? byType("developCity") ?? byType("improveCityIrrigation") ?? available[0]!;
-    return byType("improveCityCommerce") ?? byType("developCity") ?? byType("improveCityIrrigation") ?? available[0]!;
-  }
-  if (policy === "military") {
-    return byType("recruitTroops") ?? byType("developCity") ?? byType("improveCityIrrigation") ?? available[0]!;
-  }
-
-  const lowestStat = ([...(["development", "commerce", "irrigation"] as const)])
-    .sort((left, right) => city[left] - city[right])[0]!;
-  if (lowestStat === "development") {
-    return byType("developCity") ?? available[0]!;
-  }
-  if (lowestStat === "commerce") {
-    return byType("improveCityCommerce") ?? available[0]!;
-  }
-  return byType("improveCityIrrigation") ?? available[0]!;
+  const balancedStatOrder = [...(["development", "commerce", "irrigation"] as const)]
+    .sort((left, right) => city[left] - city[right]);
+  const order: GameCommand["type"][] = policy === "economy"
+    ? city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale
+      ? ["stabilizeCity", "improveCityCommerce", "developCity", "improveCityIrrigation", "recruitTroops"]
+      : ["improveCityCommerce", "developCity", "improveCityIrrigation", "recruitTroops"]
+    : policy === "military"
+      ? ["recruitTroops", "developCity", "improveCityIrrigation", "improveCityCommerce"]
+      : [...balancedStatOrder
+        .map((stat) => stat === "development" ? "developCity" : stat === "commerce" ? "improveCityCommerce" : "improveCityIrrigation"),
+        "recruitTroops", ...(governanceRecovery === undefined ? [] : ["stabilizeCity" as const])];
+  const specialization = (state.realmEconomyRulesVersion ?? 0) >= 4 && state.campaignRules.strategy === "realm"
+    ? effectiveCitySpecialization(state, city) : undefined;
+  const ranked = order.flatMap((type, index) => {
+    const command = byType(type);
+    if (command === undefined) return [];
+    const multiplier = specialization === undefined ? 1 : citySpecializationActionMultiplier(specialization, command.type);
+    return [{ command, score: (100 - index) * multiplier, index }];
+  }).sort((left, right) => right.score - left.score || left.index - right.index);
+  return ranked[0]?.command ?? available[0] ?? governanceRecovery ?? null;
 }
 
 function bestGeneralInCity(
@@ -3462,7 +3520,14 @@ function handleRulerLoss(
     const takerFaction = factions[taker]!;
     for (const [cityId, city] of Object.entries(cities)) {
       if (city.factionId !== factionId) continue;
-      cities[cityId] = { ...city, factionId: taker, delegationPolicy: null, governorGeneralId: null, actedThisTurn: true };
+      cities[cityId] = {
+        ...city,
+        ...(state.campaignRules.strategy === "realm" && (state.realmEconomyRulesVersion ?? 0) >= 4 ? {
+          specialization: "royalGovernance" as const, specializationPinned: false,
+          pendingSpecialization: undefined, specializationChangeMonth: undefined,
+        } : {}),
+        factionId: taker, delegationPolicy: null, governorGeneralId: null, actedThisTurn: true,
+      };
       events.push({ type: "cityCaptured", cityId: city.id, previousFactionId: factionId, newFactionId: taker, survivingTroops: city.troops });
     }
     factions = {
