@@ -172,10 +172,11 @@ export async function createBrowserSession(
   supportContractsRulesVersion: 0 | 1 = 1,
   cooperationRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
   coercionRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
+  annexationRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
 ): Promise<BrowserGameSession> {
   const scenarioDigest = await digestScenario(scenarioSource);
   const state = createInitialState(scenario, playerFactionId, difficulty, balanceConfig, supplyEconomy,
-    realmEconomyRulesVersion, supportContractsRulesVersion, cooperationRulesVersion, coercionRulesVersion);
+    realmEconomyRulesVersion, supportContractsRulesVersion, cooperationRulesVersion, coercionRulesVersion, annexationRulesVersion);
   const rng = createRng(seed);
   const replay: ReplayDocument = {
     formatVersion: 1,
@@ -193,6 +194,7 @@ export async function createBrowserSession(
     ...(state.supportContractsRulesVersion === 1 ? { supportContractsRulesVersion: 1 as const } : {}),
     ...(state.cooperationRulesVersion === 1 ? { cooperationRulesVersion: 1 as const } : {}),
     ...(state.coercionRulesVersion === 1 ? { coercionRulesVersion: 1 as const } : {}),
+    ...(state.annexationRulesVersion === 1 ? { annexationRulesVersion: 1 as const } : {}),
     strategicDecisionsRulesVersion: 1,
     recaptureMemoryRulesVersion: 1,
     battlefieldRulesVersion: 3,
@@ -221,7 +223,8 @@ export async function restoreBrowserSession(
     const balanceConfig = replayBalanceConfig(replay);
     const base = await createBrowserSession(scenario, scenarioSource, replay.seed, replay.activeFactionId, persistence,
       replay.difficulty, balanceConfig, replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
-      replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0);
+      replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0,
+      replay.annexationRulesVersion ?? 0);
     const scenarioMatches = replay.scenarioDigest === base.replay.scenarioDigest;
     const initial = scenarioMatches ? base.replay.snapshots[0]! : replay.snapshots[0];
     if (!isSnapshot(initial) || initial.afterCommandCount !== 0 || initial.state.scenarioId !== replay.scenarioId
@@ -904,6 +907,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.supportContractsRulesVersion === undefined || replay.supportContractsRulesVersion === 1)
     && (replay.cooperationRulesVersion === undefined || replay.cooperationRulesVersion === 1)
     && (replay.coercionRulesVersion === undefined || replay.coercionRulesVersion === 1)
+    && (replay.annexationRulesVersion === undefined || replay.annexationRulesVersion === 1)
     && (replay.realmEconomyRulesVersion === undefined || replay.realmEconomyRulesVersion === 1
       || replay.realmEconomyRulesVersion === 2 || replay.realmEconomyRulesVersion === 3 || replay.realmEconomyRulesVersion === 4)
     && (replay.strategicDecisionsRulesVersion === undefined || replay.strategicDecisionsRulesVersion === 1)

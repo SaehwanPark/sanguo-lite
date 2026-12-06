@@ -138,6 +138,39 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const legacyCoercionAudit = await callTool(client, "audit_replay", { replayJson: JSON.stringify(legacyCoercionReplay) });
     assert.equal(legacyCoercionAudit.value.matches, true, JSON.stringify(legacyCoercionAudit.value.mismatch));
     assert.equal(legacyCoercionAudit.value.finalState.coercionRulesVersion, undefined);
+    const legacyAnnexationReplay = structuredClone(specializationReplay.value.replay);
+    delete legacyAnnexationReplay.annexationRulesVersion;
+    for (const snapshot of legacyAnnexationReplay.snapshots) {
+      delete snapshot.state.annexationRulesVersion;
+      delete snapshot.state.annexationOffers;
+    }
+    const legacyAnnexationAudit = await callTool(client, "audit_replay", { replayJson: JSON.stringify(legacyAnnexationReplay) });
+    assert.equal(legacyAnnexationAudit.value.matches, true, JSON.stringify(legacyAnnexationAudit.value.mismatch));
+    assert.equal(legacyAnnexationAudit.value.finalState.annexationRulesVersion, undefined);
+
+    const annexationSession = await callTool(client, "create_session", {
+      scenarioId: "scen_red_cliffs_realm_208", seed: 1_425, activeFactionId: "fac_cao",
+    });
+    const annexationLegal = await callTool(client, "list_legal_commands", {
+      sessionId: annexationSession.value.sessionId, factionId: "fac_cao",
+    });
+    const annexationRequest = annexationLegal.value.find((command) => command.type === "requestAnnexation");
+    assert.ok(annexationRequest);
+    const annexationApplied = await callTool(client, "apply_command", {
+      sessionId: annexationSession.value.sessionId, command: annexationRequest,
+    });
+    assert.equal(annexationApplied.value.outcome.ok, true);
+    assert.equal(annexationApplied.value.events[0].type, "annexationOffered");
+    const annexationReplay = await callTool(client, "export_replay", { sessionId: annexationSession.value.sessionId });
+    assert.equal(annexationReplay.value.replay.annexationRulesVersion, 1);
+    const annexationAudit = await callTool(client, "audit_replay", { replayJson: annexationReplay.value.json });
+    assert.equal(annexationAudit.value.matches, true, JSON.stringify(annexationAudit.value.mismatch));
+    const annexationRejectSchema = await callTool(client, "apply_command", {
+      sessionId: annexationSession.value.sessionId,
+      command: { type: "respondAnnexation", offerId: annexationRequest.offerId, response: "reject" },
+    });
+    assert.equal(annexationRejectSchema.value.outcome.ok, false);
+    assert.equal(annexationRejectSchema.value.outcome.error.reason, "phase");
 
     const supportSession = await callTool(client, "create_session", {
       scenarioId: "scen_red_cliffs_realm_208", seed: 1_421, activeFactionId: "fac_liu_bei",

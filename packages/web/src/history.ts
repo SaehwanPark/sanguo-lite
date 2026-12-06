@@ -294,6 +294,24 @@ export function summarizeDomainEvent(
     const reason = event.reason === "alliance-formed" ? "동맹 성립" : "세력 소멸";
     return `위압 협약 종료 · ${reason} · ${factionName(event.proposerFactionId)} ↔ ${factionName(event.targetFactionId)}`;
   }
+  if (event.type === "annexationOffered") {
+    return `${factionName(event.proposerFactionId)} → ${factionName(event.targetFactionId)} 평화 합병 제안 · 국력 ${event.powerRatio.toFixed(1)}배 · ${formatAbsoluteMonth(event.responseDueMonth)}까지 응답`;
+  }
+  if (event.type === "annexationRejected") {
+    return `${factionName(event.targetFactionId)}이 ${factionName(event.proposerFactionId)}의 평화 합병 제안을 거절했습니다.`;
+  }
+  if (event.type === "annexationExpired") {
+    return `평화 합병 제안 만료 · ${factionName(event.proposerFactionId)} → ${factionName(event.targetFactionId)}`;
+  }
+  if (event.type === "annexationCancelled") {
+    const reason = event.reason === "faction-eliminated" ? "세력 소멸" : "제안 자격 상실";
+    return `평화 합병 제안 취소 · ${reason} · ${factionName(event.proposerFactionId)} → ${factionName(event.targetFactionId)}`;
+  }
+  if (event.type === "annexationAccepted") {
+    const transferred = [event.goldTransferred > 0 ? `금 ${formatNumber(event.goldTransferred)}` : "",
+      event.foodTransferred > 0 ? `군량 ${formatNumber(event.foodTransferred)}` : ""].filter(Boolean).join(" · ");
+    return `${factionName(event.targetFactionId)} → ${factionName(event.proposerFactionId)} 평화 합병 · 도시 ${event.cityIds.length}곳 · 병력 ${formatNumber(event.troopsTransferred)}명 · 장수 ${event.generalsRetained}명${transferred === "" ? "" : ` · ${transferred}`}${event.supportDebtInherited > 0 ? ` · 지원 채무 승계 ${formatNumber(event.supportDebtInherited)}` : ""}${event.supportDebtExtinguished > 0 ? ` · 양자 채무 소멸 ${formatNumber(event.supportDebtExtinguished)}` : ""}`;
+  }
   if (event.type === "supportRequested") {
     const requested = [event.gold > 0 ? `금 ${formatNumber(event.gold)}` : "", event.food > 0 ? `군량 ${formatNumber(event.food)}` : ""]
       .filter(Boolean).join(" · ");

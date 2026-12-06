@@ -25,7 +25,8 @@ export function courtDirectiveAllows(state: GameState, command: GameCommand): bo
   switch (command.type) {
     case "march": return state.cities[command.targetCityId]?.factionId !== protectedFactionId;
     case "declareHostility":
-    case "breakAlliance": return command.targetFactionId !== protectedFactionId;
+    case "breakAlliance":
+    case "requestAnnexation": return command.targetFactionId !== protectedFactionId;
     default: return true;
   }
 }

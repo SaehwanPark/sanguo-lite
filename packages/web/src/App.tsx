@@ -39,6 +39,8 @@ import {
   estimatePublicFactionPower,
   publicFactionPowerRatio,
   previewCoercionOffer,
+  previewAnnexationOffer,
+  annexationAcceptanceScore,
   estimateGeneralRecruitmentSuccessChance,
   estimateGeneralSearchSuccessChance,
   estimatePrisonerRecruitChance,
@@ -276,6 +278,8 @@ function labelForCommand(command: GameCommand, state?: GameState): string {
     case "cancelCooperation": return "합공 약속 취소";
     case "requestCoercion": return "위압 종속 제안";
     case "respondCoercion": return command.response === "accept" ? "위압 요구 수락" : "위압 요구 거절";
+    case "requestAnnexation": return "평화 합병 제안";
+    case "respondAnnexation": return command.response === "accept" ? "평화 합병 수락" : "평화 합병 거절";
     case "march": return "출진";
     case "moveBattleUnit": return "부대 이동";
     case "waitBattleUnit": return "부대 대기";
@@ -321,6 +325,11 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     coercionRejected: "위압 요구 거절",
     coercionExpired: "위압 협약 만료",
     coercionCancelled: "위압 협약 취소",
+    annexationOffered: "평화 합병 제안",
+    annexationRejected: "평화 합병 거절",
+    annexationExpired: "평화 합병 제안 만료",
+    annexationCancelled: "평화 합병 제안 취소",
+    annexationAccepted: "평화 합병 성립",
     battleDelegated: "전투 위임",
     battleDeploymentConfirmed: "편성 확정",
     cityDevelopmentImproved: "개발 완료",
@@ -2174,6 +2183,24 @@ function coercionUnavailableLabel(error: DomainError | undefined): string {
   }
 }
 
+function annexationUnavailableLabel(error: DomainError | undefined): string {
+  if (error?.code !== "annexation-offer-unavailable") return "현재 평화 합병을 제안할 수 없습니다.";
+  switch (error.reason) {
+    case "phase": return "우리 세력이 행동하는 달에 제안할 수 있습니다.";
+    case "faction": return "두 세력이 모두 생존해야 합니다.";
+    case "power": return `공개 국력이 ${MODELING_CONFIG.diplomacy.annexation.minimumPowerRatio}배 이상이어야 합니다.`;
+    case "isolation": return "대상 세력에 제3세력 동맹이나 지원 약속이 없어야 합니다.";
+    case "safety": return "전투·결재가 없고 합병할 인물과 영토 참조가 안전해야 합니다.";
+    case "references": return "대상 수도·도시·장수 참조를 안전하게 옮길 수 없습니다.";
+    case "offer-id": return "제안 식별자를 만들지 못했습니다. 다시 시도하세요.";
+    case "active-offer": return "이 세력 쌍에 진행 중인 합병 제안이 있습니다.";
+    case "cooldown": return "이 세력 쌍의 재제안 대기 기간입니다.";
+    case "diplomacy-action": return "이번 달 외교 행동을 이미 사용했거나 본거지 행동력이 부족합니다.";
+    case "rules": return "이 저장 기록에는 평화 합병 규칙이 없습니다.";
+    case "response-expired": return "응답 기한이 지났습니다.";
+  }
+}
+
 function newSupportRequestId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `support-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
@@ -2241,6 +2268,15 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
   const targetPowerEstimate = estimatePublicFactionPower(state, targetFactionId);
   const coercionPowerRatio = publicFactionPowerRatio(state, state.playerFactionId, targetFactionId);
   const requestCoercionCommand = legal.find((command) => command.type === "requestCoercion" && command.targetFactionId === targetFactionId);
+  const annexationOffers = (state.annexationOffers ?? []).filter((offer) =>
+    (offer.proposerFactionId === state.playerFactionId && offer.targetFactionId === targetFactionId)
+    || (offer.targetFactionId === state.playerFactionId && offer.proposerFactionId === targetFactionId))
+    .sort((left, right) => right.requestedAtMonth - left.requestedAtMonth || right.offerId.localeCompare(left.offerId));
+  const activeAnnexationOffers = annexationOffers.filter((offer) => offer.status === "pending");
+  const annexationPreviewState = state.activeFactionId === state.playerFactionId ? state : { ...state, activeFactionId: state.playerFactionId };
+  const annexationPreview = previewAnnexationOffer(annexationPreviewState, state.playerFactionId, targetFactionId);
+  const annexationPowerRatio = publicFactionPowerRatio(state, state.playerFactionId, targetFactionId);
+  const requestAnnexationCommand = legal.find((command) => command.type === "requestAnnexation" && command.targetFactionId === targetFactionId);
   const owedToTarget = target === undefined ? 0 : supportDebtBetween(state, state.playerFactionId, target.id);
   const owedByTarget = target === undefined ? 0 : supportDebtBetween(state, target.id, state.playerFactionId);
   const diplomacyUsed = player?.diplomacyUsedThisTurn ?? true;
@@ -2445,6 +2481,47 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
         {activeCoercionOffers.length === 0 && coercionOffers.length > 0 && <p className="muted-note" data-testid="coercion-last-result">
           최근 요구: {coercionOffers[0]!.status === "rejected" ? "거절" : coercionOffers[0]!.status === "expired" ? "만료" : "취소"}
           {coercionOffers[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(coercionOffers[0]!.closedAtMonth)}`}
+        </p>}
+      </section>}
+      {state.annexationRulesVersion === 1 && (state.campaignRules.strategy === "realm") && (target !== undefined || annexationOffers.length > 0) && <section className="support-contract-panel annexation-panel" aria-label="평화 합병 협약" data-testid="annexation-panel">
+        <div className="subsection-heading"><span>평화 합병</span><small>공개 국력 {MODELING_CONFIG.diplomacy.annexation.minimumPowerRatio}배 이상 · 응답 {MODELING_CONFIG.diplomacy.annexation.offerExpiresAfterMonths}개월</small></div>
+        <p className="support-contract-guidance">고립된 세력만 제안할 수 있습니다. 제안은 자동 성공하지 않으며, 대상은 안전성·관계·군주 성향·제안자의 평판을 따져 결정합니다. 수락하면 도시·병력·금·군량과 현지 장수들이 한 번에 합류합니다.</p>
+        <div className="annexation-power-comparison" data-testid="annexation-preview">
+          <span>공개 국력 비율 <strong>{annexationPowerRatio.toFixed(1)}배</strong></span>
+          <span>대상 도시 <strong>{target === undefined ? 0 : Object.values(state.cities).filter((city) => city.factionId === targetFactionId).length}곳</strong></span>
+          <span>합류 장수 <strong>{target === undefined ? 0 : Object.values(state.generals).filter((general) => general.factionId === targetFactionId && (general.status === undefined || general.status === "active")).length}명</strong></span>
+        </div>
+        {delegation === null && activeAnnexationOffers.length === 0 && target !== undefined && <div className="coercion-actions">
+          {annexationPreview.available && requestAnnexationCommand !== undefined
+            ? <button className="secondary-button" type="button" onClick={() => apply(requestAnnexationCommand)} data-testid="request-annexation" data-state="ready">
+              <strong>평화 합병 제안</strong><small>외교 행동 1회 · {formatAbsoluteMonth(annexationPreview.responseDueMonth ?? 0)}까지 응답</small></button>
+            : <p className="muted-note" data-testid="annexation-unavailable">{state.activeFactionId !== state.playerFactionId && annexationPreview.available
+              ? "우리 세력의 다음 행동 차례에 제안할 수 있습니다."
+              : annexationUnavailableLabel(annexationPreview.error)}</p>}
+        </div>}
+        {activeAnnexationOffers.length > 0 && <ul className="support-contract-list annexation-list" data-testid="annexation-list">
+          {activeAnnexationOffers.map((offer) => {
+            const isProposer = offer.proposerFactionId === state.playerFactionId;
+            const partner = isProposer ? offer.targetFactionId : offer.proposerFactionId;
+            const accept: GameCommand = { type: "respondAnnexation", offerId: offer.offerId, response: "accept" };
+            const reject: GameCommand = { type: "respondAnnexation", offerId: offer.offerId, response: "reject" };
+            const retainedCities = Object.values(state.cities).filter((city) => city.factionId === offer.targetFactionId).length;
+            const retainedGenerals = Object.values(state.generals).filter((general) => general.factionId === offer.targetFactionId && (general.status === undefined || general.status === "active")).length;
+            const acceptanceScore = annexationAcceptanceScore(state, offer);
+            return <li className="support-contract-row annexation-row" key={offer.offerId} data-offer-id={offer.offerId}>
+              <div><strong>{isProposer ? `응답 대기 · ${state.factions[partner]?.name ?? "세력"}` : `합병 제안 도착 · ${state.factions[partner]?.name ?? "세력"}`}</strong>
+                <span>도시 {retainedCities}곳 · 장수 {retainedGenerals}명 · 국력 {offer.powerRatioAtOffer.toFixed(1)}배</span>
+                <span>{isProposer ? "대상의 선택을 기다립니다" : `현재 수락 평가 ${acceptanceScore} / 100`} · {formatAbsoluteMonth(offer.responseDueMonth)}까지 응답</span></div>
+              {!isProposer && <div className="support-contract-actions">
+                {commandIsAvailable(legal, accept) && <button className="secondary-button" type="button" onClick={() => apply(accept)} data-testid="accept-annexation">수락 · 세력 합류</button>}
+                {commandIsAvailable(legal, reject) && <button className="quiet-button small" type="button" onClick={() => apply(reject)} data-testid="reject-annexation">거절</button>}
+              </div>}
+            </li>;
+          })}
+        </ul>}
+        {activeAnnexationOffers.length === 0 && annexationOffers.length > 0 && <p className="muted-note" data-testid="annexation-last-result">
+          최근 제안: {annexationOffers[0]!.status === "accepted" ? "합병 성립" : annexationOffers[0]!.status === "rejected" ? "거절" : annexationOffers[0]!.status === "expired" ? "만료" : "취소"}
+          {annexationOffers[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(annexationOffers[0]!.closedAtMonth)}`}
         </p>}
       </section>}
     </div>
