@@ -17,7 +17,7 @@ import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
 import { cityAdministrativeEfficiency, foodStorageCapacity } from "../../core/src/economy.js";
 import { MODELING_CONFIG } from "../../core/src/modeling-config.js";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import type { CampaignDifficulty, City, CityAction, CityId, CitySpecialization, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId } from "../../core/src/model.js";
+import type { CampaignDifficulty, City, CityAction, CityId, CitySpecialization, DiplomaticPreference, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId } from "../../core/src/model.js";
 import {
   MAX_KEY_RETAINERS,
   REWARD_GENERAL_GOLD,
@@ -2102,6 +2102,13 @@ function negotiationUnavailableReason(error: DomainError, status: string, inTruc
   }
 }
 
+const diplomaticPreferenceLabels: Record<DiplomaticPreference, string> = {
+  expansion: "확장",
+  statusQuo: "현상 유지",
+  legitimacy: "명분",
+  opportunism: "기회주의",
+};
+
 function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }: {
   state: GameState;
   targetFactionId: FactionId;
@@ -2126,15 +2133,19 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
   const breakAllianceAvailable = breakAlliance !== null && commandIsAvailable(legal, breakAlliance) && !diplomacyUsed;
   const trucePreview = previewNegotiation(state, targetFactionId, "truce");
   const alliancePreview = previewNegotiation(state, targetFactionId, "alliance");
-  const truceAvailable = truce !== null && trucePreview.available && commandIsAvailable(legal, truce);
-  const allianceAvailable = alliance !== null && alliancePreview.available && commandIsAvailable(legal, alliance);
+  const truceAvailable = truce !== null && trucePreview.available && commandIsAvailable(legal, truce) && !diplomacyUsed;
+  const allianceAvailable = alliance !== null && alliancePreview.available && commandIsAvailable(legal, alliance) && !diplomacyUsed;
+  const hostilityAvailable = hostility !== undefined && !diplomacyUsed;
+  const availableActionCount = status === "allied"
+    ? Number(breakAllianceAvailable)
+    : Number(truceAvailable) + Number(allianceAvailable) + Number(hostilityAvailable);
   const truceAvailability = truceAvailabilityLabel(relation);
   const relationLabel = status === "hostile" ? "적대" : status === "allied" ? "동맹" : truceAvailability === null ? "중립" : "휴전";
   const diplomacyTags = target === undefined ? [] : diplomacyReasonTags(state, state.playerFactionId, target.id);
 
-  const negotiationLabel = (preview: ReturnType<typeof previewNegotiation>, available: boolean) => {
+  const playerPreferences = player?.diplomaticPreferences ?? [];
+  const negotiationLabel = (preview: ReturnType<typeof previewNegotiation>) => {
     if (!preview.available) return negotiationUnavailableReason(preview.error, status, truceAvailability !== null);
-    if (!available) return "우리 차례에 교섭할 수 있습니다";
     return `성공률 ${preview.successChance}%${preview.durationMonths === null ? "" : ` · ${preview.durationMonths}개월`} · 금 ${preview.goldCost}`;
   };
 
@@ -2151,6 +2162,11 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
         <span><small>교섭 담당 · 우리 세력</small><strong>{envoy?.name ?? "교섭 담당 장수 없음"} · 매력 {envoy?.stats.charisma ?? "—"}</strong></span>
       </div>
       <div className="diplomacy-target-role"><span>상대 군주</span><strong>{targetRuler?.name ?? "군주 정보 없음"} · 매력 {targetRuler?.stats.charisma ?? "—"}</strong></div>
+      {playerPreferences.length > 0 && <div className="diplomacy-preferences" data-testid="diplomacy-preferences">
+        <span>우리 외교 기조</span>
+        <div>{playerPreferences.map((preference) => <span className="diplomacy-preference-tag" key={preference}>{diplomaticPreferenceLabels[preference]}</span>)}</div>
+        <small>책사와 세력 AI의 외교 후보 우선순위에 반영됩니다.</small>
+      </div>}
       {truceAvailability !== null && <p className="truce-status-note" data-testid="diplomacy-truce-status">{target?.name ?? "상대 세력"}와 휴전 중 · {truceAvailability}</p>}
       {delegation !== null ? (
         <AdvisorDelegationCard {...delegation} compact />
@@ -2158,13 +2174,14 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
         <section className="diplomacy-command-feature" aria-label={`${target?.name ?? "상대 세력"} 교섭 명령`}>
           <div className="subsection-heading"><span>교섭 명령</span><small>세력당 한 달 1회 · 금 200{state.campaignRules.cityActions === "ap5" ? " · 본거지 3 AP" : ""}</small></div>
           {status === "allied"
-            ? <button className="secondary-button diplomacy-action-button" type="button" disabled={!breakAllianceAvailable} onClick={() => breakAlliance && apply(breakAlliance)} data-testid="break-alliance" data-state={breakAllianceAvailable ? "ready" : "disabled"}><strong>동맹 해제</strong><small>적대 관계 복귀 · 금 200</small></button>
+            ? breakAllianceAvailable && <button className="secondary-button diplomacy-action-button" type="button" onClick={() => breakAlliance && apply(breakAlliance)} data-testid="break-alliance" data-state="ready"><strong>동맹 해제</strong><small>적대 관계 복귀 · 금 200 · 출진 재개 가능</small></button>
             : <div className="diplomacy-actions">
-              <button className="secondary-button" type="button" disabled={!truceAvailable} onClick={() => truce && apply(truce)} data-testid="propose-truce" data-state={truceAvailable ? "ready" : "disabled"}><strong>휴전 제안</strong><small>{negotiationLabel(trucePreview, truceAvailable)}</small></button>
-              <button className="secondary-button" type="button" disabled={!allianceAvailable} onClick={() => alliance && apply(alliance)} data-testid="propose-alliance" data-state={allianceAvailable ? "ready" : "disabled"}><strong>동맹 제안</strong><small>{negotiationLabel(alliancePreview, allianceAvailable)}</small></button>
+              {truceAvailable && <button className="secondary-button" type="button" onClick={() => truce && apply(truce)} data-testid="propose-truce" data-state="ready"><strong>휴전 제안</strong><small>{negotiationLabel(trucePreview)}</small></button>}
+              {allianceAvailable && <button className="secondary-button" type="button" onClick={() => alliance && apply(alliance)} data-testid="propose-alliance" data-state="ready"><strong>동맹 제안</strong><small>{negotiationLabel(alliancePreview)}</small></button>}
+              {hostilityAvailable && <button type="button" className="secondary-button diplomacy-action-button" onClick={() => apply(hostility)} data-testid="declare-hostility" data-state="ready">
+                <strong>선전포고</strong><small>적대로 전환 · 금 200 · 상대의 접경 출진 위험</small></button>}
             </div>}
-          {hostility !== undefined && <button type="button" className="secondary-button diplomacy-action-button" onClick={() => apply(hostility)} data-testid="declare-hostility">
-            <strong>선전포고</strong><small>적대로 전환 · 금 200</small></button>}
+          {availableActionCount === 0 && !diplomacyUsed && <p className="muted-note">현재 관계와 자원 조건에서 실행할 수 있는 외교 명령이 없습니다.</p>}
           {diplomacyUsed && <p className="muted-note">이번 달 외교 행동을 사용했습니다. 다음 달에 다시 교섭할 수 있습니다.</p>}
         </section>
       )}

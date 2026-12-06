@@ -17,6 +17,9 @@ export type GamePhase = "strategy" | "battle" | "event" | "ended";
 export const campaignDifficulties = ["easy", "normal", "hard"] as const;
 export type CampaignDifficulty = typeof campaignDifficulties[number];
 
+export const diplomaticPreferences = ["expansion", "statusQuo", "legitimacy", "opportunism"] as const;
+export type DiplomaticPreference = typeof diplomaticPreferences[number];
+
 export const strategyPolicies = ["stabilize", "arm", "muster"] as const;
 export type StrategyPolicy = typeof strategyPolicies[number];
 
@@ -86,6 +89,7 @@ export interface Faction {
   readonly diplomacyUsedThisTurn: boolean;
   readonly truceReviewAfter?: number;
   readonly diplomacyRetryAfter?: DiplomacyRetryAfter;
+  readonly diplomaticPreferences?: readonly DiplomaticPreference[];
 }
 
 export type FactionDefinition = Omit<

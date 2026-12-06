@@ -69,6 +69,51 @@ function tradeDiplomacyScore(
   ));
 }
 
+type DiplomaticPreferenceAction = "hostility" | "breakAlliance" | "alliance" | "truce";
+
+/** Return a bounded soft score for an already-legal diplomatic candidate. */
+export function diplomacyPreferenceScore(
+  state: GameState,
+  factionId: FactionId,
+  command: FactionActionCommand,
+): number {
+  const faction = state.factions[factionId];
+  if (faction?.diplomaticPreferences === undefined || faction.diplomaticPreferences.length === 0) return 0;
+
+  const action: DiplomaticPreferenceAction | null = command.type === "declareHostility" ? "hostility"
+    : command.type === "breakAlliance" ? "breakAlliance"
+      : command.type === "negotiate" ? command.objective : null;
+  if (action === null) return 0;
+
+  const preferenceRules = MODELING_CONFIG.diplomacy.preferences;
+  let score = faction.diplomaticPreferences.reduce((total, preference) =>
+    total + preferenceRules.scoreByPreference[preference][action], 0);
+
+  if (action === "hostility" && faction.diplomaticPreferences.includes("opportunism")) {
+    const targetFactionId = command.type === "declareHostility" ? command.targetFactionId : null;
+    const ownTroops = Object.values(state.cities).reduce((total, city) =>
+      total + (city.factionId === factionId ? city.troops : 0), 0);
+    const targetTroops = targetFactionId === null ? 0 : Object.values(state.cities).reduce((total, city) =>
+      total + (city.factionId === targetFactionId ? city.troops : 0), 0);
+    const ratio = ownTroops / Math.max(1, targetTroops);
+    score += Math.min(preferenceRules.maxOpportunityStrengthBonus,
+      Math.max(0, Math.round((ratio - 1) * preferenceRules.opportunityStrengthRatioPerPoint)));
+  }
+
+  if ((action === "alliance" || action === "truce") && faction.diplomaticPreferences.includes("legitimacy")) {
+    const targetFactionId = command.type === "negotiate" ? command.targetFactionId : null;
+    const targetReputation = targetFactionId === null
+      ? MODELING_CONFIG.diplomacy.reputation.neutral
+      : state.factions[targetFactionId]?.reputation ?? MODELING_CONFIG.diplomacy.reputation.neutral;
+    score += Math.max(-preferenceRules.maxPartnerReputationBonus, Math.min(
+      preferenceRules.maxPartnerReputationBonus,
+      Math.round((targetReputation - MODELING_CONFIG.diplomacy.reputation.neutral) / preferenceRules.partnerReputationDivisor),
+    ));
+  }
+
+  return Math.max(-preferenceRules.maxScoreAdjustment, Math.min(preferenceRules.maxScoreAdjustment, score));
+}
+
 function boundedRationalityTemperature(
   state: GameState,
   factionId: FactionId,
@@ -1088,6 +1133,9 @@ function chooseAiDiplomacyAction(
   legal: readonly GameCommand[],
   balanceConfig: AdvisorBalanceConfig = ADVISOR_BALANCE_CONFIG,
 ): FactionActionCommand | null {
+  const preferenceAwareRules = state.factions[factionId]?.diplomaticPreferences !== undefined;
+  // New preference data uses the court's protected-faction gate before ranking options; old saves keep their historical candidate set.
+  const diplomacyLegal = preferenceAwareRules ? legal.filter((command) => courtDirectiveAllows(state, command)) : legal;
   if (state.campaignRules.strategy === "realm") {
     const cities = Object.values(state.cities);
     const own = cities.filter((city) => city.factionId === factionId);
@@ -1119,20 +1167,21 @@ function chooseAiDiplomacyAction(
         || own.length >= 22
         || (own.length >= Math.floor(cities.length * 0.35) && enemies.length <= 1))) {
       const ratioRequired = decisionProfile.lookaheadDepth >= 3 ? 0.85 : decisionProfile.lookaheadDepth >= 2 ? 1.00 : 1.35;
-      const openings = legal.filter((command): command is Extract<AdvisorDecisionOrder, { type: "declareHostility" | "breakAlliance" }> =>
+      const openings = diplomacyLegal.filter((command): command is Extract<AdvisorDecisionOrder, { type: "declareHostility" | "breakAlliance" }> =>
         (command.type === "declareHostility" || command.type === "breakAlliance") && borders.has(command.targetFactionId)
         && strength >= troopCount(command.targetFactionId) * ratioRequired
         && (enemies.length === 0 || own.length >= 20 || command.type === "declareHostility"));
       const rankedOpenings = openings.map((command) => ({
         command,
         score: (command.targetFactionId === directive?.rivalFactionId ? 100 : 0)
-          + tradeDiplomacyScore(state, factionId, command.targetFactionId, "hostile"),
+          + tradeDiplomacyScore(state, factionId, command.targetFactionId, "hostile")
+          + diplomacyPreferenceScore(state, factionId, command),
       })).sort((left, right) => right.score - left.score
         || left.command.targetFactionId.localeCompare(right.command.targetFactionId));
       if (rankedOpenings[0] !== undefined) return rankedOpenings[0].command;
     }
 
-    for (const command of legal) {
+    for (const command of diplomacyLegal) {
       if (command.type === "negotiate" && command.objective === "alliance") {
         if (diplomacyRetryOnCooldown(state, factionId, command.targetFactionId, "alliance")) continue;
         if (hostile(state, factionId, command.targetFactionId)) continue;
@@ -1243,8 +1292,12 @@ function chooseAiDiplomacyAction(
       score: candidate.score + (candidate.item.type === "negotiate" || candidate.item.type === "declareHostility" || candidate.item.type === "breakAlliance"
         ? courtDiplomacyPriority(directive, candidate.item) : 0),
     }));
-    prioritized.sort((left, right) => right.score - left.score);
-    return selectBoundedCandidate(state, factionId, "diplomacy", prioritized, balanceConfig);
+    const preferenceAdjusted = prioritized.map((candidate) => ({
+      ...candidate,
+      score: candidate.score + diplomacyPreferenceScore(state, factionId, candidate.item),
+    }));
+    preferenceAdjusted.sort((left, right) => right.score - left.score);
+    return selectBoundedCandidate(state, factionId, "diplomacy", preferenceAdjusted, balanceConfig);
   }
   const ownTroops = Object.values(state.cities).filter((city) => city.factionId === factionId).reduce((sum, city) => sum + city.troops, 0);
   const playerTroops = Object.values(state.cities).filter((city) => city.factionId === state.playerFactionId).reduce((sum, city) => sum + city.troops, 0);

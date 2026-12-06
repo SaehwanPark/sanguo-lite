@@ -1,7 +1,7 @@
 import { z } from "zod/v4";
 import { battlefieldHasPassableRoute } from "../../core/src/battle-map.js";
 import { listLegalCommands } from "../../core/src/game.js";
-import { advisorStyles, type BattlefieldLayout, type BattleTile, type CityEventTable, type CityId, type EventId, type FactionId, type ScenarioData } from "../../core/src/model.js";
+import { advisorStyles, diplomaticPreferences, type BattlefieldLayout, type BattleTile, type CityEventTable, type CityId, type EventId, type FactionId, type ScenarioData } from "../../core/src/model.js";
 import { parseScenario } from "../../core/src/scenario.js";
 import { createInitialState } from "../../core/src/state.js";
 
@@ -22,7 +22,20 @@ const indexSchema = z.object({
     cityActions: z.literal("ap5").optional(),
     advisorStyles: z.literal("styles-v1").optional(),
     advisorCourt: z.literal("court-v1").optional(),
+    diplomaticPreferences: fileName.optional(),
   })).min(1),
+});
+const diplomaticPreferenceData = z.object({
+  version: z.literal(1),
+  scenarios: z.record(id, z.record(id, z.array(z.enum(diplomaticPreferences)).min(1).max(2))),
+}).superRefine(({ scenarios }, context) => {
+  for (const [scenarioId, preferencesByFaction] of Object.entries(scenarios)) {
+    for (const [factionId, preferences] of Object.entries(preferencesByFaction)) {
+      if (new Set(preferences).size !== preferences.length) {
+        context.addIssue({ code: "custom", path: ["scenarios", scenarioId, factionId], message: "Preferences must be unique." });
+      }
+    }
+  }
 });
 const mapCity = z.object({ id, name: id, region: id, x: number, y: number });
 const mapLayout = z.object({ width: number.positive(), height: number.positive(), cities: z.array(mapCity) });
@@ -153,6 +166,20 @@ function buildWorld(
   const map = decode(sources, files.map, worldMap);
   const figures = decode(sources, files.generals, personnel);
   const start = decode(sources, files.placement, placement);
+  const diplomaticPreferenceScenarios = files.diplomaticPreferences === undefined
+    ? undefined
+    : decode(sources, files.diplomaticPreferences, diplomaticPreferenceData).scenarios;
+  const scenarioPreferences = diplomaticPreferenceScenarios?.[start.id];
+  if (files.diplomaticPreferences !== undefined && scenarioPreferences === undefined) {
+    throw new Error(`${files.diplomaticPreferences}: $.scenarios.${start.id} must define faction preferences.`);
+  }
+  if (scenarioPreferences !== undefined) {
+    const factionIds = new Set(start.factions.map(({ id }) => id));
+    const preferenceFactionIds = Object.keys(scenarioPreferences);
+    if (preferenceFactionIds.length !== factionIds.size || preferenceFactionIds.some((id) => !factionIds.has(id))) {
+      throw new Error(`${files.diplomaticPreferences}: $.scenarios.${start.id} must define exactly one preference set for each campaign faction.`);
+    }
+  }
   const laidOutCities = uniqueById(map.cities, files.map, "$.cities");
   if (laidOutCities.size !== 40) throw new Error(`${files.map}: $.cities must contain exactly 40 unique cities.`);
   verifyCities(map, start.cities.map(({ id }) => id), files.map);
@@ -288,6 +315,13 @@ function buildWorld(
       tactics: { layouts: fortressLayouts, roadKinds },
     },
   };
+  const scenarioWithPreferences: ScenarioData = scenarioPreferences === undefined ? scenario : {
+    ...scenario,
+    factions: scenario.factions.map((faction) => ({
+      ...faction,
+      diplomaticPreferences: scenarioPreferences[faction.id]!,
+    })),
+  };
   const capitals: Record<string, CityId> = {};
   for (const [index, faction] of start.factions.entries()) {
     const home = scenario.cities.find((city) => city.id === faction.capitalCityId);
@@ -359,9 +393,12 @@ function buildWorld(
   const fortressFiles = files.battlefieldFortress === undefined
     ? crossingFiles
     : [...crossingFiles, sources[files.battlefieldFortress], { battlefieldArchetypes: "archetypes-v3" }];
+  const currentFiles = files.diplomaticPreferences === undefined
+    ? fortressFiles
+    : [...fortressFiles, sources[files.diplomaticPreferences]];
   return {
-    scenario,
-    source: JSON.stringify(fortressFiles),
+    scenario: scenarioWithPreferences,
+    source: JSON.stringify(currentFiles),
     previousRules: [
       ...(files.cityActions === undefined ? [] : [{ scenario: baseScenario, source: JSON.stringify(legacyFiles) }]),
       ...(files.advisorStyles === undefined ? [] : [{ scenario: apScenario, source: JSON.stringify([...legacyFiles, ...apRules]) }]),
@@ -369,6 +406,7 @@ function buildWorld(
       ...(files.battlefieldGeopolitics === undefined ? [] : [{ scenario: courtScenario, source: JSON.stringify(courtFiles) }]),
       ...(files.battlefieldCrossing === undefined ? [] : [{ scenario: geopoliticsScenario, source: JSON.stringify(geopoliticsFiles) }]),
       ...(files.battlefieldFortress === undefined ? [] : [{ scenario: crossingScenario, source: JSON.stringify(crossingFiles) }]),
+      ...(files.diplomaticPreferences === undefined ? [] : [{ scenario, source: JSON.stringify(fortressFiles) }]),
     ],
     world: true, description: start.description, epilogue: start.epilogue ?? null, map, roads: map.roads, briefings, capitals,
   };

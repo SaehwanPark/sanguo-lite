@@ -204,7 +204,7 @@ test("mountain pass holds balanced assaults, yields to overwhelming force, and r
 });
 
 test("legacy v1.34.0, v1.35.0, and v1.36.0 replays restore with their historical battlefield geometry and rules", async () => {
-  const v134Rule = guandu.previousRules.at(-3);
+  const v134Rule = guandu.previousRules.find(({ scenario }) => scenario.campaignRules.battlefieldArchetypes === undefined);
   assert.ok(v134Rule);
   assert.equal(v134Rule.scenario.campaignRules.battlefieldArchetypes, undefined);
   const legacySession = await createBrowserSession(v134Rule.scenario, v134Rule.source, 809, "fac_ma");
@@ -220,7 +220,7 @@ test("legacy v1.34.0, v1.35.0, and v1.36.0 replays restore with their historical
   assert.equal(auditedV134.ok, true);
   assert.equal(auditedV134.value.matches, true);
 
-  const v135Rule = guandu.previousRules.at(-2);
+  const v135Rule = guandu.previousRules.find(({ scenario }) => scenario.campaignRules.battlefieldArchetypes === "archetypes-v1");
   assert.ok(v135Rule);
   assert.equal(v135Rule.scenario.campaignRules.battlefieldArchetypes, "archetypes-v1");
   const v135Session = await createBrowserSession(v135Rule.scenario, v135Rule.source, 809, "fac_ma");
@@ -235,7 +235,7 @@ test("legacy v1.34.0, v1.35.0, and v1.36.0 replays restore with their historical
   assert.equal(auditedV135.ok, true);
   assert.equal(auditedV135.value.matches, true);
 
-  const v136Rule = guandu.previousRules.at(-1);
+  const v136Rule = guandu.previousRules.find(({ scenario }) => scenario.campaignRules.battlefieldArchetypes === "archetypes-v2");
   assert.ok(v136Rule);
   assert.equal(v136Rule.scenario.campaignRules.battlefieldArchetypes, "archetypes-v2");
   const v136Session = await createBrowserSession(v136Rule.scenario, v136Rule.source, 809, "fac_ma");
@@ -281,7 +281,7 @@ test("battlefields-v3 crossing forms a continuous river channel with passable ba
 
 test("crossing river exposure raises ranged and fire casualties identically in preview and execution", () => {
   const redCliffs = catalog.get("scen_red_cliffs_realm_208");
-  const v135RedCliffs = redCliffs.previousRules.at(-2);
+  const v135RedCliffs = redCliffs.previousRules.find(({ scenario }) => scenario.campaignRules.battlefieldArchetypes === "archetypes-v1");
   assert.ok(v135RedCliffs);
 
   function buildRiverTargetBattle(scenario) {

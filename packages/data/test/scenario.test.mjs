@@ -29,6 +29,20 @@ test("campaign conditions are required scenario rules", () => {
   assert.ok(result.issues.some((issue) => issue.path === "$.campaignRules.victoryCondition"));
 });
 
+test("scenario diplomatic preferences allow one or two unique supported values", () => {
+  const valid = structuredClone(raw);
+  valid.factions[0].diplomaticPreferences = ["statusQuo", "legitimacy"];
+  assert.equal(parseScenario(valid).ok, true);
+
+  for (const preferences of [["expansion", "expansion"], ["expansion", "statusQuo", "legitimacy"], ["neutrality"]]) {
+    const invalid = structuredClone(raw);
+    invalid.factions[0].diplomaticPreferences = preferences;
+    const result = parseScenario(invalid);
+    assert.equal(result.ok, false);
+    assert.ok(result.issues.some((issue) => issue.path.startsWith("$.factions[0].diplomaticPreferences")));
+  }
+});
+
 test("invalid external references report the path that needs correction", () => {
   const invalid = structuredClone(raw);
   invalid.cities[0].factionId = "fac_missing";

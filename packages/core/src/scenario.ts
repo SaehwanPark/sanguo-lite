@@ -1,4 +1,4 @@
-import { advisorStyles } from "./model.js";
+import { advisorStyles, diplomaticPreferences } from "./model.js";
 import type {
   Brand,
   CampaignRules,
@@ -8,6 +8,7 @@ import type {
   EventEffect,
   FactionDefinition,
   FactionId,
+  DiplomaticPreference,
   GameEvent,
   GeneralDefinition,
   ScenarioData,
@@ -81,6 +82,18 @@ function parseCampaignRules(input: unknown, path: string, issues: SchemaIssue[])
 
 function parseFaction(input: unknown, path: string, issues: SchemaIssue[]): FactionDefinition {
   const value = recordAt(input, path, issues);
+  const preferences = value.diplomaticPreferences === undefined ? undefined : arrayAt(
+    value.diplomaticPreferences,
+    `${path}.diplomaticPreferences`,
+    issues,
+    (item, itemPath, itemIssues) => enumAt(item, itemPath, itemIssues, diplomaticPreferences),
+  );
+  if (preferences !== undefined && (preferences.length < 1 || preferences.length > 2)) {
+    issues.push({ path: `${path}.diplomaticPreferences`, message: "Expected one or two stable diplomatic preferences." });
+  }
+  if (preferences !== undefined && new Set(preferences).size !== preferences.length) {
+    issues.push({ path: `${path}.diplomaticPreferences`, message: "Diplomatic preferences must be unique." });
+  }
   return {
     id: idAt<"FactionId">(value.id, `${path}.id`, issues),
     name: stringAt(value.name, `${path}.name`, issues),
@@ -89,6 +102,7 @@ function parseFaction(input: unknown, path: string, issues: SchemaIssue[]): Fact
     color: colorAt(value.color, `${path}.color`, issues),
     gold: integerAt(value.gold, `${path}.gold`, issues, 0, Number.MAX_SAFE_INTEGER),
     food: integerAt(value.food, `${path}.food`, issues, 0, Number.MAX_SAFE_INTEGER),
+    ...(preferences === undefined ? {} : { diplomaticPreferences: preferences as readonly DiplomaticPreference[] }),
   };
 }
 

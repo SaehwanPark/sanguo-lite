@@ -66,6 +66,28 @@ test("new realm economy sessions record the rules version in browser and MCP rep
   assert.equal(manager.auditReplay(exported.value.json).value.matches, true);
 });
 
+test("realm diplomacy preferences are scenario data and retain the exact pre-preference replay rules", async () => {
+  const catalog = await readCampaignCatalog();
+  const scenarioIds = ["scen_coalition_realm_190", "scen_guandu_realm_200", "scen_red_cliffs_realm_208"];
+  for (const scenarioId of scenarioIds) {
+    const asset = catalog.get(scenarioId);
+    assert.ok(asset.scenario.factions.every(({ diplomaticPreferences }) =>
+      diplomaticPreferences?.length >= 1 && diplomaticPreferences.length <= 2
+      && new Set(diplomaticPreferences).size === diplomaticPreferences.length));
+    const prior = asset.previousRules.at(-1);
+    assert.equal(prior.scenario.campaignRules.battlefieldArchetypes, "archetypes-v3");
+    assert.ok(prior.scenario.factions.every(({ diplomaticPreferences }) => diplomaticPreferences === undefined));
+  }
+
+  const current = catalog.get("scen_guandu_realm_200");
+  const prior = current.previousRules.at(-1);
+  const browserReplay = await createBrowserSession(prior.scenario, prior.source, 4_201, "fac_cao");
+  const manager = new GameSessionManager(await loadScenarioCatalog());
+  const audit = manager.auditReplay(JSON.stringify(browserReplay.replay));
+  assert.equal(audit.ok, true, audit.error);
+  assert.equal(audit.value.matches, true, JSON.stringify(audit.value.mismatch));
+});
+
 test("a scheduled free general appears and a chosen envoy and terms replay identically in browser and MCP", async () => {
   const prior = (await readCampaignCatalog()).get("scen_guandu_realm_200").previousRules.find(({ scenario }) =>
     scenario.campaignRules.advisorStyles !== undefined && scenario.campaignRules.advisorCourt === undefined);
@@ -456,7 +478,7 @@ test("battlefields validation requires exactly one castle victory objective per 
   const index = JSON.parse(await readFile(new URL("index.json", campaignsDir), "utf8"));
   const fileNames = new Set(["guandu-local-map.json"]);
   for (const world of index.worlds) {
-    for (const key of ["placement", "map", "generals", "battlefields", "cityEvents"]) {
+    for (const key of ["placement", "map", "generals", "battlefields", "cityEvents", "diplomaticPreferences"]) {
       if (world[key]) fileNames.add(world[key]);
     }
   }
