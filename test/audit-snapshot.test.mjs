@@ -252,7 +252,7 @@ test("executeSingleSimulation maintains 100% parity between final state, snapsho
   const baseScenario = catalog.get("scen_guandu_realm_200")?.scenario;
   assert.ok(baseScenario, "Guandu scenario must exist");
 
-  const result = executeSingleSimulation(baseScenario, {
+  const result = await executeSingleSimulation(baseScenario, {
     policy: "auto",
     powerTier: "weak",
     factionId: "fac_liu_bei",
