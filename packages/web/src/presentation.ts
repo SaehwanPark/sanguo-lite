@@ -1084,6 +1084,18 @@ export function mapImpact(state: GameState, event: DomainEvent): readonly (reado
     case "supportCancelled":
       return [state.factions[event.requesterFactionId]?.capitalCityId, state.factions[event.providerFactionId]?.capitalCityId]
         .flatMap((id) => id == null ? [] : [[id, "diplomacy"] as const]);
+    case "cooperationRequested":
+      return [...[state.factions[event.requesterFactionId]?.capitalCityId, state.factions[event.providerFactionId]?.capitalCityId], event.requesterTargetCityId]
+        .filter((id): id is CityId => id != null).map((id) => [id, "diplomacy"] as const);
+    case "cooperationAccepted":
+      return [...[state.factions[event.requesterFactionId]?.capitalCityId, state.factions[event.providerFactionId]?.capitalCityId], event.providerTargetCityId]
+        .filter((id): id is CityId => id != null).map((id) => [id, "diplomacy"] as const);
+    case "cooperationRejected":
+    case "cooperationFulfilled":
+    case "cooperationExpired":
+    case "cooperationCancelled":
+      return [state.factions[event.requesterFactionId]?.capitalCityId, state.factions[event.providerFactionId]?.capitalCityId]
+        .flatMap((id) => id == null ? [] : [[id, "diplomacy"] as const]);
     case "battleStarted":
     case "battleResolved":
       return [[event.targetCityId, "battle"]];
@@ -1115,6 +1127,9 @@ export function commandSound(command: GameCommand, events?: readonly DomainEvent
     case "respondSupport":
     case "fulfillSupport":
     case "cancelSupport":
+    case "requestCooperation":
+    case "respondCooperation":
+    case "cancelCooperation":
       return "diplomacy";
     default:
       return "confirm";
@@ -1153,7 +1168,17 @@ export function extractEventSfxCues(events: readonly DomainEvent[], player?: Fac
       case "supportAccepted":
       case "supportFulfilled":
       case "supportCancelled":
+      case "cooperationRequested":
+      case "cooperationAccepted":
+      case "cooperationFulfilled":
+      case "cooperationCancelled":
         pushUnique("diplomacy");
+        break;
+      case "cooperationRejected":
+        if (player === undefined || player === event.providerFactionId) pushUnique("result-negative");
+        break;
+      case "cooperationExpired":
+        pushUnique(player !== undefined && event.missingFactionIds.includes(player) ? "result-negative" : "diplomacy");
         break;
       case "supportRejected":
         if (player === undefined || player === event.providerFactionId) pushUnique("result-negative");

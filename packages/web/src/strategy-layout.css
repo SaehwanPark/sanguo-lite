@@ -316,6 +316,14 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .support-contract-panel { display: grid; gap: 7px; margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line); }
 .support-contract-panel .subsection-heading { margin-bottom: 0; font-size: var(--text-support); }
 .support-contract-panel .subsection-heading small { color: #cbb477; font-size: var(--text-small); }
+.cooperation-panel { display: grid; gap: 7px; margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cooperation-panel .subsection-heading { margin-bottom: 0; font-size: var(--text-support); }
+.cooperation-panel .subsection-heading small { color: #cbb477; font-size: var(--text-small); }
+.cooperation-request-form { display: grid; gap: 7px; }
+.cooperation-request-form label { display: grid; gap: 4px; color: var(--muted); font-size: var(--text-small); }
+.cooperation-request-form select { min-height: 36px; border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; background: var(--surface-raised); color: var(--ink); }
+.cooperation-row { grid-template-columns: minmax(0, 1fr) auto; }
+.cooperation-row > div:first-child { display: grid; gap: 3px; }
 .support-contract-guidance, .support-contract-debt { margin: 0; color: #a1aaa4; font-size: var(--text-small); line-height: 1.45; }
 .support-contract-debt { color: #d6bd83; }
 .support-request-form { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }

@@ -11,6 +11,7 @@ import { projectedTradeIncomeChange } from "./trade.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { canAcceptSupport, canFulfillSupport, previewSupportRequest, supportDebtBetween,
   supportRelationshipEligible } from "./support-contracts.js";
+import { chooseCooperationMarch } from "./cooperation-contracts.js";
 import { SUPPORT_CONTRACT_CONFIG } from "./support-contract-config.js";
 import { analyzeEnvelopment, assessMarchBattlefield, battlefieldArchetypesEnabled, battleTerrainMovementCost, coordinateKey, crossingArchetypeActive, findBattleObjectiveMove, findVictoryObjective, fortressArchetypeActive, hexDistance, isTacticalOutpost } from "./battle-map.js";
 import { nextUnitFloat, normalizeDecisionScores, seededDecisionRng, selectWithTemperature, type ScoredCandidate } from "./rng.js";
@@ -271,6 +272,17 @@ export function nextMonthCommand(
         },
       };
     }
+    const legal = listLegalCommands(aiState, factionId, siegeRules);
+    const cooperationPriority = aiState.cooperationRulesVersion === 1
+      ? chooseAiCooperationPriorityAction(aiState, factionId, legal) : null;
+    if (cooperationPriority !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: cooperationPriority },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
+          factionIndex, remainingCities: null, marched: cooperationPriority.type === "march" || marched, battleCommands: 0,
+          ...(realm ? { marches: marches + Number(cooperationPriority.type === "march") } : {}) },
+      };
+    }
     const supportPriority = aiState.supportContractsRulesVersion === 1
       ? chooseAiSupportPriorityAction(aiState, factionId) : null;
     if (supportPriority !== null) {
@@ -280,7 +292,6 @@ export function nextMonthCommand(
           factionIndex, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
       };
     }
-    const legal = listLegalCommands(aiState, factionId, siegeRules);
     const cityIds = remainingCities ?? Object.values(state.cities)
       .filter((city) => city.factionId === factionId)
       .map((city) => city.id)
@@ -1350,6 +1361,31 @@ function chooseAiSupportPriorityAction(state: GameState, factionId: FactionId): 
     const capital = faction.capitalCityId == null ? undefined : state.cities[faction.capitalCityId];
     if (faction.diplomacyUsedThisTurn || (capital?.actionPoints !== undefined && capital.actionPoints < 3)) continue;
     return { type: "respondSupport", requestId: contract.requestId, response: "reject" };
+  }
+  return null;
+}
+
+function chooseAiCooperationPriorityAction(
+  state: GameState,
+  factionId: FactionId,
+  legalCommands: readonly GameCommand[],
+): FactionActionCommand | null {
+  const operations = [...(state.cooperationOperations ?? [])].sort((left, right) =>
+    left.expiresAtMonth - right.expiresAtMonth || left.operationId.localeCompare(right.operationId));
+  for (const operation of operations) {
+    if (operation.status === "pending" && operation.providerFactionId === factionId) {
+      const accept = legalCommands.find((command): command is Extract<GameCommand, { type: "respondCooperation" }> =>
+        command.type === "respondCooperation" && command.operationId === operation.operationId && command.response === "accept");
+      if (accept !== undefined) return accept;
+      const reject = legalCommands.find((command): command is Extract<GameCommand, { type: "respondCooperation" }> =>
+        command.type === "respondCooperation" && command.operationId === operation.operationId && command.response === "reject");
+      if (reject !== undefined) return reject;
+    }
+    if (operation.status === "accepted"
+      && (operation.requesterFactionId === factionId && operation.requesterBattleId === undefined
+        || operation.providerFactionId === factionId && operation.providerBattleId === undefined)) {
+      return chooseCooperationMarch(state, factionId, legalCommands);
+    }
   }
   return null;
 }

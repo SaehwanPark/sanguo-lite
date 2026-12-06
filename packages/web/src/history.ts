@@ -290,6 +290,27 @@ export function summarizeDomainEvent(
       : event.reason === "relationship-lost" ? "관계 자격 상실" : "세력 소멸";
     return `지원 요청 취소 · ${reason} · ${factionName(event.requesterFactionId)} ↔ ${factionName(event.providerFactionId)}`;
   }
+  if (event.type === "cooperationRequested") {
+    return `${factionName(event.requesterFactionId)} → ${factionName(event.providerFactionId)} 합공 요청 · ${factionName(event.targetFactionId)}의 ${cityName(event.requesterTargetCityId)} 전선 · 금 -200 · ${formatAbsoluteMonth(event.expiresAtMonth)}까지`;
+  }
+  if (event.type === "cooperationAccepted") {
+    return `${factionName(event.providerFactionId)} 합공 수락 · 별도 전선 ${cityName(event.providerTargetCityId)} · 각자 기존 합법 출진`;
+  }
+  if (event.type === "cooperationRejected") {
+    return `${factionName(event.providerFactionId)} 합공 거절${event.reputationCost > 0 ? ` · 신뢰도 -${event.reputationCost}` : ""}`;
+  }
+  if (event.type === "cooperationFulfilled") {
+    return `${factionName(event.requesterFactionId)} · ${factionName(event.providerFactionId)} ${factionName(event.targetFactionId)}에 별도 전선 출진 · 합공 이행`;
+  }
+  if (event.type === "cooperationExpired") {
+    const missed = event.missingFactionIds.map(factionName).join(" · ");
+    return `합공 약속 만료 · ${missed === "" ? "수락 전 만료" : `불이행 ${missed} · 신뢰도 -2`}`;
+  }
+  if (event.type === "cooperationCancelled") {
+    const reason = event.reason === "requester-cancelled" ? "요청자 취소"
+      : event.reason === "relationship-lost" ? "관계·전선 변경" : "세력 소멸";
+    return `합공 약속 취소 · ${reason} · ${factionName(event.requesterFactionId)} ↔ ${factionName(event.providerFactionId)}`;
+  }
   if (event.type === "truceExpired") {
     return `${factionName(event.factionA)} · ${factionName(event.factionB)} 휴전 만료 · 적대 관계 복귀`;
   }

@@ -19,6 +19,9 @@ import {
   respondSupportCommandSchema,
   fulfillSupportCommandSchema,
   cancelSupportCommandSchema,
+  requestCooperationCommandSchema,
+  respondCooperationCommandSchema,
+  cancelCooperationCommandSchema,
 } from "./session-manager.js";
 
 const gameCommandSchema = z.discriminatedUnion("type", [
@@ -46,6 +49,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   requestSupportCommandSchema, respondSupportCommandSchema, fulfillSupportCommandSchema, cancelSupportCommandSchema,
+  requestCooperationCommandSchema, respondCooperationCommandSchema, cancelCooperationCommandSchema,
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
   z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
   z.object({ type: z.literal("waitBattleUnit"), generalId: z.string().min(1) }),

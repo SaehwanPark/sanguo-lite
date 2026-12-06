@@ -278,5 +278,10 @@ export function diplomacyReasonTags(
   if (details.lowReputation) {
     tags.push("신뢰도 저하");
   }
+  const cooperation = (state.cooperationOperations ?? []).find((operation) =>
+    (operation.requesterFactionId === observerFactionId && operation.providerFactionId === targetFactionId)
+    || (operation.requesterFactionId === targetFactionId && operation.providerFactionId === observerFactionId));
+  if (cooperation?.status === "accepted") tags.push(`합공 약속 · ${cooperation.expiresAtMonth}월까지`);
+  else if (cooperation?.status === "pending") tags.push("합공 응답 대기");
   return tags.slice(0, 2);
 }
