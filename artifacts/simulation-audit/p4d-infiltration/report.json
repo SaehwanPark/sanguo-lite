@@ -1,0 +1,193 @@
+{
+  "formatVersion": 1,
+  "title": "P4-4D vulnerability-based infiltration audit",
+  "applicationVersion": "1.51.0",
+  "sourceCommit": "361921ba25495dd99667c1393d1aa5ac4316fa9e",
+  "cli": "npm run audit:p4d-infiltration -- --seed-start=15100 --output=artifacts/simulation-audit/p4d-infiltration",
+  "representativeCampaigns": [
+    "scen_guandu_realm_200",
+    "scen_coalition_realm_190",
+    "scen_red_cliffs_realm_208"
+  ],
+  "rules": {
+    "minimumCityMorale": 2,
+    "maximumCityMorale": 40,
+    "maximumKnownGarrisonGeneralLoyalty": 55,
+    "attemptGoldCost": 200,
+    "attemptCooldownMonths": 6,
+    "operationDurationMonths": 3,
+    "defenderInitialMoraleLoss": 12,
+    "requirements": "Hostile adjacent garrison, visible morale and known vulnerable active officer, capital diplomacy action, one RNG draw."
+  },
+  "replayAudits": [
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "actorFactionId": "fac_cao",
+      "targetCityId": "city_changan",
+      "sourceCityId": "city_luoyang",
+      "outcome": "planted",
+      "seed": 15106,
+      "roll": 15,
+      "successChance": 33,
+      "exposureChance": 19,
+      "battleEffectApplied": true,
+      "defenderMoraleLoss": 12,
+      "commands": 2,
+      "replaySha256": "e60cdf975699a3220f24f743146d67d34863e8a84b7e98938981dd8548853be5",
+      "replayFile": "replays/scen_guandu_realm_200-planted.replay.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "actorFactionId": "fac_cao",
+      "targetCityId": "city_changan",
+      "sourceCityId": "city_luoyang",
+      "outcome": "exposed",
+      "seed": 15102,
+      "roll": 48,
+      "successChance": 33,
+      "exposureChance": 19,
+      "battleEffectApplied": false,
+      "defenderMoraleLoss": 0,
+      "commands": 1,
+      "replaySha256": "c27fe3a8889dd2ce207661e0181eb034de98e8cdeabb3e76b00e02a45f700717",
+      "replayFile": "replays/scen_guandu_realm_200-exposed.replay.json.gz"
+    },
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "actorFactionId": "fac_cao",
+      "targetCityId": "city_changan",
+      "sourceCityId": "city_luoyang",
+      "outcome": "failed",
+      "seed": 15103,
+      "roll": 72,
+      "successChance": 33,
+      "exposureChance": 19,
+      "battleEffectApplied": false,
+      "defenderMoraleLoss": 0,
+      "commands": 1,
+      "replaySha256": "080f2adbfddd0d7fc4e1d7da4eb23c2cca85d76cd826300818e957d65a002eaa",
+      "replayFile": "replays/scen_guandu_realm_200-failed.replay.json.gz"
+    },
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "actorFactionId": "fac_cao",
+      "targetCityId": "city_runan",
+      "sourceCityId": "city_xuchang",
+      "outcome": "planted",
+      "seed": 15200,
+      "roll": 33,
+      "successChance": 33,
+      "exposureChance": 22,
+      "battleEffectApplied": true,
+      "defenderMoraleLoss": 12,
+      "commands": 2,
+      "replaySha256": "6ade41836ef348db7eb50004eb88cda663ddb5051ae892f1e7a8f2bacfc4cc4d",
+      "replayFile": "replays/scen_coalition_realm_190-planted.replay.json.gz"
+    },
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "actorFactionId": "fac_cao",
+      "targetCityId": "city_runan",
+      "sourceCityId": "city_xuchang",
+      "outcome": "exposed",
+      "seed": 15203,
+      "roll": 54,
+      "successChance": 33,
+      "exposureChance": 22,
+      "battleEffectApplied": false,
+      "defenderMoraleLoss": 0,
+      "commands": 1,
+      "replaySha256": "def7cc3779c0d8f036646f643b4b6fcbe0a09b9153c244e27f4f8d4ddd9f08f7",
+      "replayFile": "replays/scen_coalition_realm_190-exposed.replay.json.gz"
+    },
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "actorFactionId": "fac_cao",
+      "targetCityId": "city_runan",
+      "sourceCityId": "city_xuchang",
+      "outcome": "failed",
+      "seed": 15202,
+      "roll": 72,
+      "successChance": 33,
+      "exposureChance": 22,
+      "battleEffectApplied": false,
+      "defenderMoraleLoss": 0,
+      "commands": 1,
+      "replaySha256": "088eb1f324fb10e55092cb4b1552ecfb579a9351507a9dee62ebfae1a22274ef",
+      "replayFile": "replays/scen_coalition_realm_190-failed.replay.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "actorFactionId": "fac_cao",
+      "targetCityId": "city_anding",
+      "sourceCityId": "city_changan",
+      "outcome": "planted",
+      "seed": 15304,
+      "roll": 4,
+      "successChance": 33,
+      "exposureChance": 19,
+      "battleEffectApplied": true,
+      "defenderMoraleLoss": 12,
+      "commands": 2,
+      "replaySha256": "2393a1cc95ac5cd5a49ca75288b735745e1adae8e1e27d5bf195866082de197e",
+      "replayFile": "replays/scen_red_cliffs_realm_208-planted.replay.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "actorFactionId": "fac_cao",
+      "targetCityId": "city_anding",
+      "sourceCityId": "city_changan",
+      "outcome": "exposed",
+      "seed": 15302,
+      "roll": 34,
+      "successChance": 33,
+      "exposureChance": 19,
+      "battleEffectApplied": false,
+      "defenderMoraleLoss": 0,
+      "commands": 1,
+      "replaySha256": "b56f0809ff3d5b67d982f21358a2a330b66de5c75e0172e512c9798f758a5f6b",
+      "replayFile": "replays/scen_red_cliffs_realm_208-exposed.replay.json.gz"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "actorFactionId": "fac_cao",
+      "targetCityId": "city_anding",
+      "sourceCityId": "city_changan",
+      "outcome": "failed",
+      "seed": 15303,
+      "roll": 59,
+      "successChance": 33,
+      "exposureChance": 19,
+      "battleEffectApplied": false,
+      "defenderMoraleLoss": 0,
+      "commands": 1,
+      "replaySha256": "3d699b922dbe05dbdafe15c09438c1390e479cd843123ec8aebcf64c1f5644b4",
+      "replayFile": "replays/scen_red_cliffs_realm_208-failed.replay.json.gz"
+    }
+  ],
+  "deterministicRepeats": [
+    {
+      "scenarioId": "scen_guandu_realm_200",
+      "seed": 15106,
+      "matches": true,
+      "replaySha256": "e60cdf975699a3220f24f743146d67d34863e8a84b7e98938981dd8548853be5"
+    },
+    {
+      "scenarioId": "scen_coalition_realm_190",
+      "seed": 15200,
+      "matches": true,
+      "replaySha256": "6ade41836ef348db7eb50004eb88cda663ddb5051ae892f1e7a8f2bacfc4cc4d"
+    },
+    {
+      "scenarioId": "scen_red_cliffs_realm_208",
+      "seed": 15304,
+      "matches": true,
+      "replaySha256": "2393a1cc95ac5cd5a49ca75288b735745e1adae8e1e27d5bf195866082de197e"
+    }
+  ],
+  "limitations": [
+    "Each campaign is prepared with a reproducible vulnerable hostile frontier so planted, exposed, and failed RNG branches can be isolated. The setup is stored in the initial replay snapshot.",
+    "Successful cases include the actual march command and verify one-time defender initial morale loss. Rejected-march retention, retreat exhaustion, stabilization, ownership change, expiry, and MCP redaction have focused contract tests.",
+    "This fixed-seed verification confirms rule and replay contracts; it does not estimate long-horizon AI frequency or strategy balance. Cross-system tuning remains in P5."
+  ]
+}

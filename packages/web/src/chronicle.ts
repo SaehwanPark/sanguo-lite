@@ -178,6 +178,16 @@ export function projectChronicle(replay: ReplayDocument) {
             entries.push(entry(event.outcome === "alliance-weakened" ? 3 : 2));
           }
           break;
+        case "infiltrationResolved":
+          if (event.initiatorFactionId === player || before?.cities[event.targetCityId]?.factionId === player) {
+            entries.push(entry(event.outcome === "exposed" ? 3 : 2));
+          }
+          break;
+        case "infiltrationEffectApplied":
+          if (event.attackerFactionId === player || before?.cities[event.targetCityId]?.factionId === player) {
+            entries.push(entry(3));
+          }
+          break;
         case "supportRequested":
         case "supportAccepted":
         case "supportRejected":

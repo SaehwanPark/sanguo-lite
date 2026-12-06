@@ -177,11 +177,13 @@ export async function createBrowserSession(
   intelligenceRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
   councilRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
   intrigueRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
+  infiltrationRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
 ): Promise<BrowserGameSession> {
   const scenarioDigest = await digestScenario(scenarioSource);
   const state = createInitialState(scenario, playerFactionId, difficulty, balanceConfig, supplyEconomy,
     realmEconomyRulesVersion, supportContractsRulesVersion, cooperationRulesVersion, coercionRulesVersion,
-    annexationRulesVersion, antiHegemonyRulesVersion, intelligenceRulesVersion, councilRulesVersion, intrigueRulesVersion);
+    annexationRulesVersion, antiHegemonyRulesVersion, intelligenceRulesVersion, councilRulesVersion, intrigueRulesVersion,
+    infiltrationRulesVersion);
   const rng = createRng(seed);
   const replay: ReplayDocument = {
     formatVersion: 1,
@@ -204,6 +206,7 @@ export async function createBrowserSession(
     ...(state.intelligenceRulesVersion === 1 ? { intelligenceRulesVersion: 1 as const } : {}),
     ...(state.councilRulesVersion === 1 ? { councilRulesVersion: 1 as const } : {}),
     ...(state.intrigueRulesVersion === 1 ? { intrigueRulesVersion: 1 as const } : {}),
+    ...(state.infiltrationRulesVersion === 1 ? { infiltrationRulesVersion: 1 as const } : {}),
     strategicDecisionsRulesVersion: 1,
     recaptureMemoryRulesVersion: 1,
     battlefieldRulesVersion: 3,
@@ -234,7 +237,7 @@ export async function restoreBrowserSession(
       replay.difficulty, balanceConfig, replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
       replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0,
       replay.annexationRulesVersion ?? 0, replay.antiHegemonyRulesVersion ?? 0, replay.intelligenceRulesVersion ?? 0,
-      replay.councilRulesVersion ?? 0, replay.intrigueRulesVersion ?? 0);
+      replay.councilRulesVersion ?? 0, replay.intrigueRulesVersion ?? 0, replay.infiltrationRulesVersion ?? 0);
     const scenarioMatches = replay.scenarioDigest === base.replay.scenarioDigest;
     const initial = scenarioMatches ? base.replay.snapshots[0]! : replay.snapshots[0];
     if (!isSnapshot(initial) || initial.afterCommandCount !== 0 || initial.state.scenarioId !== replay.scenarioId
@@ -922,6 +925,7 @@ function isReplayDocument(value: unknown, compact = false): value is ReplayDocum
     && (replay.intelligenceRulesVersion === undefined || replay.intelligenceRulesVersion === 1)
     && (replay.councilRulesVersion === undefined || replay.councilRulesVersion === 1)
     && (replay.intrigueRulesVersion === undefined || replay.intrigueRulesVersion === 1)
+    && (replay.infiltrationRulesVersion === undefined || replay.infiltrationRulesVersion === 1)
     && (replay.realmEconomyRulesVersion === undefined || replay.realmEconomyRulesVersion === 1
       || replay.realmEconomyRulesVersion === 2 || replay.realmEconomyRulesVersion === 3 || replay.realmEconomyRulesVersion === 4)
     && (replay.strategicDecisionsRulesVersion === undefined || replay.strategicDecisionsRulesVersion === 1)

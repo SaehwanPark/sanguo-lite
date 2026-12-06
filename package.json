@@ -1,6 +1,6 @@
 {
   "name": "sanguo-lite",
-  "version": "1.50.0",
+  "version": "1.51.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -22,6 +22,7 @@
     "audit:p4a-intelligence": "npm run build && node scripts/audit-p4a-intelligence.mjs",
     "audit:p4b-council": "npm run build && node scripts/audit-p4b-council.mjs",
     "audit:p4c-subterfuge": "npm run build && node scripts/audit-p4c-subterfuge.mjs",
+    "audit:p4d-infiltration": "npm run build && node scripts/audit-p4d-infiltration.mjs",
     "audit:simulations": "npm run build && node scripts/audit-simulations.mjs",
     "audit:diplomacy": "npm run build && node scripts/audit-diplomacy.mjs",
     "audit:advisor-balance": "npm run build && node scripts/audit-advisor-balance.mjs",

@@ -85,12 +85,13 @@ async function playBattleFromLegalCommands(client, sessionId) {
   throw new Error("The battle did not return to the strategy phase within 200 commands.");
 }
 
-test("stdio MCP tools run a seeded session and reproduce its replay", { timeout: 20_000 }, async () => {
+test("trusted audit MCP export reproduces a seeded session replay", { timeout: 20_000 }, async () => {
   const client = new Client({ name: "sanguo-lite-mcp-contract", version: "0.0.0" });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ["dist/packages/mcp/src/server.js"],
     cwd: process.cwd(),
+    env: { ...process.env, SANGUO_MCP_ENABLE_FULL_REPLAY_EXPORT: "1" },
     stderr: "pipe",
   });
   transport.stderr?.on("data", (chunk) => process.stderr.write(`MCP server: ${chunk.toString()}`));
@@ -108,6 +109,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       "list_legal_commands",
       "list_prisoners",
       "list_scenarios",
+      "preview_infiltration",
       "preview_support_request",
     ]);
 
@@ -238,6 +240,16 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const supportSession = await callTool(client, "create_session", {
       scenarioId: "scen_red_cliffs_realm_208", seed: 1_421, activeFactionId: "fac_liu_bei",
     });
+    const infiltrationSession = await callTool(client, "create_session", {
+      scenarioId: "scen_red_cliffs_realm_208", seed: 1_423, activeFactionId: "fac_cao",
+    });
+    assert.equal(infiltrationSession.value.state.infiltrationRulesVersion, 1);
+    const infiltrationPreview = await callTool(client, "preview_infiltration", {
+      sessionId: infiltrationSession.value.sessionId, targetCityId: "city_jiangxia",
+    });
+    assert.equal(infiltrationPreview.value.available, false);
+    assert.equal(infiltrationPreview.value.error.code, "infiltration-unavailable");
+
     const supportPreview = await callTool(client, "preview_support_request", {
       sessionId: supportSession.value.sessionId, providerFactionId: "fac_sun_quan", gold: 200, food: 2_000,
       strategicTargetFactionId: "fac_cao",
@@ -505,12 +517,46 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
   }
 });
 
-test("MCP records a cooperative operation and automatic ally acceptance in the replay", { timeout: 20_000 }, async () => {
+test("player-facing MCP refuses full replay exports in every format", { timeout: 20_000 }, async () => {
+  const client = new Client({ name: "sanguo-lite-mcp-player-privacy", version: "0.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["dist/packages/mcp/src/server.js"],
+    cwd: process.cwd(),
+    env: { ...process.env, SANGUO_MCP_ENABLE_FULL_REPLAY_EXPORT: "" },
+    stderr: "pipe",
+  });
+  try {
+    await client.connect(transport);
+    const created = await callTool(client, "create_session", {
+      scenarioId: "scen_red_cliffs_realm_208", seed: 1_424, activeFactionId: "fac_cao",
+    });
+    const sessionId = created.value.sessionId;
+    for (const args of [
+      { sessionId },
+      { sessionId, format: "full", compression: "json" },
+      { sessionId, format: "compact", compression: "gzip-base64" },
+    ]) {
+      const denied = await callTool(client, "export_replay", args);
+      assert.equal(denied.isError, true);
+      assert.match(denied.value.error, /disabled for player-facing MCP/);
+      assert.deepEqual(Object.keys(denied.value), ["error"]);
+      assert.equal(denied.value.replay, undefined);
+      assert.equal(denied.value.json, undefined);
+      assert.equal(denied.value.gzipBase64, undefined);
+    }
+  } finally {
+    await client.close().catch(() => {});
+  }
+});
+
+test("trusted audit MCP records a cooperative operation and automatic ally acceptance in the replay", { timeout: 20_000 }, async () => {
   const client = new Client({ name: "sanguo-lite-mcp-cooperation-contract", version: "0.0.0" });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ["dist/packages/mcp/src/server.js"],
     cwd: process.cwd(),
+    env: { ...process.env, SANGUO_MCP_ENABLE_FULL_REPLAY_EXPORT: "1" },
     stderr: "pipe",
   });
   transport.stderr?.on("data", (chunk) => process.stderr.write(`MCP server: ${chunk.toString()}`));

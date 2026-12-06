@@ -1,6 +1,7 @@
 import { applyDiplomaticAction, bestGeneralInFaction, breakAlliance, canDeclareHostility, declareHostility,
   DIPLOMACY_COST, expireTruces, negotiate } from "./diplomacy-commands.js";
 import { previewSowDiscord, sowDiscord } from "./intrigue.js";
+import { infiltrationForBattle, plantInfiltration, previewPlantInfiltration, reconcileInfiltrationState } from "./infiltration.js";
 import { cancelSupport, canAcceptSupport, canFulfillSupport, fulfillSupport, reconcileSupportContracts,
   requestSupport, respondSupport } from "./support-contracts.js";
 import { cancelCooperation, canAcceptCooperation, reconcileCooperationOperations,
@@ -19,6 +20,8 @@ export { antiHegemonyAcceptanceScore, previewAntiHegemonyInvitation } from "./an
 export { DIPLOMACY_COST, estimateDiplomacySuccessChance, previewNegotiation } from "./diplomacy-commands.js";
 export { INTRIGUE_CONFIG } from "./intrigue-config.js";
 export { previewSowDiscord } from "./intrigue.js";
+export { INFILTRATION_CONFIG } from "./infiltration-config.js";
+export { previewPlantInfiltration } from "./infiltration.js";
 import { getAvailableOwnedCity, reject } from "./command-context.js";
 import { cityEconomyCommands, developCity, DEVELOPMENT_COST, improveCityStat, listRecruitableTroopCounts, MAX_DEVELOPMENT, prepareCityEconomyAction, recruitTroops, recruitmentResourceCost, stabilizeCity, trainTroops } from "./city-economy.js";
 export { DEVELOPMENT_COST, FOOD_PER_TROOP, GOLD_PER_TROOP, listRecruitableTroopCounts, TROOP_RECRUITMENT_COUNTS } from "./city-economy.js";
@@ -780,6 +783,13 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
         }
       }
     }
+    if (state.infiltrationRulesVersion === 1) {
+      for (const city of Object.values(state.cities).sort((left, right) => left.id.localeCompare(right.id))) {
+        if (previewPlantInfiltration(state, city.id).available) {
+          commands.push({ type: "plantInfiltration", targetCityId: city.id });
+        }
+      }
+    }
     if (state.antiHegemonyRulesVersion === 1) {
       const coalition = Object.values(state.antiHegemonyCoalitions ?? []).find((item) => item.status === "active"
         && absoluteMonth(state.year, state.month) < item.expiresAtMonth && item.memberFactionIds.includes(faction.id));
@@ -938,8 +948,9 @@ export function stepGame(
     return listLegalCommands(agendaState, candidate.playerFactionId, rules.siegeRules);
   });
   const withMemory = rules.recaptureMemory ? recordRecaptureMemory(state, result) : result;
-  return reconcileAntiHegemonyContracts(reconcileAnnexationOffers(reconcileCoercionOffers(
+  const reconciled = reconcileAntiHegemonyContracts(reconcileAnnexationOffers(reconcileCoercionOffers(
     reconcileCooperationOperations(reconcileSupportContracts(withMemory)))));
+  return reconciled.ok ? { ...reconciled, nextState: reconcileInfiltrationState(reconciled.nextState) } : reconciled;
 }
 
 /** Returns the same rejection as execution without advancing the caller's state or random stream. */
@@ -1055,6 +1066,8 @@ function applyCommand(
       return applyDiplomaticAction(state, command.type, () => breakAlliance(state, command.targetFactionId, rng, simulationModelingRules));
     case "sowDiscord":
       return applyDiplomaticAction(state, "negotiate", () => sowDiscord(state, command.debtorFactionId, command.creditorFactionId, rng));
+    case "plantInfiltration":
+      return applyDiplomaticAction(state, "negotiate", () => plantInfiltration(state, command.targetCityId, rng));
     case "requestSupport":
       return applyDiplomaticAction(state, "support", () => requestSupport(state, command.requestId, command.providerFactionId,
         { gold: command.gold, food: command.food }, rng, command.strategicTargetFactionId));
@@ -1980,11 +1993,15 @@ function march(
   const carryoverMonths = simulationModelingRules ? activeCarryoverMonths(state, faction.id, targetCityId) : 0;
   const carryoverMoralePenalty = carryoverMonths * MODELING_CONFIG.combat.expeditionSupply.carryoverMoralePenaltyPerMonth;
   const attackerInitialMorale = simulationModelingRules ? Math.max(1, sourceCity.morale - carryoverMoralePenalty) : sourceCity.morale;
-  const defenderInitialMorale = !simulationModelingRules
+  const baseDefenderInitialMorale = !simulationModelingRules
     ? targetCity.morale
     : targetCity.isSupplied
       ? Math.max(1, targetCity.morale)
       : Math.max(1, targetCity.morale - carryoverMoralePenalty);
+  const infiltration = targetCity.troops > 0 ? infiltrationForBattle(state, faction.id, targetCityId) : undefined;
+  const infiltrationMoraleLoss = infiltration === undefined ? 0
+    : Math.min(infiltration.defenderMoralePenalty, Math.max(0, baseDefenderInitialMorale - 1));
+  const defenderInitialMorale = Math.max(1, baseDefenderInitialMorale - infiltrationMoraleLoss);
   const defender: General = defendingGeneral ?? {
     id: `garrison_${targetCityId}` as GeneralId, name: "수비대", cityId: targetCityId,
     factionId: targetCity.factionId, isKnown: true, actedThisTurn: false, traitId: null,
@@ -2070,6 +2087,8 @@ function march(
     ok: true,
     nextState: {
       ...state,
+      ...(infiltration === undefined ? {} : { infiltrationOperations: (state.infiltrationOperations ?? [])
+        .filter((operation) => operation.operationId !== infiltration.operationId) }),
       phase: "battle",
       battle,
       ...(realm ? { factions: { ...state.factions, [faction.id]: { ...faction, food: faction.food - foodCost } } } : {}),
@@ -2090,7 +2109,10 @@ function march(
       },
     },
     nextRng: terrainRoll.nextState,
-    events: [{
+    events: [
+      ...(infiltrationMoraleLoss > 0 ? [{ type: "infiltrationEffectApplied" as const,
+        targetCityId, attackerFactionId: faction.id, defenderMoraleLoss: infiltrationMoraleLoss }] : []),
+      {
       type: "battleStarted",
       battleId,
       sourceCityId,

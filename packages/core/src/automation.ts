@@ -14,6 +14,7 @@ import { canAcceptSupport, canFulfillSupport, previewSupportRequest, supportDebt
 import { chooseCooperationMarch } from "./cooperation-contracts.js";
 import { antiHegemonyAcceptanceScore, activeAntiHegemonyCoalitionForTarget, previewAntiHegemonyInvitation } from "./anti-hegemony-contracts.js";
 import { previewSowDiscord } from "./intrigue.js";
+import { previewPlantInfiltration } from "./infiltration.js";
 import { ANTI_HEGEMONY_CONFIG } from "./anti-hegemony-config.js";
 import { relationBetween } from "./relations.js";
 import { SUPPORT_CONTRACT_CONFIG } from "./support-contract-config.js";
@@ -1361,6 +1362,18 @@ function chooseAiDiplomacyAction(
         candidates.push({ item: command,
           score: 45 + (preview.successChance - preview.exposureChance) * 0.5
             + Math.min(12, Math.floor(preview.netSupportDebt / 1_000) * 2) + pairPressure * 5 });
+      } else if (command.type === "plantInfiltration") {
+        const preview = previewPlantInfiltration(state, command.targetCityId);
+        const targetCity = state.cities[command.targetCityId];
+        if (!preview.available || preview.successChance === undefined || preview.exposureChance === undefined
+          || targetCity === undefined || factionGold < 800 || preview.successChance < 40) continue;
+        const frontPressure = own.filter((city) => city.adjacentCityIds.includes(targetCity.id))
+          .reduce((sum, city) => sum + city.troops, 0);
+        if (frontPressure < 5_000) continue;
+        const troopValue = Math.min(16, Math.floor(targetCity.troops / 1_000));
+        candidates.push({ item: command,
+          score: 40 + (preview.successChance - preview.exposureChance) * 0.5 + troopValue
+            + Math.min(10, Math.floor(frontPressure / 2_000)) });
       } else if (command.type === "requestCoercion") {
         const preview = previewCoercionOffer(state, factionId, command.targetFactionId);
         if (!preview.available || preview.powerRatio === undefined || preview.tributeGold === undefined

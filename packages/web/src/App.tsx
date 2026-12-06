@@ -51,6 +51,8 @@ import {
   maximumMarchTroops,
   previewSowDiscord,
   INTRIGUE_CONFIG,
+  previewPlantInfiltration,
+  INFILTRATION_CONFIG,
 } from "../../core/src/game.js";
 import { CITY_GARRISON_CAP, availableMarchTroops, planMarchCommitment, siegeConcentrationEnabled } from "../../core/src/siege-concentration.js";
 import { compactReplay, replayStepOptions, siegeRulesActive, type ReplayDocument } from "../../core/src/replay.js";
@@ -200,6 +202,19 @@ function commandErrorLabel(error: DomainError | null, state?: GameState): string
         case "diplomacy-action": return "이번 달 외교 행동을 이미 썼습니다.";
         case "gold": return `이간 공작에는 금 ${INTRIGUE_CONFIG.discord.goldCost} 필요합니다.`;
       }
+    case "infiltration-unavailable":
+      switch (error.reason) {
+        case "rules": return "이 저장 기록에는 내응 공작 규칙이 없습니다.";
+        case "phase": return "전략 단계에서만 내응을 준비할 수 있습니다.";
+        case "faction": return "공작을 실행할 세력이 생존해야 합니다.";
+        case "target": return "인접한 적 도시의 실제 주둔 방어가 필요합니다.";
+        case "relationship": return "적대 관계의 도시만 내응 대상으로 삼을 수 있습니다.";
+        case "vulnerability": return "도시 민심과 현지 장수 충성도가 모두 취약해야 합니다.";
+        case "active-operation": return "이 세력이 이미 해당 도시에 유효한 내응 작전을 두었습니다.";
+        case "cooldown": return "해당 도시는 내응 재시도 대기 중입니다.";
+        case "diplomacy-action": return "이번 달 외교 행동을 이미 썼습니다.";
+        case "gold": return `내응 공작에는 금 ${INFILTRATION_CONFIG.attempt.goldCost} 필요합니다.`;
+      }
     case "development-at-maximum": return (state?.realmEconomyRulesVersion ?? 0) >= 2 ? "농업도가 최대입니다." : "개발도가 최대입니다.";
     case "city-stat-at-maximum": return error.stat === "commerce" ? "상업이 최대입니다." : "치수가 최대입니다.";
     case "city-stabilization-unavailable": return "민심 안정 명령을 사용할 수 없습니다.";
@@ -288,6 +303,7 @@ function labelForCommand(command: GameCommand, state?: GameState): string {
     case "negotiate": return command.objective === "truce" ? "휴전 교섭" : "동맹 교섭";
     case "breakAlliance": return "동맹 해제";
     case "sowDiscord": return "이간 공작";
+    case "plantInfiltration": return "내응 공작";
     case "requestSupport": return "금·군량 지원 요청";
     case "respondSupport": return command.response === "accept" ? "지원 요청 수락" : "지원 요청 거절";
     case "fulfillSupport": return "지원 약속 이행";
@@ -334,6 +350,8 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     generalMoved: "장수 이동",
     hostilityDeclared: "선전포고",
     intrigueResolved: "이간 공작",
+    infiltrationResolved: "내응 공작",
+    infiltrationEffectApplied: "내응 효과",
     supportRequested: "지원 요청",
     supportAccepted: "지원 수락",
     supportRejected: "지원 거절",
@@ -2291,6 +2309,12 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
     { gold: supportGold, food: supportFood }, selectedStrategicTargetFactionId || undefined);
   const discordCommands = state.intrigueRulesVersion === 1 && delegation === null
     ? legal.filter((command): command is Extract<GameCommand, { type: "sowDiscord" }> => command.type === "sowDiscord") : [];
+  const infiltrationCommands = state.infiltrationRulesVersion === 1 && delegation === null
+    ? legal.filter((command): command is Extract<GameCommand, { type: "plantInfiltration" }> => command.type === "plantInfiltration") : [];
+  const ownInfiltrationOperations = (state.infiltrationOperations ?? []).filter((operation) =>
+    operation.infiltratorFactionId === state.playerFactionId && absoluteMonth(state.year, state.month) < operation.expiresAtMonth);
+  const ownInfiltrationCooldowns = (state.infiltrationCooldowns ?? []).filter((cooldown) =>
+    cooldown.infiltratorFactionId === state.playerFactionId && absoluteMonth(state.year, state.month) < cooldown.retryAfterMonth);
   const providerCommands = target === undefined || state.cooperationRulesVersion !== 1 ? []
     : listLegalCommands({ ...state, activeFactionId: targetFactionId }, targetFactionId);
   const providerFrontCityIds = new Set(providerCommands.flatMap((command) => command.type === "march"
@@ -2485,6 +2509,31 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
                 onClick={() => apply(command)} data-testid={`sow-discord-${command.debtorFactionId}-${command.creditorFactionId}`}>공작</button>
             </li>;
           })}</ul>}
+      </section>}
+      {state.infiltrationRulesVersion === 1 && <section className="support-contract-panel" aria-label="내응 공작" data-testid="infiltration-panel">
+        <div className="subsection-heading"><span>인접 도시 내응</span><small>민심 ≤{INFILTRATION_CONFIG.target.maximumCityMorale} · 현지 장수 충성 ≤{INFILTRATION_CONFIG.target.maximumGeneralLoyalty} · 금 {INFILTRATION_CONFIG.attempt.goldCost} · {INFILTRATION_CONFIG.attempt.durationMonths}개월 유효</small></div>
+        <p className="support-contract-guidance">현지 방어 장수의 낮은 충성도와 도시의 낮은 민심이 함께 확인된 적 도시만 노립니다. 성공한 작전은 출진 시 방어 초기 사기를 최대 {INFILTRATION_CONFIG.battle.defenderMoralePenalty} 낮춘 뒤 소진됩니다. 금과 월 외교 행동을 쓰며 발각되면 신뢰도가 낮아집니다. 방어자는 민심 안정으로 작전을 무력화할 수 있습니다.</p>
+        {infiltrationCommands.length === 0
+          ? <p className="muted-note" data-testid="infiltration-unavailable">인접한 적 도시 가운데 민심과 현지 장수 충성도가 모두 취약한 곳이 없습니다.</p>
+          : <ul className="support-contract-list" data-testid="infiltration-options">{infiltrationCommands.map((command) => {
+            const preview = previewPlantInfiltration(state, command.targetCityId);
+            const city = state.cities[command.targetCityId];
+            const general = preview.vulnerableGeneralId === undefined ? undefined : state.generals[preview.vulnerableGeneralId];
+            return <li className="support-contract-row" key={command.targetCityId}>
+              <div><strong>{city?.name ?? command.targetCityId} · 민심 {city?.morale ?? "—"} · {general?.name ?? "현지 장수"} 충성 {preview.vulnerableGeneralLoyalty ?? "—"}</strong>
+                <span>성공 {preview.successChance ?? 0}% · 발각 {preview.exposureChance ?? 0}% · 방어 사기 -최대 {preview.defenderMoralePenalty ?? INFILTRATION_CONFIG.battle.defenderMoralePenalty} · 만료 {formatAbsoluteMonth(preview.expiresAtMonth ?? 0)}</span></div>
+              <button className="secondary-button" type="button" disabled={!preview.available || diplomacyUsed}
+                onClick={() => apply(command)} data-testid={`plant-infiltration-${command.targetCityId}`}>내응 준비</button>
+            </li>;
+          })}</ul>}
+        {ownInfiltrationOperations.length > 0 && <ul className="support-contract-list" data-testid="infiltration-active-operations">
+          {ownInfiltrationOperations.map((operation) => <li className="support-contract-row" key={operation.operationId}>
+            <div><strong>{state.cities[operation.targetCityId]?.name ?? operation.targetCityId} · {state.generals[operation.vulnerableGeneralId]?.name ?? "현지 장수"}</strong>
+              <span>작전 유효 · 출진 시 1회 적용 · {formatAbsoluteMonth(operation.expiresAtMonth)} 만료</span></div>
+          </li>)}
+        </ul>}
+        {ownInfiltrationCooldowns.length > 0 && <p className="muted-note" data-testid="infiltration-cooldowns">재시도 대기: {ownInfiltrationCooldowns.map((cooldown) =>
+          `${state.cities[cooldown.targetCityId]?.name ?? cooldown.targetCityId} · ${formatAbsoluteMonth(cooldown.retryAfterMonth)}부터`).join(" / ")}</p>}
       </section>}
       {state.cooperationRulesVersion === 1 && status === "allied" && <section className="cooperation-panel" aria-label="합공·방어 협력" data-testid="cooperation-panel">
         <div className="subsection-heading"><span>합공·방어 협력</span><small>서로 다른 적 도시 · 기한 {COOPERATION_CONFIG.expiresAfterMonths}개월</small></div>
