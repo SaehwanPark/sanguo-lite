@@ -30,7 +30,8 @@ test("same-sized sorties have different relative importance while capital defens
 test("automatic recordings keep the same state and RNG across all presentation modes", async () => {
   const manager = new GameSessionManager(await loadScenarioCatalog());
   const player = "fac_cao";
-  const { sessionId } = manager.createSession(guandu.scenario.id, 800, player, undefined, { annexationRulesVersion: 0 }).value;
+  const { sessionId } = manager.createSession(guandu.scenario.id, 800, player, undefined,
+    { annexationRulesVersion: 0, antiHegemonyRulesVersion: 0 }).value;
   const directed = manager.applyCommand(sessionId, {
     type: "setCourtDirective",
     directive: { version: 1, objective: "expand", risk: "bold", rivalFactionId: "fac_yuan" },

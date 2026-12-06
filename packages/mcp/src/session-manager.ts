@@ -83,7 +83,7 @@ export class GameSessionManager {
     seed: number,
     activeFactionId?: string,
     difficulty?: CampaignDifficulty,
-    options: { readonly annexationRulesVersion?: 0 | 1 } = {},
+    options: { readonly annexationRulesVersion?: 0 | 1; readonly antiHegemonyRulesVersion?: 0 | 1 } = {},
   ): ServiceResult<{ readonly sessionId: string; readonly state: GameState; readonly scenarioDigest: string }> {
     const asset = this.catalog.get(scenarioId);
     if (asset === undefined) {
@@ -100,7 +100,8 @@ export class GameSessionManager {
 
     const realm = asset.scenario.campaignRules.strategy === "realm";
     const state = createInitialState(asset.scenario, factionId, difficulty, undefined, true, 4, 1,
-      realm ? 1 : 0, realm ? 1 : 0, options.annexationRulesVersion ?? (realm ? 1 : 0));
+      realm ? 1 : 0, realm ? 1 : 0, options.annexationRulesVersion ?? (realm ? 1 : 0),
+      options.antiHegemonyRulesVersion ?? (realm ? 1 : 0));
     const rng = createRng(seed);
     const sessionId = `session-${this.nextSessionNumber++}`;
     const replay: SessionReplay = {
@@ -120,6 +121,7 @@ export class GameSessionManager {
       ...(state.cooperationRulesVersion === 1 ? { cooperationRulesVersion: 1 as const } : {}),
       ...(state.coercionRulesVersion === 1 ? { coercionRulesVersion: 1 as const } : {}),
       ...(state.annexationRulesVersion === 1 ? { annexationRulesVersion: 1 as const } : {}),
+      ...(state.antiHegemonyRulesVersion === 1 ? { antiHegemonyRulesVersion: 1 as const } : {}),
       strategicDecisionsRulesVersion: 1,
       recaptureMemoryRulesVersion: 1,
       battlefieldRulesVersion: 3,
@@ -375,7 +377,7 @@ export class GameSessionManager {
     let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay),
       replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
       replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0,
-      replay.annexationRulesVersion ?? 0);
+      replay.annexationRulesVersion ?? 0, replay.antiHegemonyRulesVersion ?? 0);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -499,6 +501,11 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("respondCoercion"), offerId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) }),
   z.object({ type: z.literal("requestAnnexation"), offerId: z.string().min(1).max(128), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("respondAnnexation"), offerId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) }),
+  z.object({ type: z.literal("inviteAntiHegemony"), invitationId: z.string().min(1).max(128), inviteeFactionId: z.string().min(1), targetFactionId: z.string().min(1) }),
+  z.object({ type: z.literal("respondAntiHegemonyInvitation"), invitationId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) }),
+  z.object({ type: z.literal("leaveAntiHegemonyCoalition"), coalitionId: z.string().min(1).max(128) }),
+  z.object({ type: z.literal("proposeAntiHegemonyRenewal"), renewalId: z.string().min(1).max(128), coalitionId: z.string().min(1).max(128) }),
+  z.object({ type: z.literal("respondAntiHegemonyRenewal"), renewalId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) }),
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
 ]);
 
@@ -527,6 +534,11 @@ export const requestCoercionCommandSchema = z.object({ type: z.literal("requestC
 export const respondCoercionCommandSchema = z.object({ type: z.literal("respondCoercion"), offerId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
 export const requestAnnexationCommandSchema = z.object({ type: z.literal("requestAnnexation"), offerId: z.string().min(1).max(128), targetFactionId: z.string().min(1) });
 export const respondAnnexationCommandSchema = z.object({ type: z.literal("respondAnnexation"), offerId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
+export const inviteAntiHegemonyCommandSchema = z.object({ type: z.literal("inviteAntiHegemony"), invitationId: z.string().min(1).max(128), inviteeFactionId: z.string().min(1), targetFactionId: z.string().min(1) });
+export const respondAntiHegemonyInvitationCommandSchema = z.object({ type: z.literal("respondAntiHegemonyInvitation"), invitationId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
+export const leaveAntiHegemonyCoalitionCommandSchema = z.object({ type: z.literal("leaveAntiHegemonyCoalition"), coalitionId: z.string().min(1).max(128) });
+export const proposeAntiHegemonyRenewalCommandSchema = z.object({ type: z.literal("proposeAntiHegemonyRenewal"), renewalId: z.string().min(1).max(128), coalitionId: z.string().min(1).max(128) });
+export const respondAntiHegemonyRenewalCommandSchema = z.object({ type: z.literal("respondAntiHegemonyRenewal"), renewalId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
 const decisionOrderSchema = factionActionCommandSchema.refine((order) =>
   ["march", "negotiate", "breakAlliance", "declareHostility", "recruitGeneral", "approveStrategyPolicy", "requestSupport", "requestCooperation", "transportTroops"].includes(order.type));
 
@@ -562,6 +574,8 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   requestSupportCommandSchema, respondSupportCommandSchema, fulfillSupportCommandSchema, cancelSupportCommandSchema,
   requestCooperationCommandSchema, respondCooperationCommandSchema, cancelCooperationCommandSchema,
   requestCoercionCommandSchema, respondCoercionCommandSchema, requestAnnexationCommandSchema, respondAnnexationCommandSchema,
+  inviteAntiHegemonyCommandSchema, respondAntiHegemonyInvitationCommandSchema, leaveAntiHegemonyCoalitionCommandSchema,
+  proposeAntiHegemonyRenewalCommandSchema, respondAntiHegemonyRenewalCommandSchema,
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
   z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
   z.object({ type: z.literal("waitBattleUnit"), generalId: z.string().min(1) }),
@@ -591,6 +605,7 @@ const replaySchema = z.object({
   cooperationRulesVersion: z.literal(1).optional(),
   coercionRulesVersion: z.literal(1).optional(),
   annexationRulesVersion: z.literal(1).optional(),
+  antiHegemonyRulesVersion: z.literal(1).optional(),
   realmEconomyRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
   recaptureMemoryRulesVersion: z.literal(1).optional(),

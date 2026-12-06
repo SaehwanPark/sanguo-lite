@@ -26,6 +26,11 @@ import {
   respondCoercionCommandSchema,
   requestAnnexationCommandSchema,
   respondAnnexationCommandSchema,
+  inviteAntiHegemonyCommandSchema,
+  respondAntiHegemonyInvitationCommandSchema,
+  leaveAntiHegemonyCoalitionCommandSchema,
+  proposeAntiHegemonyRenewalCommandSchema,
+  respondAntiHegemonyRenewalCommandSchema,
 } from "./session-manager.js";
 
 const gameCommandSchema = z.discriminatedUnion("type", [
@@ -55,6 +60,8 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   requestSupportCommandSchema, respondSupportCommandSchema, fulfillSupportCommandSchema, cancelSupportCommandSchema,
   requestCooperationCommandSchema, respondCooperationCommandSchema, cancelCooperationCommandSchema,
   requestCoercionCommandSchema, respondCoercionCommandSchema, requestAnnexationCommandSchema, respondAnnexationCommandSchema,
+  inviteAntiHegemonyCommandSchema, respondAntiHegemonyInvitationCommandSchema, leaveAntiHegemonyCoalitionCommandSchema,
+  proposeAntiHegemonyRenewalCommandSchema, respondAntiHegemonyRenewalCommandSchema,
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
   z.object({ type: z.literal("moveBattleUnit"), generalId: z.string().min(1), destination: z.object({ q: z.number().int(), r: z.number().int() }) }),
   z.object({ type: z.literal("waitBattleUnit"), generalId: z.string().min(1) }),

@@ -8,8 +8,13 @@ import { canAcceptCoercion, coercionHostilityError, previewCoercionOffer, reconc
   requestCoercion, respondCoercion } from "./coercion-contracts.js";
 import { canAcceptAnnexation, previewAnnexationOffer, reconcileAnnexationOffers,
   requestAnnexation, respondAnnexation } from "./annexation-contracts.js";
+import { canAcceptAntiHegemonyInvitation, canProposeAntiHegemonyRenewal,
+  inviteAntiHegemony, isAntiHegemonyNonAggressionActive, leaveAntiHegemonyCoalition,
+  previewAntiHegemonyInvitation, proposeAntiHegemonyRenewal, reconcileAntiHegemonyContracts,
+  respondAntiHegemonyInvitation, respondAntiHegemonyRenewal } from "./anti-hegemony-contracts.js";
 export { annexationAcceptanceScore, previewAnnexationOffer } from "./annexation-contracts.js";
 export { coercionAcceptanceScore, estimatePublicFactionPower, previewCoercionOffer, publicFactionPowerRatio } from "./coercion-contracts.js";
+export { antiHegemonyAcceptanceScore, previewAntiHegemonyInvitation } from "./anti-hegemony-contracts.js";
 export { DIPLOMACY_COST, estimateDiplomacySuccessChance, previewNegotiation } from "./diplomacy-commands.js";
 import { getAvailableOwnedCity, reject } from "./command-context.js";
 import { cityEconomyCommands, developCity, DEVELOPMENT_COST, improveCityStat, listRecruitableTroopCounts, MAX_DEVELOPMENT, prepareCityEconomyAction, recruitTroops, recruitmentResourceCost, stabilizeCity, trainTroops } from "./city-economy.js";
@@ -683,6 +688,7 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
         .filter((target): target is NonNullable<typeof target> => target !== undefined
           && target.factionId !== faction.id
           && relationBetween(state.diplomacy, faction.id, target.factionId) === "hostile"
+          && !isAntiHegemonyNonAggressionActive(state, faction.id, target.factionId)
           && (realm || (target.troops > 0
             && Object.values(state.generals).some((general) => general.cityId === target.id && general.factionId === target.factionId))));
       const commanders = Object.values(state.generals).filter(
@@ -751,6 +757,35 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
         commands.push({ type: "negotiate", targetFactionId: target.id, objective: "alliance" });
       }
     }
+    if (state.antiHegemonyRulesVersion === 1) {
+      const coalition = Object.values(state.antiHegemonyCoalitions ?? []).find((item) => item.status === "active"
+        && absoluteMonth(state.year, state.month) < item.expiresAtMonth && item.memberFactionIds.includes(faction.id));
+      if (coalition === undefined) {
+        for (const target of Object.values(state.factions).sort((left, right) => left.id.localeCompare(right.id))) {
+          if (target.id === faction.id || target.capitalCityId == null) continue;
+          for (const invitee of Object.values(state.factions).sort((left, right) => left.id.localeCompare(right.id))) {
+            if (invitee.id === faction.id || invitee.id === target.id) continue;
+            if (!previewAntiHegemonyInvitation(state, faction.id, invitee.id, target.id).available) continue;
+            commands.push({ type: "inviteAntiHegemony",
+              invitationId: `anti-hegemony-${faction.id}-${invitee.id}-${target.id}-${absoluteMonth(state.year, state.month)}`,
+              inviteeFactionId: invitee.id, targetFactionId: target.id });
+          }
+        }
+      } else {
+        for (const invitee of Object.values(state.factions).sort((left, right) => left.id.localeCompare(right.id))) {
+          if (invitee.id === faction.id || !previewAntiHegemonyInvitation(state, faction.id, invitee.id, coalition.targetFactionId).available) continue;
+          commands.push({ type: "inviteAntiHegemony",
+            invitationId: `anti-hegemony-${coalition.coalitionId}-${invitee.id}-${absoluteMonth(state.year, state.month)}`,
+            inviteeFactionId: invitee.id, targetFactionId: coalition.targetFactionId });
+        }
+        if (canProposeAntiHegemonyRenewal(state, coalition.coalitionId)) {
+          commands.push({ type: "proposeAntiHegemonyRenewal",
+            renewalId: `anti-hegemony-renewal-${coalition.coalitionId}-${absoluteMonth(state.year, state.month)}`,
+            coalitionId: coalition.coalitionId });
+        }
+        commands.push({ type: "leaveAntiHegemonyCoalition", coalitionId: coalition.coalitionId });
+      }
+    }
   }
   for (const operation of state.cooperationRulesVersion === 1 ? state.cooperationOperations ?? [] : []) {
     if (operation.providerFactionId === faction.id && operation.status === "pending") {
@@ -778,6 +813,20 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
     commands.push({ type: "respondAnnexation", offerId: offer.offerId, response: "reject" });
     if (canAcceptAnnexation(state, faction.id, offer.offerId)) {
       commands.push({ type: "respondAnnexation", offerId: offer.offerId, response: "accept" });
+    }
+  }
+  for (const invitation of state.antiHegemonyRulesVersion === 1 ? state.antiHegemonyInvitations ?? [] : []) {
+    if (invitation.inviteeFactionId !== faction.id || invitation.status !== "pending") continue;
+    commands.push({ type: "respondAntiHegemonyInvitation", invitationId: invitation.invitationId, response: "reject" });
+    if (canAcceptAntiHegemonyInvitation(state, invitation.invitationId)) {
+      commands.push({ type: "respondAntiHegemonyInvitation", invitationId: invitation.invitationId, response: "accept" });
+    }
+  }
+  for (const renewal of state.antiHegemonyRulesVersion === 1 ? state.antiHegemonyRenewals ?? [] : []) {
+    if (renewal.status !== "pending" || !renewal.requiredFactionIds.includes(faction.id)) continue;
+    commands.push({ type: "respondAntiHegemonyRenewal", renewalId: renewal.renewalId, response: "reject" });
+    if (!renewal.acceptedByFactionIds.includes(faction.id)) {
+      commands.push({ type: "respondAntiHegemonyRenewal", renewalId: renewal.renewalId, response: "accept" });
     }
   }
   if (state.campaignRules.advisorCourt !== undefined && factionId === state.playerFactionId) {
@@ -862,7 +911,8 @@ export function stepGame(
   const rules = resolveRules(options);
   const result = recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules);
   const withMemory = rules.recaptureMemory ? recordRecaptureMemory(state, result) : result;
-  return reconcileAnnexationOffers(reconcileCoercionOffers(reconcileCooperationOperations(reconcileSupportContracts(withMemory))));
+  return reconcileAntiHegemonyContracts(reconcileAnnexationOffers(reconcileCoercionOffers(
+    reconcileCooperationOperations(reconcileSupportContracts(withMemory)))));
 }
 
 /** Returns the same rejection as execution without advancing the caller's state or random stream. */
@@ -1015,6 +1065,21 @@ function applyCommand(
       if (annexation?.type !== "annexationAccepted") return result;
       const end = resolveCampaignEnd(result.nextState, annexation.capitalCityId);
       return end === null ? result : { ...result, nextState: end.state, events: [...result.events, end.event] };
+    }
+    case "inviteAntiHegemony":
+      return applyDiplomaticAction(state, "support", () => inviteAntiHegemony(state, command.invitationId,
+        command.inviteeFactionId, command.targetFactionId, rng));
+    case "respondAntiHegemonyInvitation": {
+      const respond = () => respondAntiHegemonyInvitation(state, command.invitationId, command.response, rng);
+      return command.response === "accept" ? applyDiplomaticAction(state, "support", respond) : respond();
+    }
+    case "leaveAntiHegemonyCoalition":
+      return applyDiplomaticAction(state, "support", () => leaveAntiHegemonyCoalition(state, command.coalitionId, rng));
+    case "proposeAntiHegemonyRenewal":
+      return applyDiplomaticAction(state, "support", () => proposeAntiHegemonyRenewal(state, command.renewalId, command.coalitionId, rng));
+    case "respondAntiHegemonyRenewal": {
+      const respond = () => respondAntiHegemonyRenewal(state, command.renewalId, command.response, rng);
+      return command.response === "accept" ? applyDiplomaticAction(state, "support", respond) : respond();
     }
     case "march":
       return march(state, command, rng, rules);
@@ -1768,6 +1833,9 @@ function prepareMarch(state: GameState, command: Extract<GameCommand, { type: "m
   }
   if (targetCity.factionId === faction.id || relationBetween(state.diplomacy, faction.id, targetCity.factionId) !== "hostile") {
     return reject({ code: "target-not-hostile", targetCityId });
+  }
+  if (isAntiHegemonyNonAggressionActive(state, faction.id, targetCity.factionId)) {
+    return reject({ code: "anti-hegemony-contract-unavailable", reason: "relationship" });
   }
   const coercionRestraint = coercionHostilityError(state, faction.id, targetCity.factionId);
   if (coercionRestraint !== null) return reject(coercionRestraint);

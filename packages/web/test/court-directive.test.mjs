@@ -96,7 +96,8 @@ test("advisor multi-choice decisions accept only stable legal options and replay
 });
 
 function playFourMonths(scenario, faction, seed, directive) {
-  const created = manager.createSession(scenario, seed, faction, undefined, { annexationRulesVersion: 0 });
+  const created = manager.createSession(scenario, seed, faction, undefined,
+    { annexationRulesVersion: 0, antiHegemonyRulesVersion: 0 });
   assert.equal(created.ok, true, created.error);
   const { sessionId, state: initial } = created.value;
   assert.equal(manager.applyCommand(sessionId, setDirective(directive)).value.outcome.ok, true);
