@@ -90,7 +90,7 @@ const report = {
   formatVersion: 1,
   title: "P4-4A observation-based intelligence audit",
   applicationVersion: await (await import("node:fs/promises")).readFile("VERSION", "utf8").then((version) => version.trim()),
-  cli: `node scripts/audit-p4a-intelligence.mjs --seed-start=${seedStart} --seed-count=${seedCount} --months=${monthCount}${values["verify-replay"] ? " --verify-replay" : ""}`,
+  cli: `npm run audit:p4a-intelligence -- --seed-start=${seedStart} --seed-count=${seedCount} --months=${monthCount}${values["verify-replay"] ? " --verify-replay" : ""} --output=${output}`,
   cases: cases.map(({ id, scenarioId, playerFactionId }) => ({ id, scenarioId, playerFactionId })),
   seeds: Array.from({ length: seedCount }, (_, index) => seedStart + index),
   predictionHorizonMonths: 3,
