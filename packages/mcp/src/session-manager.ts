@@ -7,9 +7,11 @@ import { readCampaignCatalog } from "../../data/src/catalog-node.js";
 import { createInitialState } from "../../core/src/state.js";
 import { previewSupportRequest as previewCoreSupportRequest } from "../../core/src/support-contracts.js";
 import { beginMonthClose, nextMonthCommand, nextOpponentBattleCommand, nextPlayerBattleCommand, nextRequestedAutoBattleCommand, type AiPolicy, type MonthProgress } from "../../core/src/automation.js";
-import { estimatePrisonerRecruitChance, listLegalCommands as getLegalCommands, stepGame } from "../../core/src/game.js";
+import { estimatePrisonerRecruitChance, listLegalCommands as getLegalCommands, previewPlantInfiltration,
+  stepGame } from "../../core/src/game.js";
 import type {
   CampaignDifficulty,
+  CityId,
   FactionId,
   GameCommand,
   DomainEvent,
@@ -83,7 +85,7 @@ export class GameSessionManager {
     seed: number,
     activeFactionId?: string,
     difficulty?: CampaignDifficulty,
-    options: { readonly annexationRulesVersion?: 0 | 1; readonly antiHegemonyRulesVersion?: 0 | 1; readonly intelligenceRulesVersion?: 0 | 1; readonly councilRulesVersion?: 0 | 1; readonly intrigueRulesVersion?: 0 | 1 } = {},
+    options: { readonly annexationRulesVersion?: 0 | 1; readonly antiHegemonyRulesVersion?: 0 | 1; readonly intelligenceRulesVersion?: 0 | 1; readonly councilRulesVersion?: 0 | 1; readonly intrigueRulesVersion?: 0 | 1; readonly infiltrationRulesVersion?: 0 | 1 } = {},
   ): ServiceResult<{ readonly sessionId: string; readonly state: GameState; readonly scenarioDigest: string }> {
     const asset = this.catalog.get(scenarioId);
     if (asset === undefined) {
@@ -102,7 +104,8 @@ export class GameSessionManager {
     const state = createInitialState(asset.scenario, factionId, difficulty, undefined, true, 4, 1,
       realm ? 1 : 0, realm ? 1 : 0, options.annexationRulesVersion ?? (realm ? 1 : 0),
       options.antiHegemonyRulesVersion ?? (realm ? 1 : 0), options.intelligenceRulesVersion ?? (realm ? 1 : 0),
-      options.councilRulesVersion ?? (realm ? 1 : 0), options.intrigueRulesVersion ?? (realm ? 1 : 0));
+      options.councilRulesVersion ?? (realm ? 1 : 0), options.intrigueRulesVersion ?? (realm ? 1 : 0),
+      options.infiltrationRulesVersion ?? (realm ? 1 : 0));
     const rng = createRng(seed);
     const sessionId = `session-${this.nextSessionNumber++}`;
     const replay: SessionReplay = {
@@ -126,6 +129,7 @@ export class GameSessionManager {
       ...(state.intelligenceRulesVersion === 1 ? { intelligenceRulesVersion: 1 as const } : {}),
       ...(state.councilRulesVersion === 1 ? { councilRulesVersion: 1 as const } : {}),
       ...(state.intrigueRulesVersion === 1 ? { intrigueRulesVersion: 1 as const } : {}),
+      ...(state.infiltrationRulesVersion === 1 ? { infiltrationRulesVersion: 1 as const } : {}),
       strategicDecisionsRulesVersion: 1,
       recaptureMemoryRulesVersion: 1,
       battlefieldRulesVersion: 3,
@@ -145,14 +149,14 @@ export class GameSessionManager {
       replay,
       monthProgress: null,
     });
-    return { ok: true, value: { sessionId, state, scenarioDigest: asset.digest } };
+    return { ok: true, value: { sessionId, state: visibleStateForPlayer(state), scenarioDigest: asset.digest } };
   }
 
   public getGameState(sessionId: string): ServiceResult<GameState> {
     const session = this.sessions.get(sessionId);
     return session === undefined
       ? { ok: false, error: `Unknown session '${sessionId}'.` }
-      : { ok: true, value: session.state };
+      : { ok: true, value: visibleStateForPlayer(session.state) };
   }
 
   public previewSupportRequest(sessionId: string, providerFactionId: string, gold: number, food: number, strategicTargetFactionId?: string) {
@@ -160,6 +164,12 @@ export class GameSessionManager {
     if (session === undefined) return { ok: false as const, error: `Unknown session '${sessionId}'.` };
     return { ok: true as const, value: previewCoreSupportRequest(session.state, session.state.activeFactionId,
       providerFactionId as FactionId, { gold, food }, strategicTargetFactionId as FactionId | undefined) };
+  }
+
+  public previewInfiltration(sessionId: string, targetCityId: string) {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined) return { ok: false as const, error: `Unknown session '${sessionId}'.` };
+    return { ok: true as const, value: previewPlantInfiltration(session.state, targetCityId as CityId) };
   }
 
   public listLegalCommands(sessionId: string, factionId: string): ServiceResult<readonly GameCommand[]> {
@@ -227,7 +237,7 @@ export class GameSessionManager {
     if (session.state.phase === "ended") return { ok: false, error: "The campaign has ended." };
     if (session.state.phase === "strategy") {
       if (command.type === "endTurn") {
-        return this.closeMonth(session, "auto", options.manualPlayerDefense, command.delegateRemaining);
+        return publicAppliedResult(this.closeMonth(session, "auto", options.manualPlayerDefense, command.delegateRemaining));
       }
       if (session.monthProgress !== null && command.type !== "advisorDecision" && command.type !== "resolvePrisoner") {
         return { ok: false, error: "Resume month close before issuing strategy commands." };
@@ -237,13 +247,13 @@ export class GameSessionManager {
     const applied = this.recordCommand(session, command);
     if (command.type === "advisorDecision" && applied.outcome.ok && session.monthProgress !== null) {
       const continued = this.closeMonth(session, session.monthProgress.aiPolicy);
-      if (continued.ok) return { ok: true, value: { ...applied, state: session.state, events: [...applied.events, ...continued.value.events] } };
+      if (continued.ok) return { ok: true, value: publicApplied({ ...applied, state: session.state, events: [...applied.events, ...continued.value.events] }) };
       if (session.state.phase !== "battle" && session.state.pendingDecision == null) return continued;
-      return { ok: true, value: { ...applied, state: session.state } };
+      return { ok: true, value: publicApplied({ ...applied, state: session.state }) };
     }
     const autoSelected = command.type === "delegateBattle" || (command.type === "setBattleControl" && command.control === "automatic");
     if (!applied.outcome.ok || (!autoSelected && !options.playerBattleAutomation && session.monthProgress?.defensePolicy !== "player")) {
-      return { ok: true, value: applied };
+      return { ok: true, value: publicApplied(applied) };
     }
     const events = [...applied.events];
     for (let next = this.nextTacticalCommand(session); next !== null; next = this.nextTacticalCommand(session)) {
@@ -256,7 +266,7 @@ export class GameSessionManager {
       if (!closed.ok) return closed;
       events.push(...closed.value.events);
     }
-    return { ok: true, value: { ...applied, state: session.state, events } };
+    return { ok: true, value: publicApplied({ ...applied, state: session.state, events }) };
   }
 
   private nextTacticalCommand(session: GameSession): GameCommand | null {
@@ -336,7 +346,7 @@ export class GameSessionManager {
     const current = this.sessions.get(sessionId)!;
     return {
       ok: true,
-      value: { turnsAdvanced, state: current.state, replay: copyReplay(current.replay) },
+      value: { turnsAdvanced, state: visibleStateForPlayer(current.state), replay: copyReplay(current.replay) },
     };
   }
 
@@ -382,7 +392,7 @@ export class GameSessionManager {
       replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
       replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0,
       replay.annexationRulesVersion ?? 0, replay.antiHegemonyRulesVersion ?? 0, replay.intelligenceRulesVersion ?? 0,
-      replay.councilRulesVersion ?? 0, replay.intrigueRulesVersion ?? 0);
+      replay.councilRulesVersion ?? 0, replay.intrigueRulesVersion ?? 0, replay.infiltrationRulesVersion ?? 0);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -452,6 +462,36 @@ function copyReplay(replay: ReplayDocument): ReplayDocument {
   return { ...replay, commands: [...replay.commands], domainEvents: [...replay.domainEvents], snapshots: [...replay.snapshots] };
 }
 
+export function visibleStateForPlayer(state: GameState): GameState {
+  if (state.infiltrationOperations === undefined && state.infiltrationCooldowns === undefined) return state;
+  return {
+    ...state,
+    ...(state.infiltrationOperations === undefined ? {} : {
+      infiltrationOperations: state.infiltrationOperations.filter((operation) =>
+        operation.infiltratorFactionId === state.playerFactionId),
+    }),
+    ...(state.infiltrationCooldowns === undefined ? {} : {
+      infiltrationCooldowns: state.infiltrationCooldowns.filter((cooldown) =>
+        cooldown.infiltratorFactionId === state.playerFactionId),
+    }),
+  };
+}
+
+export function eventsVisibleToPlayer(events: readonly DomainEvent[], state: GameState): readonly DomainEvent[] {
+  return events.filter((event) => event.type !== "infiltrationResolved"
+    || event.initiatorFactionId === state.playerFactionId
+    || (event.outcome === "exposed" && state.cities[event.targetCityId]?.factionId === state.playerFactionId));
+}
+
+function publicApplied(applied: AppliedCommand): AppliedCommand {
+  const state = visibleStateForPlayer(applied.state);
+  return { ...applied, state, events: eventsVisibleToPlayer(applied.events, state) };
+}
+
+function publicAppliedResult(result: ServiceResult<AppliedCommand>): ServiceResult<AppliedCommand> {
+  return result.ok ? { ...result, value: publicApplied(result.value) } : result;
+}
+
 export type ReplayAuditResult =
   | { readonly matches: true; readonly commandsReplayed: number; readonly finalState: GameState; readonly finalRng: RngState }
   | { readonly matches: false; readonly mismatch: Readonly<Record<string, unknown>> };
@@ -497,6 +537,7 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("sowDiscord"), debtorFactionId: z.string().min(1), creditorFactionId: z.string().min(1) }),
+  z.object({ type: z.literal("plantInfiltration"), targetCityId: z.string().min(1) }),
   z.object({ type: z.literal("requestSupport"), requestId: z.string().min(1).max(128), providerFactionId: z.string().min(1), gold: z.number().int().min(0), food: z.number().int().min(0), strategicTargetFactionId: z.string().min(1).optional() }),
   z.object({ type: z.literal("respondSupport"), requestId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) }),
   z.object({ type: z.literal("fulfillSupport"), requestId: z.string().min(1).max(128) }),
@@ -562,6 +603,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("moveGeneral"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1) }),
   z.object({ type: z.literal("declareHostility"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("sowDiscord"), debtorFactionId: z.string().min(1), creditorFactionId: z.string().min(1) }),
+  z.object({ type: z.literal("plantInfiltration"), targetCityId: z.string().min(1) }),
   z.object({ type: z.literal("setCitiesDelegation"), cityIds: z.array(z.string().min(1)).min(1).max(40), policy: z.enum(["economy", "military", "balanced"]).nullable() }),
   z.object({ type: z.literal("developCity"), cityId: z.string().min(1) }),
   z.object({ type: z.literal("improveCityCommerce"), cityId: z.string().min(1) }),
@@ -617,6 +659,7 @@ const replaySchema = z.object({
   intelligenceRulesVersion: z.literal(1).optional(),
   councilRulesVersion: z.literal(1).optional(),
   intrigueRulesVersion: z.literal(1).optional(),
+  infiltrationRulesVersion: z.literal(1).optional(),
   realmEconomyRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
   recaptureMemoryRulesVersion: z.literal(1).optional(),

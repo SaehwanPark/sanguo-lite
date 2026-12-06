@@ -108,6 +108,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
       "list_legal_commands",
       "list_prisoners",
       "list_scenarios",
+      "preview_infiltration",
       "preview_support_request",
     ]);
 
@@ -238,6 +239,16 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     const supportSession = await callTool(client, "create_session", {
       scenarioId: "scen_red_cliffs_realm_208", seed: 1_421, activeFactionId: "fac_liu_bei",
     });
+    const infiltrationSession = await callTool(client, "create_session", {
+      scenarioId: "scen_red_cliffs_realm_208", seed: 1_423, activeFactionId: "fac_cao",
+    });
+    assert.equal(infiltrationSession.value.state.infiltrationRulesVersion, 1);
+    const infiltrationPreview = await callTool(client, "preview_infiltration", {
+      sessionId: infiltrationSession.value.sessionId, targetCityId: "city_jiangxia",
+    });
+    assert.equal(infiltrationPreview.value.available, false);
+    assert.equal(infiltrationPreview.value.error.code, "infiltration-unavailable");
+
     const supportPreview = await callTool(client, "preview_support_request", {
       sessionId: supportSession.value.sessionId, providerFactionId: "fac_sun_quan", gold: 200, food: 2_000,
       strategicTargetFactionId: "fac_cao",

@@ -59,6 +59,7 @@ const gameCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("negotiate"), targetFactionId: z.string().min(1), objective: z.enum(["alliance", "truce"]) }),
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("sowDiscord"), debtorFactionId: z.string().min(1), creditorFactionId: z.string().min(1) }),
+  z.object({ type: z.literal("plantInfiltration"), targetCityId: z.string().min(1) }),
   requestSupportCommandSchema, respondSupportCommandSchema, fulfillSupportCommandSchema, cancelSupportCommandSchema,
   requestCooperationCommandSchema, respondCooperationCommandSchema, cancelCooperationCommandSchema,
   requestCoercionCommandSchema, respondCoercionCommandSchema, requestAnnexationCommandSchema, respondAnnexationCommandSchema,
@@ -122,6 +123,15 @@ function createGameServer(manager: GameSessionManager): McpServer {
     async ({ sessionId, providerFactionId, gold, food, strategicTargetFactionId }) => serviceResult(
       manager.previewSupportRequest(sessionId, providerFactionId, gold, food, strategicTargetFactionId),
     ),
+  );
+
+  server.registerTool(
+    "preview_infiltration",
+    {
+      description: "Check the visible vulnerability, success and exposure chances, cost, and expiry of a city infiltration attempt.",
+      inputSchema: z.object({ sessionId: z.string().min(1), targetCityId: z.string().min(1) }),
+    },
+    async ({ sessionId, targetCityId }) => serviceResult(manager.previewInfiltration(sessionId, targetCityId)),
   );
 
   server.registerTool(

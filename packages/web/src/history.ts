@@ -139,13 +139,20 @@ function involvesFaction(event: DomainEvent, factionId: FactionId, before?: Game
   if ("inviteeFactionId" in event && event.inviteeFactionId === factionId) return true;
   if ("leaderFactionId" in event && event.leaderFactionId === factionId) return true;
   if ("requiredFactionIds" in event && event.requiredFactionIds.includes(factionId)) return true;
-  if ("attackerFactionId" in event && (event.attackerFactionId === factionId || event.defenderFactionId === factionId)) return true;
+  if (event.type === "infiltrationEffectApplied"
+    && (event.attackerFactionId === factionId || before?.cities[event.targetCityId]?.factionId === factionId)) return true;
+  if ("attackerFactionId" in event && "defenderFactionId" in event
+    && (event.attackerFactionId === factionId || event.defenderFactionId === factionId)) return true;
   if ("winnerFactionId" in event && event.winnerFactionId === factionId) return true;
   if (event.type === "battleResolved" && event.loserFactionId === factionId) return true;
   if ("newFactionId" in event && (event.newFactionId === factionId || event.previousFactionId === factionId)) return true;
   if ("factionA" in event && (event.factionA === factionId || event.factionB === factionId)) return true;
   if (("requesterFactionId" in event && event.requesterFactionId === factionId)
     || ("providerFactionId" in event && event.providerFactionId === factionId)) return true;
+  if (event.type === "infiltrationResolved") {
+    return event.initiatorFactionId === factionId
+      || (event.outcome === "exposed" && before?.cities[event.targetCityId]?.factionId === factionId);
+  }
   return "cityId" in event && event.cityId != null
     && (before?.cities[event.cityId]?.factionId === factionId || after?.cities[event.cityId]?.factionId === factionId);
 }
@@ -400,6 +407,20 @@ export function summarizeDomainEvent(
     if (event.outcome === "alliance-weakened") return `${pair} 동맹이 중립으로 약화 · ${source}의 이간 · 근거 채무 ${formatNumber(event.netSupportDebt)}`;
     if (event.outcome === "exposed") return `${source}의 이간이 발각됨 · 금 -${formatNumber(event.goldSpent)} · 신뢰도 -${event.reputationCost}`;
     return `${source}의 이간 공작 실패 · 금 -${formatNumber(event.goldSpent)}`;
+  }
+  if (event.type === "infiltrationResolved") {
+    const city = cityName(event.targetCityId);
+    const source = event.initiatorFactionId === undefined ? "출처 미상" : factionName(event.initiatorFactionId);
+    if (event.outcome === "planted") {
+      return `${city} 내응 작전 준비 · ${formatAbsoluteMonth(event.expiresAtMonth ?? 0)}까지 · 성공 ${event.successChance}% · 금 -${formatNumber(event.goldSpent)}`;
+    }
+    if (event.outcome === "exposed") {
+      return `${city} 내응 공작 발각 · ${source} · 금 -${formatNumber(event.goldSpent)} · 신뢰도 -${event.reputationCost}`;
+    }
+    return `${city} 내응 공작 실패 · 금 -${formatNumber(event.goldSpent)}`;
+  }
+  if (event.type === "infiltrationEffectApplied") {
+    return `${cityName(event.targetCityId)} · 성내 내응으로 방어 초기 사기 -${event.defenderMoraleLoss}`;
   }
   if (event.type === "supportAccepted") return `${factionName(event.providerFactionId)} · 지원 요청 수락`;
   if (event.type === "supportRejected") {
