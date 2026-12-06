@@ -36,6 +36,9 @@ import {
   estimateMarchFoodCost,
   estimateCityImprovementIncomeChange,
   previewNegotiation,
+  estimatePublicFactionPower,
+  publicFactionPowerRatio,
+  previewCoercionOffer,
   estimateGeneralRecruitmentSuccessChance,
   estimateGeneralSearchSuccessChance,
   estimatePrisonerRecruitChance,
@@ -271,6 +274,8 @@ function labelForCommand(command: GameCommand, state?: GameState): string {
     case "requestCooperation": return "합공 요청";
     case "respondCooperation": return command.response === "accept" ? "합공 수락" : "합공 거절";
     case "cancelCooperation": return "합공 약속 취소";
+    case "requestCoercion": return "위압 종속 제안";
+    case "respondCoercion": return command.response === "accept" ? "위압 요구 수락" : "위압 요구 거절";
     case "march": return "출진";
     case "moveBattleUnit": return "부대 이동";
     case "waitBattleUnit": return "부대 대기";
@@ -311,6 +316,11 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     cooperationFulfilled: "합공 이행",
     cooperationExpired: "합공 만료",
     cooperationCancelled: "합공 취소",
+    coercionOffered: "위압 요구",
+    coercionAccepted: "조건부 불가침 성립",
+    coercionRejected: "위압 요구 거절",
+    coercionExpired: "위압 협약 만료",
+    coercionCancelled: "위압 협약 취소",
     battleDelegated: "전투 위임",
     battleDeploymentConfirmed: "편성 확정",
     cityDevelopmentImproved: "개발 완료",
@@ -2148,6 +2158,22 @@ function supportRequestUnavailableLabel(error: DomainError | undefined): string 
   }
 }
 
+function coercionUnavailableLabel(error: DomainError | undefined): string {
+  if (error?.code !== "coercion-offer-unavailable") return "현재 위압 요구를 만들 수 없습니다.";
+  switch (error.reason) {
+    case "phase": return "우리 세력이 행동하는 달에 요구할 수 있습니다.";
+    case "faction": return "두 세력이 모두 생존해야 합니다.";
+    case "rules": return "이 저장 기록에는 비대칭 외교 규칙이 없습니다.";
+    case "relationship": return "동맹 중이거나 기존 휴전 기간인 세력에는 제안할 수 없습니다.";
+    case "power": return `공개 국력 차가 ${MODELING_CONFIG.diplomacy.coercion.minimumPowerRatio}~${MODELING_CONFIG.diplomacy.coercion.maximumPowerRatio}배 범위를 벗어났습니다.`;
+    case "offer-id": return "요구 식별자를 만들지 못했습니다. 다시 시도하세요.";
+    case "active-offer": return "이 세력 쌍에 진행 중인 위압 요구가 있습니다.";
+    case "cooldown": return "이 세력 쌍의 위압 재요구 대기 기간입니다.";
+    case "diplomacy-action": return "이번 달 외교 행동을 이미 사용했거나 본거지 행동력이 부족합니다.";
+    case "response-expired": return "응답 기한이 지났습니다.";
+  }
+}
+
 function newSupportRequestId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `support-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
@@ -2204,6 +2230,17 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
     || (operation.providerFactionId === state.playerFactionId && operation.requesterFactionId === targetFactionId))
     .sort((left, right) => right.requestedAtMonth - left.requestedAtMonth || right.operationId.localeCompare(left.operationId));
   const activeCooperationOperations = cooperationOperations.filter((operation) => operation.status === "pending" || operation.status === "accepted");
+  const coercionOffers = (state.coercionOffers ?? []).filter((offer) =>
+    (offer.proposerFactionId === state.playerFactionId && offer.targetFactionId === targetFactionId)
+    || (offer.targetFactionId === state.playerFactionId && offer.proposerFactionId === targetFactionId))
+    .sort((left, right) => right.requestedAtMonth - left.requestedAtMonth || right.offerId.localeCompare(left.offerId));
+  const activeCoercionOffers = coercionOffers.filter((offer) => offer.status === "pending" || offer.status === "accepted");
+  const coercionPreviewState = state.activeFactionId === state.playerFactionId ? state : { ...state, activeFactionId: state.playerFactionId };
+  const coercionPreview = previewCoercionOffer(coercionPreviewState, state.playerFactionId, targetFactionId);
+  const playerPowerEstimate = estimatePublicFactionPower(state, state.playerFactionId);
+  const targetPowerEstimate = estimatePublicFactionPower(state, targetFactionId);
+  const coercionPowerRatio = publicFactionPowerRatio(state, state.playerFactionId, targetFactionId);
+  const requestCoercionCommand = legal.find((command) => command.type === "requestCoercion" && command.targetFactionId === targetFactionId);
   const owedToTarget = target === undefined ? 0 : supportDebtBetween(state, state.playerFactionId, target.id);
   const owedByTarget = target === undefined ? 0 : supportDebtBetween(state, target.id, state.playerFactionId);
   const diplomacyUsed = player?.diplomacyUsedThisTurn ?? true;
@@ -2370,6 +2407,44 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
           최근 협약: {cooperationOperations[0]!.status === "fulfilled" ? "별도 전선 출진 이행" : cooperationOperations[0]!.status === "rejected" ? "거절"
             : cooperationOperations[0]!.status === "expired" ? "기한 만료" : "취소"}
           {cooperationOperations[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(cooperationOperations[0]!.closedAtMonth)}`}
+        </p>}
+      </section>}
+      {state.coercionRulesVersion === 1 && (status !== "allied" || coercionOffers.length > 0) && <section className="support-contract-panel coercion-panel" aria-label="위압 종속 협약" data-testid="coercion-panel">
+        <div className="subsection-heading"><span>위압 종속</span><small>제안 국력 차 {MODELING_CONFIG.diplomacy.coercion.minimumPowerRatio}~{MODELING_CONFIG.diplomacy.coercion.maximumPowerRatio}배 · 1회 조공 · 기간제 불가침</small></div>
+        <p className="support-contract-guidance">국력 근사는 병력·상업과 개발·도시 수·보급을 공개 지도 정보로 정규화합니다. 수락하면 대상 세력이 금 {MODELING_CONFIG.diplomacy.coercion.tributeGold}을 한 번 지급하고, 양측은 {MODELING_CONFIG.diplomacy.coercion.agreementDurationMonths}개월 동안 서로에게 선전포고하거나 출진할 수 없습니다. 반복 지급은 없습니다.</p>
+        <div className="coercion-power-comparison" data-testid="coercion-power-estimate">
+          <span>{player?.name ?? "우리 세력"} <strong>{playerPowerEstimate.score}/100</strong></span>
+          <span>{target?.name ?? "상대 세력"} <strong>{targetPowerEstimate.score}/100</strong></span>
+          <span>비율 <strong>{coercionPowerRatio.toFixed(1)}배</strong></span>
+          <small>병력 {Math.round(playerPowerEstimate.troops * 100)} / {Math.round(targetPowerEstimate.troops * 100)} · 경제 {Math.round(playerPowerEstimate.economy * 100)} / {Math.round(targetPowerEstimate.economy * 100)} · 도시 {Math.round(playerPowerEstimate.cities * 100)} / {Math.round(targetPowerEstimate.cities * 100)} · 보급 {Math.round(playerPowerEstimate.supply * 100)} / {Math.round(targetPowerEstimate.supply * 100)}</small>
+        </div>
+        {delegation === null && activeCoercionOffers.length === 0 && status !== "allied" && <div className="coercion-actions">
+          {coercionPreview.available && requestCoercionCommand !== undefined
+            ? <button className="secondary-button" type="button" onClick={() => apply(requestCoercionCommand)} data-testid="request-coercion" data-state="ready">
+              <strong>조공·불가침 요구</strong><small>외교 행동 1회 · {formatAbsoluteMonth(coercionPreview.responseDueMonth ?? 0)}까지 응답</small></button>
+            : <p className="muted-note" data-testid="coercion-unavailable">{coercionUnavailableLabel(coercionPreview.error)}</p>}
+        </div>}
+        {activeCoercionOffers.length > 0 && <ul className="support-contract-list coercion-list" data-testid="coercion-list">
+          {activeCoercionOffers.map((offer) => {
+            const isProposer = offer.proposerFactionId === state.playerFactionId;
+            const partner = isProposer ? offer.targetFactionId : offer.proposerFactionId;
+            const accept: GameCommand = { type: "respondCoercion", offerId: offer.offerId, response: "accept" };
+            const decline: GameCommand = { type: "respondCoercion", offerId: offer.offerId, response: "reject" };
+            return <li className="support-contract-row coercion-row" key={offer.offerId} data-offer-id={offer.offerId}>
+              <div><strong>{offer.status === "pending" ? (isProposer ? `요구 응답 대기 · ${state.factions[partner]?.name ?? "세력"}` : `요구 도착 · ${state.factions[partner]?.name ?? "세력"}`)
+                : `${state.factions[partner]?.name ?? "세력"}과 조건부 불가침`}</strong>
+                <span>국력 {offer.powerRatioAtOffer.toFixed(1)}배 · 조공 금 {formatNumber(offer.tributeGold)}</span>
+                <span>{offer.status === "pending" ? `${formatAbsoluteMonth(offer.responseDueMonth)}까지 응답` : `${formatAbsoluteMonth(offer.expiresAtMonth ?? offer.responseDueMonth)}까지 유효`}</span></div>
+              {offer.status === "pending" && !isProposer && <div className="support-contract-actions">
+                {commandIsAvailable(legal, accept) && <button className="secondary-button" type="button" onClick={() => apply(accept)} data-testid="accept-coercion">수락 · 조공 지급</button>}
+                {commandIsAvailable(legal, decline) && <button className="quiet-button small" type="button" onClick={() => apply(decline)} data-testid="reject-coercion">거절</button>}
+              </div>}
+            </li>;
+          })}
+        </ul>}
+        {activeCoercionOffers.length === 0 && coercionOffers.length > 0 && <p className="muted-note" data-testid="coercion-last-result">
+          최근 요구: {coercionOffers[0]!.status === "rejected" ? "거절" : coercionOffers[0]!.status === "expired" ? "만료" : "취소"}
+          {coercionOffers[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(coercionOffers[0]!.closedAtMonth)}`}
         </p>}
       </section>}
     </div>

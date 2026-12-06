@@ -7,6 +7,7 @@ import type { DiplomacyObjective, DomainError, DomainEvent, Faction, FactionId, 
 import { clamp } from "./numbers.js";
 import { pairKey, relationBetween } from "./relations.js";
 import { nextInt } from "./rng.js";
+import { isCoercionNonAggressionActive } from "./coercion-contracts.js";
 
 export const DIPLOMACY_COST = 200;
 const TRUCE_DURATION_MONTHS = 6;
@@ -205,6 +206,7 @@ export function canDeclareHostility(state: GameState, factionId: FactionId, targ
     pairKey(relation.factionA, relation.factionB) === pairKey(factionId, targetFactionId));
   return factionId !== targetFactionId && state.factions[factionId]?.capitalCityId != null
     && state.factions[targetFactionId]?.capitalCityId != null
+    && !isCoercionNonAggressionActive(state, factionId, targetFactionId)
     && (current === undefined || (current.status === "neutral" && current.expiresAtMonth === null));
 }
 

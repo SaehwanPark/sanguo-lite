@@ -172,6 +172,28 @@ export const MODELING_CONFIG = {
       antiHegemonAllianceBonus: 20,
       hegemonAlliancePenalty: -20,
     },
+    coercion: {
+      /** Initial hypothesis band: stronger factions may issue a demand only within this relative-power range. */
+      minimumPowerRatio: 2.5,
+      maximumPowerRatio: 4,
+      powerWeights: { troops: 0.35, economy: 0.25, cities: 0.25, supply: 0.15 },
+      tributeGold: 200,
+      offerExpiresAfterMonths: 2,
+      agreementDurationMonths: 6,
+      pairCooldownMonths: 6,
+      aiAcceptanceThreshold: 50,
+      aiPriorityBase: 44,
+      aiPriorityPerAcceptancePoint: 0.42,
+      acceptance: {
+        baseScore: 38,
+        powerRatioBonusPerPoint: 12,
+        isolationBonus: 14,
+        externalAlliancePenalty: 18,
+        acceptedSupportPenalty: 18,
+        proposerReputationPerPoint: 0.25,
+        preferenceScores: { expansion: -18, statusQuo: 8, legitimacy: 6, opportunism: 8 },
+      },
+    },
     reputation: {
       min: 0,
       max: 100,

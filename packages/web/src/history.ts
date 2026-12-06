@@ -276,6 +276,24 @@ export function summarizeDomainEvent(
   if (event.type === "allianceCancelled") {
     return `${factionName(event.factionId)} · ${factionName(event.targetFactionId)}과 동맹 해제 · 적대 관계 복귀 · 금 ${signed(-event.goldSpent)}`;
   }
+  if (event.type === "coercionOffered") {
+    return `${factionName(event.proposerFactionId)} → ${factionName(event.targetFactionId)} 위압 요구 · 국력 ${event.powerRatio.toFixed(1)}배 · 조공 금 ${formatNumber(event.tributeGold)} · ${formatAbsoluteMonth(event.responseDueMonth)}까지 응답`;
+  }
+  if (event.type === "coercionAccepted") {
+    return `${factionName(event.targetFactionId)} → ${factionName(event.proposerFactionId)} 조공 금 ${formatNumber(event.tributeGold)} · ${formatAbsoluteMonth(event.expiresAtMonth)}까지 상호 불가침`;
+  }
+  if (event.type === "coercionRejected") {
+    return `${factionName(event.targetFactionId)}이 ${factionName(event.proposerFactionId)}의 위압 요구를 거절했습니다.`;
+  }
+  if (event.type === "coercionExpired") {
+    return event.phase === "offer"
+      ? `위압 요구 만료 · ${factionName(event.proposerFactionId)} → ${factionName(event.targetFactionId)}`
+      : `조건부 불가침 만료 · ${factionName(event.proposerFactionId)} ↔ ${factionName(event.targetFactionId)}`;
+  }
+  if (event.type === "coercionCancelled") {
+    const reason = event.reason === "alliance-formed" ? "동맹 성립" : "세력 소멸";
+    return `위압 협약 종료 · ${reason} · ${factionName(event.proposerFactionId)} ↔ ${factionName(event.targetFactionId)}`;
+  }
   if (event.type === "supportRequested") {
     const requested = [event.gold > 0 ? `금 ${formatNumber(event.gold)}` : "", event.food > 0 ? `군량 ${formatNumber(event.food)}` : ""]
       .filter(Boolean).join(" · ");

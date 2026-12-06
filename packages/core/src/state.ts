@@ -16,6 +16,7 @@ export function createInitialState(
   realmEconomyRulesVersion: 0 | 1 | 2 | 3 | 4 = 4,
   supportContractsRulesVersion: 0 | 1 = 1,
   cooperationRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
+  coercionRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
 ): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;
@@ -40,6 +41,7 @@ export function createInitialState(
     ...(useCourt && supplyEconomy ? { supplyEconomyRulesVersion: 1 as const } : {}),
     ...(supportContractsRulesVersion === 1 ? { supportContractsRulesVersion: 1 as const } : {}),
     ...(cooperationRulesVersion === 1 ? { cooperationRulesVersion: 1 as const, cooperationOperations: [] } : {}),
+    ...(coercionRulesVersion === 1 ? { coercionRulesVersion: 1 as const, coercionOffers: [] } : {}),
     ...(scenario.campaignRules.strategy === "realm" && realmEconomyRulesVersion !== 0 ? { realmEconomyRulesVersion } : {}),
     ...(supportsDifficulty ? { difficulty } : {}),
     year: scenario.startYear,

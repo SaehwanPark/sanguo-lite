@@ -324,6 +324,12 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .cooperation-request-form select { min-height: 36px; border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; background: var(--surface-raised); color: var(--ink); }
 .cooperation-row { grid-template-columns: minmax(0, 1fr) auto; }
 .cooperation-row > div:first-child { display: grid; gap: 3px; }
+.coercion-power-comparison { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 8px; padding: 8px; border: 1px solid rgba(205, 173, 112, .16); border-radius: 7px; background: rgba(205, 173, 112, .035); }
+.coercion-power-comparison > span { display: flex; justify-content: space-between; gap: 5px; color: #9eaaa3; font-size: var(--text-small); }
+.coercion-power-comparison strong { color: #e0d7c4; font: 600 var(--text-small) var(--mono); white-space: nowrap; }
+.coercion-power-comparison small { grid-column: 1 / -1; color: #88948f; font-size: var(--text-small); line-height: 1.35; overflow-wrap: anywhere; }
+.coercion-actions { display: grid; }
+.coercion-row { grid-template-columns: minmax(0, 1fr) auto; }
 .advisor-decision-choices.multi { max-height: min(52vh, 420px); overflow-y: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .advisor-decision-option { display: grid; gap: 8px; min-width: 0; }
 .advisor-decision-option > button { width: 100%; }

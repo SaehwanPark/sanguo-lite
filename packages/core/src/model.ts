@@ -206,6 +206,26 @@ export interface CooperationOperation {
   readonly closeReason?: "requester-cancelled" | "rejected" | "expired" | "relationship-lost" | "faction-eliminated";
 }
 
+export type CoercionOfferStatus = "pending" | "accepted" | "rejected" | "expired" | "cancelled";
+
+/** A one-time tribute paired with a time-limited bilateral non-aggression promise. */
+export interface CoercionOffer {
+  readonly offerId: string;
+  readonly proposerFactionId: FactionId;
+  readonly targetFactionId: FactionId;
+  readonly powerRatioAtOffer: number;
+  readonly tributeGold: number;
+  readonly requestedAtMonth: number;
+  readonly responseDueMonth: number;
+  readonly status: CoercionOfferStatus;
+  readonly acceptedAtMonth?: number;
+  readonly expiresAtMonth?: number;
+  /** A hostile relation is restored at expiry only if the pair is still neutral. */
+  readonly restoreHostilityAtExpiry?: boolean;
+  readonly closedAtMonth?: number;
+  readonly closeReason?: "rejected" | "offer-expired" | "agreement-expired" | "faction-eliminated" | "alliance-formed";
+}
+
 export interface SupportContract {
   readonly requestId: string;
   readonly requesterFactionId: FactionId;
@@ -479,6 +499,8 @@ export interface GameState {
   readonly supportContractsRulesVersion?: 1;
   /** Absent in old saves; 1 enables time-bounded cooperative operations. */
   readonly cooperationRulesVersion?: 1;
+  /** Absent in old saves; 1 enables asymmetrical diplomacy contracts. */
+  readonly coercionRulesVersion?: 1;
   /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade, 4 city specialization; absent means historical behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
@@ -499,6 +521,7 @@ export interface GameState {
   readonly supportContracts?: readonly SupportContract[];
   readonly supportDebts?: readonly SupportDebt[];
   readonly cooperationOperations?: readonly CooperationOperation[];
+  readonly coercionOffers?: readonly CoercionOffer[];
   readonly traits: readonly Trait[];
   readonly events: readonly GameEvent[];
   readonly cityEvents?: CityEventTable;
@@ -561,6 +584,8 @@ export type GameCommand =
   | { readonly type: "requestCooperation"; readonly operationId: string; readonly providerFactionId: FactionId; readonly targetFactionId: FactionId; readonly requesterTargetCityId: CityId }
   | { readonly type: "respondCooperation"; readonly operationId: string; readonly response: "accept" | "reject" }
   | { readonly type: "cancelCooperation"; readonly operationId: string }
+  | { readonly type: "requestCoercion"; readonly offerId: string; readonly targetFactionId: FactionId }
+  | { readonly type: "respondCoercion"; readonly offerId: string; readonly response: "accept" | "reject" }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[]; readonly reinforcements?: readonly TroopContribution[] }
   | { readonly type: "moveBattleUnit"; readonly generalId: GeneralId; readonly destination: HexCoordinate }
   | { readonly type: "waitBattleUnit"; readonly generalId: GeneralId }
@@ -601,6 +626,8 @@ export type FactionActionCommand =
   | { readonly type: "requestCooperation"; readonly operationId: string; readonly providerFactionId: FactionId; readonly targetFactionId: FactionId; readonly requesterTargetCityId: CityId }
   | { readonly type: "respondCooperation"; readonly operationId: string; readonly response: "accept" | "reject" }
   | { readonly type: "cancelCooperation"; readonly operationId: string }
+  | { readonly type: "requestCoercion"; readonly offerId: string; readonly targetFactionId: FactionId }
+  | { readonly type: "respondCoercion"; readonly offerId: string; readonly response: "accept" | "reject" }
   | { readonly type: "march"; readonly sourceCityId: CityId; readonly targetCityId: CityId; readonly generalId: GeneralId; readonly troops: number; readonly wings?: readonly BattleAssignment[]; readonly reinforcements?: readonly TroopContribution[] };
 
 export type DomainError =
@@ -676,7 +703,12 @@ export type DomainError =
   | { readonly code: "cooperation-request-unavailable"; readonly reason: "phase" | "faction" | "relationship" | "front" | "operation-id" | "active-operation" | "diplomacy-action" | "rules" }
   | { readonly code: "cooperation-operation-unavailable"; readonly operationId: string }
   | { readonly code: "cooperation-operation-state"; readonly operationId: string; readonly status: CooperationOperationStatus }
-  | { readonly code: "cooperation-operation-id-conflict"; readonly operationId: string };
+  | { readonly code: "cooperation-operation-id-conflict"; readonly operationId: string }
+  | { readonly code: "coercion-offer-unavailable"; readonly reason: "phase" | "faction" | "relationship" | "power" | "offer-id" | "active-offer" | "cooldown" | "diplomacy-action" | "rules" | "response-expired" }
+  | { readonly code: "coercion-offer-id-conflict"; readonly offerId: string }
+  | { readonly code: "coercion-offer-state"; readonly offerId: string; readonly status: CoercionOfferStatus }
+  | { readonly code: "coercion-transfer-unaffordable"; readonly offerId: string; readonly required: number; readonly available: number }
+  | { readonly code: "coercion-hostility-restrained"; readonly targetFactionId: FactionId; readonly untilMonth: number };
 
 
 export type DomainEvent =
@@ -703,6 +735,11 @@ export type DomainEvent =
   | { readonly type: "cooperationFulfilled"; readonly operationId: string; readonly requesterFactionId: FactionId; readonly providerFactionId: FactionId; readonly targetFactionId: FactionId; readonly requesterBattleId: BattleId; readonly providerBattleId: BattleId }
   | { readonly type: "cooperationExpired"; readonly operationId: string; readonly requesterFactionId: FactionId; readonly providerFactionId: FactionId; readonly missingFactionIds: readonly FactionId[] }
   | { readonly type: "cooperationCancelled"; readonly operationId: string; readonly requesterFactionId: FactionId; readonly providerFactionId: FactionId; readonly reason: "requester-cancelled" | "relationship-lost" | "faction-eliminated" }
+  | { readonly type: "coercionOffered"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly powerRatio: number; readonly tributeGold: number; readonly responseDueMonth: number }
+  | { readonly type: "coercionAccepted"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly tributeGold: number; readonly expiresAtMonth: number }
+  | { readonly type: "coercionRejected"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId }
+  | { readonly type: "coercionExpired"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly phase: "offer" | "agreement" }
+  | { readonly type: "coercionCancelled"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly reason: "faction-eliminated" | "alliance-formed" }
   | { readonly type: "capitalRelocated"; readonly factionId: FactionId; readonly previousCityId: CityId; readonly cityId: CityId }
   | { readonly type: "factionEliminated"; readonly factionId: FactionId; readonly cityId: CityId }
   | {
