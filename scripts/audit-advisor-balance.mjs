@@ -24,6 +24,13 @@ import {
 import { createRng } from "../dist/packages/core/src/rng.js";
 import { createInitialState } from "../dist/packages/core/src/state.js";
 import { readCampaignCatalog } from "../dist/packages/data/src/catalog-node.js";
+import {
+  buildSimulationSnapshot,
+  longestTerritorialStagnation,
+  resolveFinalSnapshotTurn,
+  selectComparisonSnapshot,
+  upsertSimulationSnapshot,
+} from "./lib/audit-snapshot.mjs";
 
 const SCENARIO_ID = "scen_guandu_realm_200";
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -99,10 +106,11 @@ for (const [cell, targets] of Object.entries(TARGET_BANDS)) {
   }
 }
 
-if (isMainThread) {
-  await runMain();
-} else {
+const isDirectRun = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (!isMainThread) {
   await runWorker();
+} else if (isDirectRun) {
+  await runMain();
 }
 
 async function runMain() {
@@ -427,7 +435,7 @@ function runSingleSimulation(baseScenario, job, config) {
   }
 }
 
-function executeSingleSimulation(baseScenario, job, config) {
+export function executeSingleSimulation(baseScenario, job, config) {
   const { scenario, advisorId } = withAuditAdvisor(baseScenario, job.factionId, job.intellect, job.advisorStyle ?? "balanced");
   let state = createInitialState(scenario, job.factionId, job.difficulty, config);
   let rng = createRng(job.seed);
@@ -495,37 +503,21 @@ function executeSingleSimulation(baseScenario, job, config) {
     return result;
   };
 
-  function appendSnapshot(turn) {
-    const faction = state.factions[job.factionId];
-    const owned = Object.values(state.cities).filter((city) => city.factionId === job.factionId);
-    const averageMorale = owned.length === 0 ? null : Number((owned.reduce((sum, city) => sum + city.morale, 0) / owned.length).toFixed(2));
-    const relationshipCounts = {};
-    for (const relation of state.diplomacy) {
-      if (relation.factionA !== job.factionId && relation.factionB !== job.factionId) continue;
-      relationshipCounts[relation.status] = (relationshipCounts[relation.status] ?? 0) + 1;
-    }
-    snapshots.push({
+  function appendSnapshot(turn, endedMidMonth = false) {
+    upsertSimulationSnapshot(snapshots, buildSimulationSnapshot({
       turn,
-      year: state.year,
-      month: state.month,
-      outcome: state.campaignOutcome?.result ?? "ongoing",
-      cityCount: owned.length,
-      troops: owned.reduce((sum, city) => sum + city.troops, 0),
-      gold: faction?.gold ?? 0,
-      food: faction?.food ?? 0,
-      averageMorale,
-      actionPoints: owned.reduce((sum, city) => sum + (city.actionPoints ?? 0), 0),
-      delegatedCities: owned.filter((city) => city.delegationPolicy !== null).length,
+      state,
+      factionId: job.factionId,
+      endedMidMonth,
       playerCaptures,
       battlesResolved,
       battlesWon,
       commandCount: recordedCommands.length,
-      interventionCommandCounts: { ...interventionCommandCounts },
-      relationshipCounts,
-      monthEventCounts: { ...monthEventCounts },
-      commandCounts: { ...commandCounts },
-      domainEventCounts: { ...domainEventCounts },
-    });
+      interventionCommandCounts,
+      monthEventCounts,
+      commandCounts,
+      domainEventCounts,
+    }));
     for (const key of Object.keys(monthEventCounts)) delete monthEventCounts[key];
   }
 
@@ -593,7 +585,11 @@ function executeSingleSimulation(baseScenario, job, config) {
     }
   }
 
-  if (snapshots.at(-1)?.turn !== completedTurns) appendSnapshot(completedTurns);
+  const finalTurnInfo = resolveFinalSnapshotTurn(completedTurns, state, snapshots, recordedCommands.length);
+  const trailing = snapshots.at(-1);
+  if (trailing === undefined || trailing.turn !== finalTurnInfo.turn || trailing.commandCount !== recordedCommands.length) {
+    appendSnapshot(finalTurnInfo.turn, finalTurnInfo.endedMidMonth);
+  }
 
   let replayVerified = null;
   if (job.verifyReplay) {
@@ -616,11 +612,12 @@ function executeSingleSimulation(baseScenario, job, config) {
   const cityGrowth = finalCities / Math.max(1, startCities);
   const troopGrowth = finalTroops / Math.max(1, startTroops);
   const growthMultiple = outcome === "defeat" ? 0 : (cityGrowth + troopGrowth) / 2;
-  const comparison = snapshots.filter((snapshot) => snapshot.turn <= job.comparisonHorizon).at(-1) ?? snapshots[0];
+  const comparison = selectComparisonSnapshot(snapshots, job.comparisonHorizon);
   const comparisonCityGrowth = comparison.cityCount / Math.max(1, startCities);
   const comparisonTroopGrowth = comparison.troops / Math.max(1, startTroops);
   const comparisonGrowthMultiple = comparison.outcome === "defeat" ? 0 : (comparisonCityGrowth + comparisonTroopGrowth) / 2;
   const maxTerritorialStagnationMonths = longestTerritorialStagnation(snapshots.filter((snapshot) => snapshot.turn <= comparison.turn));
+  const finalTurn = snapshots.at(-1)?.turn ?? completedTurns;
 
   return {
     policy: job.policy,
@@ -631,11 +628,11 @@ function executeSingleSimulation(baseScenario, job, config) {
     advisorStyle: job.advisorStyle ?? "balanced",
     difficulty: job.difficulty,
     seed: job.seed,
-    turnsCompleted: completedTurns,
+    turnsCompleted: finalTurn,
     outcome,
     unified: outcome === "victory",
     survived: outcome !== "defeat",
-    unificationMonth: outcome === "victory" ? completedTurns : null,
+    unificationMonth: outcome === "victory" ? finalTurn : null,
     startCities,
     finalCities,
     startTroops,
@@ -824,20 +821,6 @@ function applyNaiveIntervention(factionId, apply, getState) {
       apply({ type: "setCityDelegation", cityId, policy: previousDelegation });
     }
   }
-}
-
-function longestTerritorialStagnation(snapshots) {
-  let current = 0;
-  let longest = 0;
-  for (let index = 1; index < snapshots.length; index += 1) {
-    if (snapshots[index].cityCount <= snapshots[index - 1].cityCount) {
-      current += snapshots[index].turn - snapshots[index - 1].turn;
-      longest = Math.max(longest, current);
-    } else {
-      current = 0;
-    }
-  }
-  return longest;
 }
 
 function summarizeLatency(values) {
