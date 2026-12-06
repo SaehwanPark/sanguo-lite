@@ -73,7 +73,19 @@ jobs:
           $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
           $profile = Join-Path $env:RUNNER_TEMP 'sanguo-edge'
           try {
-            Invoke-WebRequest 'http://127.0.0.1:4176/' -MaximumRetryCount 5 -RetryIntervalSec 1 | Out-Null
+            $serverReady = $false
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+              $server.Refresh()
+              if ($server.HasExited) { throw "Static web server exited with $($server.ExitCode) before becoming ready" }
+              try {
+                Invoke-WebRequest 'http://127.0.0.1:4176/' -TimeoutSec 2 -ErrorAction Stop | Out-Null
+                $serverReady = $true
+                break
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (-not $serverReady) { throw 'Static web server did not become ready within 10 seconds' }
             $browser = Start-Process $edge -ArgumentList @('--headless=new','--disable-background-networking','--remote-debugging-port=9224',"--user-data-dir=$profile",'http://127.0.0.1:4176/') -PassThru
             node scripts/smoke-cdp.mjs 9224
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
