@@ -517,8 +517,37 @@ export interface AdvisorDecisionOption {
 }
 
 export type PendingDecision =
-  | { readonly kind: "strategy"; readonly order: AdvisorDecisionOrder; readonly alternative?: AdvisorDecisionOrder; readonly choices?: readonly AdvisorDecisionOption[] }
+  | { readonly kind: "strategy"; readonly order: AdvisorDecisionOrder; readonly alternative?: AdvisorDecisionOrder; readonly choices?: readonly AdvisorDecisionOption[]; readonly agendaItemId?: string }
   | { readonly kind: "prisoners"; readonly cityId: CityId; readonly generalIds: readonly GeneralId[] };
+
+export type CouncilOpinionRole = "front-governor" | "rear-governor" | "advisor" | "high-intellect";
+
+export interface CouncilOpinion {
+  readonly generalId: GeneralId;
+  readonly role: CouncilOpinionRole;
+  readonly cityId?: CityId;
+  readonly optionId: string;
+  readonly stance: "recommend" | "caution";
+  readonly text: string;
+}
+
+export interface CouncilAgendaItem {
+  readonly id: string;
+  readonly kind: "intelligence-response" | "frontier-review" | "policy-review";
+  readonly title: string;
+  readonly context: string;
+  readonly openedAtMonth: number;
+  readonly expiresAtMonth: number;
+  readonly status: "open" | "resolved" | "ignored" | "expired";
+  readonly sourceReportId?: string;
+  readonly subjectFactionId?: FactionId;
+  readonly targetCityId?: CityId;
+  readonly confidence?: number;
+  readonly evidenceKind?: IntelligenceEvidenceKind;
+  readonly options: readonly AdvisorDecisionOption[];
+  readonly opinions: readonly CouncilOpinion[];
+  readonly advisorSummary: string;
+}
 
 export interface QuarterlyBriefing {
   readonly year: number;
@@ -529,6 +558,7 @@ export interface QuarterlyBriefing {
   readonly citiesTaken: number;
   readonly strengthChange: number;
   readonly intent: "reinforce" | "develop" | "expand";
+  readonly councilAgenda?: readonly CouncilAgendaItem[];
   readonly directiveReview?: CourtDirectivePeriod & { readonly observed: CourtDirectiveMetrics };
 }
 
@@ -555,6 +585,7 @@ export interface AdvisorQuarter {
   readonly trained: number;
   readonly newTroops: number;
   readonly citiesTaken: number;
+  readonly intelligenceReports?: readonly IntelligenceReport[];
   readonly directiveReview?: CourtDirectivePeriod;
 }
 
@@ -610,6 +641,8 @@ export interface GameState {
   readonly antiHegemonyRulesVersion?: 1;
   /** Absent from old saves; 1 enables observation-based intelligence reports. */
   readonly intelligenceRulesVersion?: 1;
+  /** Absent from old saves; 1 enables quarterly council agendas. */
+  readonly councilRulesVersion?: 1;
   /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade, 4 city specialization; absent means historical behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly difficulty?: CampaignDifficulty;
@@ -669,6 +702,7 @@ export type GameCommand =
   | { readonly type: "dismissAdvisor" }
   | { readonly type: "setCourtDirective"; readonly directive: CourtDirective | null }
   | { readonly type: "executeAdvisorOrder"; readonly order: AdvisorDecisionOrder }
+  | { readonly type: "proposeCourtAgendaDecision"; readonly agendaItemId: string }
   | { readonly type: "advisorDecision"; readonly choice: "approve" | "alternative" | "decline" | "release" | "invite" | "select" | "delegate"; readonly optionId?: string }
   | { readonly type: "proposeAdvisorDecision"; readonly order: AdvisorDecisionOrder; readonly alternative?: AdvisorDecisionOrder; readonly choices?: readonly AdvisorDecisionOption[] }
   | { readonly type: "delegateRemaining"; readonly policy: StrategyPolicy }
@@ -848,6 +882,7 @@ export type DomainEvent =
   | { readonly type: "courtDirectiveChanged"; readonly factionId: FactionId; readonly directive: CourtDirective | null }
   | { readonly type: "advisorDecisionProposed"; readonly factionId: FactionId; readonly decision: PendingDecision }
   | { readonly type: "advisorDecisionResolved"; readonly factionId: FactionId; readonly choice: Extract<GameCommand, { type: "advisorDecision" }>["choice"]; readonly optionId?: string }
+  | { readonly type: "advisorAgendaResolved"; readonly factionId: FactionId; readonly agendaItemId: string; readonly outcome: "resolved" | "ignored" | "expired"; readonly optionId?: string }
   | { readonly type: "quarterlyBriefed"; readonly factionId: FactionId; readonly briefing: QuarterlyBriefing }
   | { readonly type: "troopsTrained"; readonly cityId: CityId; readonly factionId: FactionId; readonly previousTraining: number; readonly newTraining: number; readonly goldSpent: number }
   | { readonly type: "strategyPolicyApproved"; readonly factionId: FactionId; readonly policy: StrategyPolicy; readonly actionCount: number; readonly orders?: readonly FactionActionCommand[] }

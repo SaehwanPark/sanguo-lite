@@ -35,6 +35,7 @@ import {
 
 const gameCommandSchema = z.discriminatedUnion("type", [
   assignAdvisorSchema, dismissAdvisorSchema, advisorDecisionSchema, setCourtDirectiveSchema,
+  z.object({ type: z.literal("proposeCourtAgendaDecision"), agendaItemId: z.string().min(1).max(256) }),
   z.object({ type: z.literal("approveStrategyPolicy"), policy: z.enum(strategyPolicies) }),
   z.object({ type: z.literal("delegateBattle") }),
   z.object({ type: z.literal("setBattleControl"), control: z.enum(["manual", "automatic"]), defenders: z.array(z.string().min(1)).min(1).max(3).optional() }),

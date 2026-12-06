@@ -90,7 +90,7 @@ const report = {
   formatVersion: 1,
   title: "P4-4A observation-based intelligence audit",
   applicationVersion: await (await import("node:fs/promises")).readFile("VERSION", "utf8").then((version) => version.trim()),
-  cli: `node scripts/audit-p4a-intelligence.mjs --seed-start=${seedStart} --seed-count=${seedCount} --months=${monthCount}${values["verify-replay"] ? " --verify-replay" : ""}`,
+  cli: `npm run audit:p4a-intelligence -- --seed-start=${seedStart} --seed-count=${seedCount} --months=${monthCount}${values["verify-replay"] ? " --verify-replay" : ""} --output=${output}`,
   cases: cases.map(({ id, scenarioId, playerFactionId }) => ({ id, scenarioId, playerFactionId })),
   seeds: Array.from({ length: seedCount }, (_, index) => seedStart + index),
   predictionHorizonMonths: 3,
@@ -123,7 +123,7 @@ function simulate(asset, auditCase, seed, targetMonths) {
   const { scenario } = asset;
   const difficulty = "normal";
   let state = createInitialState(scenario, auditCase.playerFactionId, difficulty, ADVISOR_BALANCE_CONFIG,
-    true, 4, 1, 1, 1, 1, 1, 1);
+    true, 4, 1, 1, 1, 1, 1, 1, 1);
   let rng = createRng(seed);
   const replay = {
     formatVersion: 1,
@@ -145,6 +145,7 @@ function simulate(asset, auditCase, seed, targetMonths) {
     annexationRulesVersion: 1,
     antiHegemonyRulesVersion: 1,
     intelligenceRulesVersion: 1,
+    councilRulesVersion: 1,
     realmEconomyRulesVersion: 4,
     strategicDecisionsRulesVersion: 1,
     recaptureMemoryRulesVersion: 1,
@@ -199,7 +200,7 @@ function simulate(asset, auditCase, seed, targetMonths) {
   }
 
   const replayState = createInitialState(scenario, auditCase.playerFactionId, difficulty, ADVISOR_BALANCE_CONFIG,
-    true, 4, 1, 1, 1, 1, 1, 1);
+    true, 4, 1, 1, 1, 1, 1, 1, 1);
   let checkedState = replayState;
   let checkedRng = createRng(seed);
   for (let index = 0; index < replay.commands.length; index += 1) {

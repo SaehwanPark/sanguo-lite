@@ -205,6 +205,10 @@ export function summarizeDomainEvent(
     }
     return "군주의 결재를 집행했습니다.";
   }
+  if (event.type === "advisorAgendaResolved") {
+    return event.outcome === "resolved" ? "어전회의 안건의 결정을 집행했습니다."
+      : event.outcome === "ignored" ? "어전회의 진언을 무시했습니다." : "기한이 지나 어전회의 안건이 만료되었습니다.";
+  }
   if (event.type === "quarterlyBriefed") return `지난 분기 명령 ${event.briefing.orders}건 · 국력 ${signed(event.briefing.strengthChange)}`;
   if (event.type === "strategyPolicyApproved") return `${factionName(event.factionId)} · ${strategyPolicyLabels[event.policy]} · 명령 ${event.actionCount}건`;
   if (event.type === "generalMoved") return `${generalName(event.generalId)} · ${cityName(event.sourceCityId)} → ${cityName(event.targetCityId)}`;

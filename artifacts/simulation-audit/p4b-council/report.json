@@ -1,0 +1,147 @@
+{
+  "formatVersion": 1,
+  "title": "P4-4B quarterly council and replay audit",
+  "applicationVersion": "1.49.0",
+  "sourceCommit": "54540dc0d85e60c894834a958749503fe5010d4f",
+  "cli": "node scripts/audit-p4b-council.mjs --seed=809 --verify-replay",
+  "scenarioId": "scen_guandu_realm_200",
+  "playerFactionId": "fac_cao",
+  "seed": 809,
+  "monthsAdvanced": 3,
+  "councilRulesVersion": 1,
+  "agenda": [
+    {
+      "id": "council-fac_cao-2404-intel-intel-fac_cao-2401-troopsRecruited-city_jinyang",
+      "kind": "intelligence-response",
+      "title": "낙양 방비 검토",
+      "status": "open",
+      "openedAtMonth": 2404,
+      "expiresAtMonth": 2404,
+      "confidence": 88,
+      "evidenceKind": "garrison-buildup",
+      "options": [
+        {
+          "id": "truce-fac_yuan",
+          "kind": "truce",
+          "commandType": "negotiate"
+        }
+      ],
+      "opinions": [
+        {
+          "generalId": "gen_xuhuang",
+          "role": "front-governor",
+          "cityId": "city_luoyang",
+          "optionId": "truce-fac_yuan"
+        },
+        {
+          "generalId": "gen_liufu",
+          "role": "rear-governor",
+          "cityId": "city_shouchun",
+          "optionId": "truce-fac_yuan"
+        },
+        {
+          "generalId": "gen_jiaxu",
+          "role": "advisor",
+          "cityId": "city_wan",
+          "optionId": "truce-fac_yuan"
+        },
+        {
+          "generalId": "gen_caocao",
+          "role": "high-intellect",
+          "cityId": "city_xuchang",
+          "optionId": "truce-fac_yuan"
+        }
+      ],
+      "advisorSummary": "가후 책사: 휴전 교섭을 우선 검토하되, 최종 선택은 군주에게 맡깁니다."
+    },
+    {
+      "id": "council-fac_cao-2404-intel-intel-fac_cao-2401-troopsRecruited-city_xiaopei",
+      "kind": "intelligence-response",
+      "title": "진류 방비 검토",
+      "status": "open",
+      "openedAtMonth": 2404,
+      "expiresAtMonth": 2404,
+      "confidence": 88,
+      "evidenceKind": "garrison-buildup",
+      "options": [
+        {
+          "id": "truce-fac_liu_bei",
+          "kind": "truce",
+          "commandType": "negotiate"
+        },
+        {
+          "id": "counter-city_chenliu-city_xiaopei",
+          "kind": "solo",
+          "commandType": "march"
+        }
+      ],
+      "opinions": [
+        {
+          "generalId": "gen_liufu",
+          "role": "rear-governor",
+          "cityId": "city_shouchun",
+          "optionId": "truce-fac_liu_bei"
+        },
+        {
+          "generalId": "gen_jiaxu",
+          "role": "advisor",
+          "cityId": "city_wan",
+          "optionId": "truce-fac_liu_bei"
+        },
+        {
+          "generalId": "gen_caocao",
+          "role": "high-intellect",
+          "cityId": "city_xuchang",
+          "optionId": "counter-city_chenliu-city_xiaopei"
+        },
+        {
+          "generalId": "gen_xuhuang",
+          "role": "front-governor",
+          "cityId": "city_luoyang",
+          "optionId": "counter-city_chenliu-city_xiaopei"
+        }
+      ],
+      "advisorSummary": "가후 책사: 휴전 교섭을 우선 검토하되, 최종 선택은 군주에게 맡깁니다."
+    }
+  ],
+  "openedAgenda": {
+    "agendaItemId": "council-fac_cao-2404-intel-intel-fac_cao-2401-troopsRecruited-city_xiaopei",
+    "choiceCount": 2
+  },
+  "ignoredAgenda": {
+    "agendaItemId": "council-fac_cao-2404-intel-intel-fac_cao-2401-troopsRecruited-city_xiaopei",
+    "status": "ignored",
+    "loyaltyUnchanged": true
+  },
+  "replayAudits": [
+    {
+      "replayFile": "replays/guandu-fac_cao-seed-809-agenda-open.json.gz",
+      "sha256": "0689265d7f7a754e6255787895f5b72f793a353b097079adae8c1355268e87f7",
+      "commands": 224,
+      "events": 459,
+      "snapshots": 3,
+      "matches": true,
+      "commandsReplayed": 224
+    },
+    {
+      "replayFile": "replays/guandu-fac_cao-seed-809-agenda-ignored.json.gz",
+      "sha256": "eb5b4b5b8a74344b361f490dc63a90c575f021726503bea8dfa6512e7d39a178",
+      "commands": 226,
+      "events": 462,
+      "snapshots": 3,
+      "matches": true,
+      "commandsReplayed": 226
+    }
+  ],
+  "deterministicRepeat": {
+    "seed": 809,
+    "openReplaySha256": "0689265d7f7a754e6255787895f5b72f793a353b097079adae8c1355268e87f7",
+    "ignoredReplaySha256": "eb5b4b5b8a74344b361f490dc63a90c575f021726503bea8dfa6512e7d39a178",
+    "matches": true
+  },
+  "limitations": [
+    "This fixed Guandu campaign verifies the council contract and replay serialization, not long-horizon campaign balance or organic agenda frequency.",
+    "The two governors are assigned through legal player commands before the simulation so the report contains a reproducible front-and-rear opinion pair.",
+    "Public intelligence precision and intervention value remain part of the P5 integrated audit."
+  ]
+}

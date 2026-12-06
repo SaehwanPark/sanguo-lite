@@ -8,7 +8,8 @@ import { strategistEligible } from "../../core/src/advisor-court.js";
 import { recaptureTarget } from "../../core/src/recapture-memory.js";
 import { previewSupportRequest } from "../../core/src/support-contracts.js";
 import { COOPERATION_CONFIG } from "../../core/src/cooperation-config.js";
-import type { AdvisorDecisionOrder, AdvisorStyle, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
+import { absoluteMonth } from "../../core/src/calendar.js";
+import type { AdvisorDecisionOrder, AdvisorStyle, CouncilAgendaItem, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
 import { advisorStyleLabels, describeCourtDirective, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
 import { battlefieldArchetypeLabel } from "./BattleDeployment.js";
 import { CourtDirectiveEditor } from "./CourtDirectiveEditor.js";
@@ -16,6 +17,9 @@ import { commandIsAvailable } from "./command-availability.js";
 
 const number = new Intl.NumberFormat("ko-KR");
 const decisionOptionHeadings = { solo: "단독 출진", support: "물자 지원", cooperation: "합공", defense: "방비", truce: "휴전", other: "책사 대안" } as const;
+const councilRoleLabels = { "front-governor": "접경 태수", "rear-governor": "후방 태수", advisor: "책사", "high-intellect": "고지력 장수" } as const;
+const councilStatusLabels = { open: "대기", resolved: "집행", ignored: "무시", expired: "만료" } as const;
+const absoluteMonthLabel = (month: number) => `${Math.floor((month - 1) / 12)}년 ${(month - 1) % 12 + 1}월`;
 const intents = { reinforce: "접경 병력과 보급을 보강하겠습니다.", develop: "내정과 병력 훈련에 힘쓰겠습니다.", expand: "우세한 전선에서 다음 거점을 확보하겠습니다." };
 const styleSummaries: Record<AdvisorStyle, string> = {
   balanced: "내정과 군비를 고르게 돌보고 기회가 열리면 출진합니다.",
@@ -76,6 +80,12 @@ export function AdvisorCourt({ state, disabled, advancing, apply, candidateRef }
           <CourtObservations review={quarter.directiveReview} />
         </details>}
         <p>책사의 다음 의도 · {intents[quarter.intent]}</p>
+        {quarter.councilAgenda !== undefined && <section className="council-agenda" aria-label="어전회의 안건" data-testid="council-agenda">
+          <div className="subsection-heading"><span>어전회의 안건</span><small>분기당 최대 2건 · 열기를 선택하면 결재가 시작됩니다</small></div>
+          {quarter.councilAgenda.length === 0 && <p className="muted-note">현재 검토할 새 안건이 없습니다.</p>}
+          {quarter.councilAgenda.map((item) => <CouncilAgendaCard key={item.id} item={item} state={state} legal={legal}
+            disabled={disabled} apply={apply} />)}
+        </section>}
       </>}
     </section>
     {(incomingSupport.length > 0 || incomingCooperation.length > 0) && <section className="court-request-inbox" aria-label="긴급 외교 요청" data-testid="court-request-inbox">
@@ -107,6 +117,34 @@ export function AdvisorCourt({ state, disabled, advancing, apply, candidateRef }
       })}
     </section>}
   </section>;
+}
+
+function CouncilAgendaCard({ item, state, legal, disabled, apply }: {
+  item: CouncilAgendaItem;
+  state: GameState;
+  legal: readonly GameCommand[];
+  disabled: boolean;
+  apply: (command: GameCommand) => void;
+}) {
+  const expired = item.status === "open" && item.expiresAtMonth < absoluteMonth(state.year, state.month);
+  const status = expired ? "expired" : item.status;
+  const command: GameCommand = { type: "proposeCourtAgendaDecision", agendaItemId: item.id };
+  const available = status === "open" && commandIsAvailable(legal, command);
+  return <article className="council-agenda-card" data-testid="council-agenda-item" data-state={status}>
+    <header><strong>{item.title}</strong><span>{councilStatusLabels[status]}</span></header>
+    <p>{item.context}</p>
+    {item.confidence !== undefined && <small>관측 신뢰도 {item.confidence}% · {absoluteMonthLabel(item.expiresAtMonth)}까지</small>}
+    <ul className="council-opinions">{item.opinions.map((opinion) => <li key={`${opinion.generalId}-${opinion.role}`}>
+      <strong>{state.generals[opinion.generalId]?.name ?? "중신"} · {councilRoleLabels[opinion.role]}</strong><span>{opinion.text}</span>
+    </li>)}</ul>
+    <p className="council-advisor-summary">{item.advisorSummary}</p>
+    {status === "open" && <div className="council-agenda-actions">
+      {available ? <button type="button" className="secondary-button small" data-testid="open-council-agenda"
+        disabled={disabled} onClick={() => apply(command)}>회의 열기</button>
+        : state.pendingDecision != null ? <small>필수 결재를 마친 뒤 열 수 있습니다.</small>
+          : expired ? <small>응답 기한이 지나 만료되었습니다.</small> : <small>현재 실행할 수 있는 합법 선택지가 없습니다.</small>}
+    </div>}
+  </article>;
 }
 
 function CourtObservations({ review: { starting, observed } }: {
@@ -345,6 +383,7 @@ export function AdvisorDecisionDialog({ state, decision, disabled, apply, rules 
   const choices = decision.kind === "strategy" ? decision.choices : undefined;
   const alternative = decision.kind === "strategy" && decision.alternative !== undefined
     ? describeAdvisorDecision(state, decision.alternative, rules.legacyNestedRules ? {} : rules) : null;
+  const agendaDecision = decision.kind === "strategy" && decision.agendaItemId !== undefined;
   const action = (choice: Extract<GameCommand, { type: "advisorDecision" }>["choice"], label: string) =>
     <button className={choice === "approve" || choice === "invite" || choice === "delegate" ? "turn-button" : "quiet-button"} type="button"
       disabled={disabled} data-testid={`advisor-decision-${choice}`} data-state={disabled ? "waiting" : "ready"}
@@ -369,12 +408,12 @@ export function AdvisorDecisionDialog({ state, decision, disabled, apply, rules 
         <DecisionPreview preview={preview} heading="책사 추천" testId="advisor-decision-preview" />
         {alternative !== null && <DecisionPreview preview={alternative} heading="대안" testId="advisor-decision-alternative-preview" />}
       </div>}
-      <p className="muted-note">보류 · {preview.declined}</p>
+      <p className="muted-note">{agendaDecision ? "이 진언을 무시해도 장수 충성도는 변하지 않습니다." : `보류 · ${preview.declined}`}</p>
       <div className="replace-actions">{choices !== undefined
         ? action("delegate", "일임 · 책사 추천안")
         : <>{action("approve", alternative === null ? "승인" : "추천안 집행")}
           {decision.alternative !== undefined && action("alternative", "대안 집행")}</>}
-        {action("decline", "보류")}</div>
+        {action("decline", agendaDecision ? "진언 무시" : "보류")}</div>
     </>}
   </dialog>;
 }

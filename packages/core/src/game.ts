@@ -169,6 +169,14 @@ export function listLegalCommands(state: GameState, factionId: FactionId, siegeR
   if (factionId === state.playerFactionId && factionId === state.activeFactionId && state.campaignRules.advisorCourt !== undefined) {
     // The fixed choices illustrate the command; clients can also provide a rival and a protection target.
     legal.push({ type: "setCourtDirective", directive: null });
+    if (state.councilRulesVersion === 1 && advisorActive(state) && state.pendingDecision == null) {
+      const month = absoluteMonth(state.year, state.month);
+      for (const item of state.quarterlyBriefing?.councilAgenda ?? []) {
+        if (item.status === "open" && item.expiresAtMonth >= month) {
+          legal.push({ type: "proposeCourtAgendaDecision", agendaItemId: item.id });
+        }
+      }
+    }
   }
   if (factionId === state.playerFactionId && factionId === state.activeFactionId && canApproveStrategyPolicy(state, factionId)) {
     for (const policy of strategyPolicies) {
@@ -910,7 +918,11 @@ export function stepGame(
   options: StepGameOptions = {},
 ): StepGameResult {
   const rules = resolveRules(options);
-  const result = recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules);
+  const result = recordCourtOutcome(state, applyCommand(state, command, rng, rules), rules.prisonerLoyaltyRules, (candidate) => {
+    const agendaState = { ...candidate, phase: "strategy" as const, activeFactionId: candidate.playerFactionId,
+      battle: null, pendingEventId: null, pendingDecision: null };
+    return listLegalCommands(agendaState, candidate.playerFactionId, rules.siegeRules);
+  });
   const withMemory = rules.recaptureMemory ? recordRecaptureMemory(state, result) : result;
   return reconcileAntiHegemonyContracts(reconcileAnnexationOffers(reconcileCoercionOffers(
     reconcileCooperationOperations(reconcileSupportContracts(withMemory)))));
@@ -972,6 +984,8 @@ function applyCommand(
       return applyCommand(state, command.order, rng, rules);
     case "proposeAdvisorDecision":
       return proposeAdvisorDecision(state, command.order, command.alternative, command.choices, rng, rules.legacyNestedRules ? LEGACY_DECISION_RULES : rules);
+    case "proposeCourtAgendaDecision":
+      return proposeCourtAgendaDecision(state, command.agendaItemId, rng, rules.legacyNestedRules ? LEGACY_DECISION_RULES : rules);
     case "advisorDecision":
       return resolveAdvisorDecision(state, command.choice, command.optionId, rng, rules.legacyNestedRules ? LEGACY_DECISION_RULES : rules);
     case "delegateRemaining":
@@ -1136,15 +1150,16 @@ function changeAdvisor(state: GameState, generalId: GeneralId | null, rng: RngSt
 function proposeAdvisorDecision(
   state: GameState, order: AdvisorDecisionOrder, alternative: AdvisorDecisionOrder | undefined,
   choices: Extract<GameCommand, { type: "proposeAdvisorDecision" }> ["choices"], rng: RngState, rules: RuleSet,
+  agendaItemId?: string,
 ): StepGameResult {
-  const validChoices = choices === undefined || choices.length >= 2 && choices.length <= 4
+  const validChoices = choices === undefined || choices.length >= (agendaItemId === undefined ? 2 : 1) && choices.length <= 4
     && new Set(choices.map(({ id }) => id)).size === choices.length
     && new Set(choices.map(({ order: choiceOrder }) => JSON.stringify(choiceOrder))).size === choices.length
     && equalJson(choices[0]?.order, order)
     && choices.every(({ id, order: choiceOrder }) => id.length > 0 && id.length <= 128
       && courtDirectiveAllows(state, choiceOrder) && applyCommand(state, choiceOrder, rng, rules).ok);
   if (state.phase !== "strategy" || state.activeFactionId !== state.playerFactionId || !advisorActive(state)
-    || (!canAskAdvisorDecision(state) && !requiresMarchApproval(state, order))
+    || (agendaItemId === undefined && !canAskAdvisorDecision(state) && !requiresMarchApproval(state, order))
     || !courtDirectiveAllows(state, order) || (alternative !== undefined && !courtDirectiveAllows(state, alternative))
     || !applyCommand(state, order, rng, rules).ok || (alternative !== undefined && !applyCommand(state, alternative, rng, rules).ok)
     || !validChoices) {
@@ -1152,13 +1167,50 @@ function proposeAdvisorDecision(
   }
   const faction = state.factions[state.playerFactionId]!;
   const decision = { kind: "strategy" as const, order, ...(alternative === undefined ? {} : { alternative }),
-    ...(choices === undefined ? {} : { choices }) };
+    ...(choices === undefined ? {} : { choices }), ...(agendaItemId === undefined ? {} : { agendaItemId }) };
   return {
     ok: true, nextRng: rng, events: [{ type: "advisorDecisionProposed", factionId: faction.id, decision }],
     nextState: { ...state, pendingDecision: decision, factions: {
       ...state.factions, [faction.id]: { ...faction, lastAdvisorDecisionMonth: absoluteMonth(state.year, state.month) },
     } },
   };
+}
+
+function proposeCourtAgendaDecision(state: GameState, agendaItemId: string, rng: RngState, rules: RuleSet): StepGameResult {
+  const briefing = state.quarterlyBriefing;
+  const item = briefing?.councilAgenda?.find((candidate) => candidate.id === agendaItemId);
+  const currentMonth = absoluteMonth(state.year, state.month);
+  if (state.councilRulesVersion !== 1 || !advisorActive(state) || state.phase !== "strategy"
+    || state.activeFactionId !== state.playerFactionId || item === undefined || item.status !== "open") {
+    return reject({ code: "decision-unavailable" });
+  }
+  if (item.expiresAtMonth < currentMonth) return expireCouncilAgendaItem(state, item.id, rng);
+  const choices = item.options.filter(({ order }) => courtDirectiveAllows(state, order)
+    && applyCommand(state, order, rng, rules).ok);
+  if (choices.length === 0) return expireCouncilAgendaItem(state, item.id, rng);
+  return proposeAdvisorDecision(state, choices[0]!.order, undefined, choices, rng, rules, item.id);
+}
+
+function expireCouncilAgendaItem(state: GameState, agendaItemId: string, rng: RngState): StepGameResult {
+  const nextState = updateCouncilAgendaItem(state, agendaItemId, "expired");
+  return { ok: true, nextState, nextRng: rng,
+    events: [{ type: "advisorAgendaResolved", factionId: state.playerFactionId, agendaItemId, outcome: "expired" }] };
+}
+
+function updateCouncilAgendaItem(
+  state: GameState,
+  agendaItemId: string,
+  status: "resolved" | "ignored" | "expired",
+): GameState {
+  const briefing = state.quarterlyBriefing;
+  if (briefing?.councilAgenda === undefined) return state;
+  let changed = false;
+  const councilAgenda = briefing.councilAgenda.map((item) => {
+    if (item.id !== agendaItemId || item.status !== "open") return item;
+    changed = true;
+    return { ...item, status };
+  });
+  return changed ? { ...state, quarterlyBriefing: { ...briefing, councilAgenda } } : state;
 }
 
 function resolveAdvisorDecision(
@@ -1172,7 +1224,13 @@ function resolveAdvisorDecision(
   const event = { type: "advisorDecisionResolved" as const, factionId: player, choice,
     ...(choice === "select" && optionId !== undefined ? { optionId } : {}) };
   if (decision.kind === "strategy") {
-    if (choice === "decline") return { ok: true, nextState, nextRng: rng, events: [event] };
+    if (choice === "decline") {
+      const events: DomainEvent[] = [event];
+      const ignoredState = decision.agendaItemId === undefined ? nextState : updateCouncilAgendaItem(nextState, decision.agendaItemId, "ignored");
+      if (decision.agendaItemId !== undefined) events.push({ type: "advisorAgendaResolved", factionId: player,
+        agendaItemId: decision.agendaItemId, outcome: "ignored" });
+      return { ok: true, nextState: ignoredState, nextRng: rng, events };
+    }
     const option = choice === "delegate" ? decision.choices?.[0]
       : optionId === undefined ? undefined : decision.choices?.find((candidate) => candidate.id === optionId);
     const order = choice === "approve" ? decision.order : choice === "alternative" ? decision.alternative
@@ -1181,7 +1239,13 @@ function resolveAdvisorDecision(
     const resolved = { ...event, ...(option?.id === undefined ? {} : { optionId: option.id }) };
     if (!courtDirectiveAllows(nextState, order)) return reject({ code: "court-directive-prohibits-order" });
     const result = applyCommand(nextState, order, rng, rules);
-    return result.ok ? { ...result, events: [resolved, ...result.events] } : result;
+    if (!result.ok) return result;
+    const events: DomainEvent[] = [resolved, ...result.events];
+    const resolvedState = decision.agendaItemId === undefined ? result.nextState
+      : updateCouncilAgendaItem(result.nextState, decision.agendaItemId, "resolved");
+    if (decision.agendaItemId !== undefined) events.unshift({ type: "advisorAgendaResolved", factionId: player,
+      agendaItemId: decision.agendaItemId, outcome: "resolved", ...(option?.id === undefined ? {} : { optionId: option.id }) });
+    return { ...result, nextState: resolvedState, events };
   }
   if (choice !== "release" && choice !== "invite") return reject({ code: "decision-unavailable" });
   if (choice === "release") return { ok: true, nextState, nextRng: rng, events: [event] };
