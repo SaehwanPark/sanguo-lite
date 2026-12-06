@@ -251,6 +251,7 @@ function labelForCommand(command: GameCommand, state?: GameState): string {
     case "dismissAdvisor": return "책사 해임";
     case "advisorDecision": return "국운 결재";
     case "proposeAdvisorDecision": return "국운 결재 요청";
+    case "proposeCourtAgendaDecision": return "어전회의 열기";
     case "delegateRemaining": return "남은 행동력 위임";
     case "delegateBattle": return "남은 전투 위임";
     case "setBattleControl": return command.control === "automatic" ? "전투 자동 해결" : "직접 지휘";
@@ -310,6 +311,7 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     courtDirectiveChanged: "국정 방침",
     advisorDecisionProposed: "국운 결재 요청",
     advisorDecisionResolved: "국운 결재",
+    advisorAgendaResolved: "어전회의 안건",
     quarterlyBriefed: "분기 보고",
     capitalRelocated: "본거지 이동",
     factionEliminated: "세력 멸망",

@@ -344,6 +344,17 @@ button:disabled { cursor: not-allowed !important; opacity: .42; filter: saturate
 .court-request-row > span { display: grid; gap: 3px; min-width: 0; }
 .court-request-row small { color: var(--muted); }
 .court-request-row > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.council-agenda { display: grid; gap: 8px; margin-top: 10px; }
+.council-agenda .subsection-heading { margin-bottom: 0; }
+.council-agenda-card { display: grid; gap: 6px; padding: 9px; border: 1px solid var(--line); border-radius: 4px; background: color-mix(in srgb, var(--gold) 4%, transparent); }
+.council-agenda-card[data-state="expired"], .council-agenda-card[data-state="ignored"] { opacity: .72; }
+.council-agenda-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.council-agenda-card header span, .council-agenda-card small { color: var(--muted); }
+.council-agenda-card p { margin: 0; }
+.council-opinions { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.council-opinions li { display: grid; gap: 2px; padding-left: 8px; border-left: 2px solid color-mix(in srgb, var(--gold) 55%, var(--line)); }
+.council-opinions li span, .council-advisor-summary { color: var(--muted); }
+.council-agenda-actions { display: flex; align-items: center; justify-content: flex-end; }
 .support-contract-guidance, .support-contract-debt { margin: 0; color: #a1aaa4; font-size: var(--text-small); line-height: 1.45; }
 .support-contract-debt { color: #d6bd83; }
 .support-request-form { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }

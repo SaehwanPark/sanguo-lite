@@ -123,7 +123,7 @@ function simulate(asset, auditCase, seed, targetMonths) {
   const { scenario } = asset;
   const difficulty = "normal";
   let state = createInitialState(scenario, auditCase.playerFactionId, difficulty, ADVISOR_BALANCE_CONFIG,
-    true, 4, 1, 1, 1, 1, 1, 1);
+    true, 4, 1, 1, 1, 1, 1, 1, 1);
   let rng = createRng(seed);
   const replay = {
     formatVersion: 1,
@@ -145,6 +145,7 @@ function simulate(asset, auditCase, seed, targetMonths) {
     annexationRulesVersion: 1,
     antiHegemonyRulesVersion: 1,
     intelligenceRulesVersion: 1,
+    councilRulesVersion: 1,
     realmEconomyRulesVersion: 4,
     strategicDecisionsRulesVersion: 1,
     recaptureMemoryRulesVersion: 1,
@@ -199,7 +200,7 @@ function simulate(asset, auditCase, seed, targetMonths) {
   }
 
   const replayState = createInitialState(scenario, auditCase.playerFactionId, difficulty, ADVISOR_BALANCE_CONFIG,
-    true, 4, 1, 1, 1, 1, 1, 1);
+    true, 4, 1, 1, 1, 1, 1, 1, 1);
   let checkedState = replayState;
   let checkedRng = createRng(seed);
   for (let index = 0; index < replay.commands.length; index += 1) {

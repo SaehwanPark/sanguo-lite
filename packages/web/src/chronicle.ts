@@ -189,6 +189,7 @@ export function projectChronicle(replay: ReplayDocument) {
           entries.push(entry(2));
           break;
         case "advisorDecisionResolved":
+        case "advisorAgendaResolved":
           if (event.factionId === player) entries.push(entry(1));
           break;
         case "capitalRelocated":

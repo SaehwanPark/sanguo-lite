@@ -121,6 +121,12 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     assert.equal(specializationSession.value.state.realmEconomyRulesVersion, 4);
     assert.equal(specializationSession.value.state.antiHegemonyRulesVersion, 1);
     assert.equal(specializationSession.value.state.intelligenceRulesVersion, 1);
+    const unavailableAgenda = await callTool(client, "apply_command", {
+      sessionId: specializationSession.value.sessionId,
+      command: { type: "proposeCourtAgendaDecision", agendaItemId: "not-open" },
+    });
+    assert.equal(unavailableAgenda.value.outcome.ok, false);
+    assert.equal(unavailableAgenda.value.outcome.error.code, "decision-unavailable");
     const specialization = await callTool(client, "apply_command", {
       sessionId: specializationSession.value.sessionId,
       command: { type: "setCitySpecialization", cityId: "city_xuchang", specialization: "farmingLogistics" },
@@ -133,6 +139,7 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     assert.equal(specializationReplay.value.replay.antiHegemonyRulesVersion, 1);
     assert.equal(specializationReplay.value.replay.coercionRulesVersion, 1);
     assert.equal(specializationReplay.value.replay.intelligenceRulesVersion, 1);
+    assert.equal(specializationReplay.value.replay.councilRulesVersion, 1);
     const legacyCoercionReplay = structuredClone(specializationReplay.value.replay);
     delete legacyCoercionReplay.coercionRulesVersion;
     for (const snapshot of legacyCoercionReplay.snapshots) {
@@ -173,6 +180,16 @@ test("stdio MCP tools run a seeded session and reproduce its replay", { timeout:
     });
     assert.equal(legacyIntelligenceAudit.value.matches, true, JSON.stringify(legacyIntelligenceAudit.value.mismatch));
     assert.equal(legacyIntelligenceAudit.value.finalState.intelligenceRulesVersion, undefined);
+    const legacyCouncilReplay = structuredClone(specializationReplay.value.replay);
+    delete legacyCouncilReplay.councilRulesVersion;
+    for (const snapshot of legacyCouncilReplay.snapshots) {
+      delete snapshot.state.councilRulesVersion;
+      if (snapshot.state.advisorQuarter) delete snapshot.state.advisorQuarter.intelligenceReports;
+      if (snapshot.state.quarterlyBriefing) delete snapshot.state.quarterlyBriefing.councilAgenda;
+    }
+    const legacyCouncilAudit = await callTool(client, "audit_replay", { replayJson: JSON.stringify(legacyCouncilReplay) });
+    assert.equal(legacyCouncilAudit.value.matches, true, JSON.stringify(legacyCouncilAudit.value.mismatch));
+    assert.equal(legacyCouncilAudit.value.finalState.councilRulesVersion, undefined);
 
     const annexationSession = await callTool(client, "create_session", {
       scenarioId: "scen_red_cliffs_realm_208", seed: 1_425, activeFactionId: "fac_cao",

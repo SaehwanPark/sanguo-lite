@@ -83,7 +83,7 @@ export class GameSessionManager {
     seed: number,
     activeFactionId?: string,
     difficulty?: CampaignDifficulty,
-    options: { readonly annexationRulesVersion?: 0 | 1; readonly antiHegemonyRulesVersion?: 0 | 1; readonly intelligenceRulesVersion?: 0 | 1 } = {},
+    options: { readonly annexationRulesVersion?: 0 | 1; readonly antiHegemonyRulesVersion?: 0 | 1; readonly intelligenceRulesVersion?: 0 | 1; readonly councilRulesVersion?: 0 | 1 } = {},
   ): ServiceResult<{ readonly sessionId: string; readonly state: GameState; readonly scenarioDigest: string }> {
     const asset = this.catalog.get(scenarioId);
     if (asset === undefined) {
@@ -101,7 +101,8 @@ export class GameSessionManager {
     const realm = asset.scenario.campaignRules.strategy === "realm";
     const state = createInitialState(asset.scenario, factionId, difficulty, undefined, true, 4, 1,
       realm ? 1 : 0, realm ? 1 : 0, options.annexationRulesVersion ?? (realm ? 1 : 0),
-      options.antiHegemonyRulesVersion ?? (realm ? 1 : 0), options.intelligenceRulesVersion ?? (realm ? 1 : 0));
+      options.antiHegemonyRulesVersion ?? (realm ? 1 : 0), options.intelligenceRulesVersion ?? (realm ? 1 : 0),
+      options.councilRulesVersion ?? (realm ? 1 : 0));
     const rng = createRng(seed);
     const sessionId = `session-${this.nextSessionNumber++}`;
     const replay: SessionReplay = {
@@ -123,6 +124,7 @@ export class GameSessionManager {
       ...(state.annexationRulesVersion === 1 ? { annexationRulesVersion: 1 as const } : {}),
       ...(state.antiHegemonyRulesVersion === 1 ? { antiHegemonyRulesVersion: 1 as const } : {}),
       ...(state.intelligenceRulesVersion === 1 ? { intelligenceRulesVersion: 1 as const } : {}),
+      ...(state.councilRulesVersion === 1 ? { councilRulesVersion: 1 as const } : {}),
       strategicDecisionsRulesVersion: 1,
       recaptureMemoryRulesVersion: 1,
       battlefieldRulesVersion: 3,
@@ -378,7 +380,8 @@ export class GameSessionManager {
     let state = createInitialState(asset.scenario, replay.activeFactionId, replay.difficulty, replayBalanceConfig(replay),
       replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
       replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0,
-      replay.annexationRulesVersion ?? 0, replay.antiHegemonyRulesVersion ?? 0, replay.intelligenceRulesVersion ?? 0);
+      replay.annexationRulesVersion ?? 0, replay.antiHegemonyRulesVersion ?? 0, replay.intelligenceRulesVersion ?? 0,
+      replay.councilRulesVersion ?? 0);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -546,6 +549,7 @@ const decisionOrderSchema = factionActionCommandSchema.refine((order) =>
 const replayCommandSchema = z.discriminatedUnion("type", [
   assignAdvisorSchema, dismissAdvisorSchema, advisorDecisionSchema, setCourtDirectiveSchema,
   z.object({ type: z.literal("executeAdvisorOrder"), order: decisionOrderSchema }),
+  z.object({ type: z.literal("proposeCourtAgendaDecision"), agendaItemId: z.string().min(1).max(256) }),
   z.object({ type: z.literal("proposeAdvisorDecision"), order: decisionOrderSchema, alternative: decisionOrderSchema.optional(),
     choices: z.array(z.object({ id: z.string().min(1).max(128), kind: z.enum(["solo", "support", "cooperation", "defense", "truce", "other"]), order: decisionOrderSchema })).min(2).max(4).optional() }),
   z.object({ type: z.literal("delegateRemaining"), policy: z.enum(strategyPolicies) }),
@@ -608,6 +612,7 @@ const replaySchema = z.object({
   annexationRulesVersion: z.literal(1).optional(),
   antiHegemonyRulesVersion: z.literal(1).optional(),
   intelligenceRulesVersion: z.literal(1).optional(),
+  councilRulesVersion: z.literal(1).optional(),
   realmEconomyRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
   recaptureMemoryRulesVersion: z.literal(1).optional(),

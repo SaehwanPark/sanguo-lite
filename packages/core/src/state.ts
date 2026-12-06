@@ -20,6 +20,7 @@ export function createInitialState(
   annexationRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
   antiHegemonyRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
   intelligenceRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
+  councilRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
 ): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;
@@ -49,6 +50,7 @@ export function createInitialState(
     ...(antiHegemonyRulesVersion === 1 ? { antiHegemonyRulesVersion: 1 as const,
       antiHegemonyInvitations: [], antiHegemonyCoalitions: [], antiHegemonyRenewals: [], antiHegemonyCooldowns: [] } : {}),
     ...(intelligenceRulesVersion === 1 ? { intelligenceRulesVersion: 1 as const } : {}),
+    ...(councilRulesVersion === 1 ? { councilRulesVersion: 1 as const } : {}),
     ...(scenario.campaignRules.strategy === "realm" && realmEconomyRulesVersion !== 0 ? { realmEconomyRulesVersion } : {}),
     ...(supportsDifficulty ? { difficulty } : {}),
     year: scenario.startYear,

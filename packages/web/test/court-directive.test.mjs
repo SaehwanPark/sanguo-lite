@@ -95,6 +95,79 @@ test("advisor multi-choice decisions accept only stable legal options and replay
   assert.equal(delegated.nextState.pendingDecision, null);
 });
 
+test("quarterly council agendas open on choice, expire stale options, and preserve replay state", async () => {
+  const starting = await createBrowserSession(guandu.scenario, guandu.source, 847, player);
+  const legal = listLegalCommands(starting.state, player);
+  const march = legal.find((command) => command.type === "march" && starting.state.cities[command.targetCityId].factionId === "fac_yuan");
+  const truce = legal.find((command) => command.type === "negotiate" && command.objective === "truce");
+  assert.ok(march);
+  assert.ok(truce);
+  const currentMonth = starting.state.year * 12 + starting.state.month;
+  const agendaItem = {
+    id: "council-test-intelligence",
+    kind: "intelligence-response",
+    title: "허창 방비 검토",
+    context: "접경의 공개 병력 증강을 관측했습니다.",
+    openedAtMonth: currentMonth,
+    expiresAtMonth: currentMonth + 2,
+    status: "open",
+    sourceReportId: "report-test",
+    targetCityId: "city_xuchang",
+    confidence: 55,
+    evidenceKind: "garrison-buildup",
+    options: [
+      { id: "truce-yuan", kind: "truce", order: truce },
+      { id: "counter-yuan", kind: "solo", order: march },
+    ],
+    opinions: [],
+    advisorSummary: "최종 선택은 군주에게 맡깁니다.",
+  };
+  const state = {
+    ...starting.state,
+    factions: { ...starting.state.factions, [player]: { ...starting.state.factions[player], lastAdvisorDecisionMonth: currentMonth } },
+    quarterlyBriefing: { year: starting.state.year, month: starting.state.month, orders: 0, trained: 0, newTroops: 0,
+      citiesTaken: 0, strengthChange: 0, intent: "develop", councilAgenda: [agendaItem] },
+  };
+  const openCommand = { type: "proposeCourtAgendaDecision", agendaItemId: agendaItem.id };
+  assert.ok(listLegalCommands(state, player).some((command) => JSON.stringify(command) === JSON.stringify(openCommand)));
+  const pending = stepGame(state, openCommand, starting.rng);
+  assert.equal(pending.ok, true, JSON.stringify(pending.error));
+  assert.equal(pending.nextState.pendingDecision.agendaItemId, agendaItem.id);
+  assert.equal(pending.nextState.pendingDecision.choices.length, 2);
+
+  const loyaltyBefore = Object.fromEntries(Object.entries(state.generals).map(([id, general]) => [id, general.loyalty]));
+  const ignored = stepGame(pending.nextState, { type: "advisorDecision", choice: "decline" }, pending.nextRng);
+  assert.equal(ignored.ok, true, JSON.stringify(ignored.error));
+  assert.equal(ignored.nextState.quarterlyBriefing.councilAgenda[0].status, "ignored");
+  assert.deepEqual(Object.fromEntries(Object.entries(ignored.nextState.generals).map(([id, general]) => [id, general.loyalty])), loyaltyBefore);
+  assert.ok(ignored.events.some((event) => event.type === "advisorAgendaResolved" && event.outcome === "ignored"));
+  assert.equal(stepGame(ignored.nextState, openCommand, ignored.nextRng).ok, false, "an ignored agenda must not be proposed twice");
+
+  const stale = { ...state, quarterlyBriefing: { ...state.quarterlyBriefing,
+    councilAgenda: [{ ...agendaItem, expiresAtMonth: currentMonth - 1 }] } };
+  const expired = stepGame(stale, openCommand, starting.rng);
+  assert.equal(expired.ok, true, JSON.stringify(expired.error));
+  assert.equal(expired.nextState.quarterlyBriefing.councilAgenda[0].status, "expired");
+  assert.equal(expired.nextState.pendingDecision, null);
+
+  const mandatory = { ...state, pendingDecision: { kind: "prisoners", cityId: "city_xuchang", generalIds: [] } };
+  assert.equal(listLegalCommands(mandatory, player).some((command) => command.type === "proposeCourtAgendaDecision"), false);
+  assert.deepEqual(stepGame(mandatory, openCommand, starting.rng), { ok: false, error: { code: "decision-pending" } });
+
+  const replay = {
+    ...starting.replay,
+    scenarioDigest: "f".repeat(64),
+    snapshots: [{ afterCommandCount: 0, state, rng: starting.rng }],
+  };
+  const manualSession = { ...starting, state, replay };
+  const opened = applyBrowserCommand(manualSession, openCommand);
+  assert.equal(opened.ok, true, opened.error);
+  const closed = applyBrowserCommand(opened.session, { type: "advisorDecision", choice: "decline" });
+  assert.equal(closed.ok, true, closed.error);
+  const restored = await restoreBrowserSession(guandu.scenario, guandu.source, compactReplay(closed.session.replay));
+  assert.deepEqual(restored?.state, closed.session.state);
+});
+
 function playFourMonths(scenario, faction, seed, directive) {
   const created = manager.createSession(scenario, seed, faction, undefined,
     { annexationRulesVersion: 0, antiHegemonyRulesVersion: 0 });
@@ -135,6 +208,8 @@ test("same-seed court plans differ by objective in large and small factions", ()
   const protectedRealm = playFourMonths(guandu.scenario.id, player, 809, protection);
   assert.ok(expanded.playerMarches.some(({ defenderFactionId }) => defenderFactionId === "fac_yuan"));
   assert.ok(protectedRealm.playerMarches.every(({ defenderFactionId }) => defenderFactionId !== "fac_yuan"));
+  assert.ok(Array.isArray(protectedRealm.state.quarterlyBriefing.councilAgenda));
+  assert.ok(protectedRealm.state.quarterlyBriefing.councilAgenda.length <= 2);
   const review = protectedRealm.state.quarterlyBriefing.directiveReview;
   assert.deepEqual(review.directive, protection);
   assert.equal(review.delegatedMonths, 3);
