@@ -1410,10 +1410,12 @@ function chooseAiDiplomacyAction(
         if (currentRel?.status === "neutral" && currentRel.expiresAtMonth !== null) continue;
         if (hegemon !== null && command.targetFactionId === hegemon.targetFactionId) continue;
         if (isCourtPlayer && (decisionProfile.lookaheadDepth < 2 || factionGold < 1_000 || capitalTroops < 7_000
-          || activeAllyCount >= 1 || own.length > 4 || enemies.length >= 1)) continue;
+          || activeAllyCount >= 1 || own.length > 4)) continue;
         if (!isCourtPlayer && activeAllyCount >= 2) continue;
         const targetStrength = troopCount(command.targetFactionId);
-        const worthAllying = isCourtPlayer ? (!borders.has(command.targetFactionId) && targetStrength >= strength * 0.8) : targetStrength >= strength * 0.45;
+        const worthAllying = isCourtPlayer
+          ? ((enemies.length > 0 || !borders.has(command.targetFactionId)) && targetStrength >= strength * 0.8)
+          : targetStrength >= strength * 0.45;
         if (!worthAllying) continue;
         const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "alliance") ?? 0;
         if (isCourtPlayer) {
@@ -1451,23 +1453,29 @@ function chooseAiDiplomacyAction(
             continue;
           }
         }
-        // Low-intellect court advisors fail to execute proactive diplomatic survival/relief treaties,
-        // while expanding major powers stop renewing self-handicapping truces once consolidated.
-        if (isCourtPlayer && (decisionProfile.lookaheadDepth < 2 || factionGold < 1_000 || capitalTroops < 7_000
-          || activeTruceCount >= 1 || own.length >= 12)) continue;
+        // Low-intellect court advisors fail to execute proactive diplomatic survival/relief treaties.
+        // Consolidated major powers (own >= 12) normally avoid truces, except when facing 3+ active
+        // hostile fronts where relieving a secondary front preserves campaign momentum.
+        const multiFrontHegemonyRelief = own.length >= 12 && enemies.length >= 3 && factionGold >= 2_500
+          && enemies.includes(command.targetFactionId) && command.targetFactionId !== enemies[0];
+        const emergencySmallSurvival = own.length <= 2 && enemies.length >= 1 && factionGold >= 800;
+        if (isCourtPlayer && (decisionProfile.lookaheadDepth < 2 || factionGold < (emergencySmallSurvival ? 800 : 1_000)
+          || (!emergencySmallSurvival && capitalTroops < 7_000)
+          || activeTruceCount >= 1 || (own.length >= 12 && !multiFrontHegemonyRelief))) continue;
         const targetStrength = troopCount(command.targetFactionId);
         const targetCities = cities.filter((city) => city.factionId === command.targetFactionId).length;
         const secondaryFrontUnderHegemon = hegemon !== null && (isCourtPlayer || hegemon.score >= 74)
           && command.targetFactionId !== hegemon.targetFactionId
           && enemies.includes(command.targetFactionId);
         const multiFrontRelief = isCourtPlayer && decisionProfile.lookaheadDepth >= 2
-          && (enemies.length >= 4 || (own.length <= 5 && enemies.length >= 2))
+          && (enemies.length >= 3 || (own.length <= 5 && enemies.length >= 2))
           && enemies.includes(command.targetFactionId)
-          && command.targetFactionId !== enemies[0] && targetCities >= 3 && targetStrength <= strength * 1.8;
+          && command.targetFactionId !== enemies[0] && targetCities >= 2 && targetStrength <= strength * 1.8;
         const blockHoldoutSpam = !isCourtPlayer && state.campaignRules.advisorCourt !== undefined
           && targetCities >= Math.floor(cities.length * 0.55);
         const overwhelmedRatio = isCourtPlayer && own.length >= 3 ? 3.2 : (expansion ? 2.75 : 2);
-        const overwhelmed = !blockHoldoutSpam && targetStrength >= strength * overwhelmedRatio / diplomacyWeight;
+        const overwhelmed = !blockHoldoutSpam && (targetStrength >= strength * overwhelmedRatio / diplomacyWeight
+          || (emergencySmallSurvival && targetStrength >= strength * 1.3));
         const chance = estimateDiplomacySuccessChance({ ...state, activeFactionId: factionId }, command.targetFactionId, "truce") ?? 0;
         if (isCourtPlayer && chance < 55) continue;
         if (secondaryFrontUnderHegemon || overwhelmed || multiFrontRelief) {
