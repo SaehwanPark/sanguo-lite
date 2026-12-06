@@ -89,6 +89,26 @@ test("a shared threat forms a time-limited coalition without changing pairwise d
   assert.equal(isAntiHegemonyNonAggressionActive(accepted.nextState, proposer, invitee), true);
 });
 
+test("an anti-hegemony pact hides alliance breaking and rejects stale attempts without mutation", () => {
+  const { accepted } = inviteAndJoin();
+  const state = activeAs(freshDiplomacyActions({ ...accepted.nextState,
+    diplomacy: setRelation(accepted.nextState.diplomacy, proposer, invitee, "allied"),
+  }), proposer);
+  const rng = createRng(23);
+  const stateBefore = structuredClone(state);
+  const rngBefore = structuredClone(rng);
+
+  assert.equal(isAntiHegemonyNonAggressionActive(state, proposer, invitee), true);
+  assert.ok(!listLegalCommands(state, proposer).some((command) => command.type === "breakAlliance"
+    && command.targetFactionId === invitee));
+
+  const rejected = stepGame(state, { type: "breakAlliance", targetFactionId: invitee }, rng);
+  assert.equal(rejected.ok, false);
+  assert.deepEqual(rejected.error, { code: "anti-hegemony-contract-unavailable", reason: "relationship" });
+  assert.deepEqual(state, stateBefore);
+  assert.deepEqual(rng, rngBefore);
+});
+
 test("direct hostility and a live truce both block an invitation", () => {
   const state = threatState();
   const hostilePair = { ...state, diplomacy: setRelation(state.diplomacy, proposer, invitee, "hostile") };

@@ -765,7 +765,7 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       if (canNegotiate && relation === "hostile") {
         commands.push({ type: "negotiate", targetFactionId: target.id, objective: "truce" });
       }
-      if (relation === "allied") {
+      if (relation === "allied" && !isAntiHegemonyNonAggressionActive(state, faction.id, target.id)) {
         commands.push({ type: "breakAlliance", targetFactionId: target.id });
       }
       if (canNegotiate && relation !== "allied") {
