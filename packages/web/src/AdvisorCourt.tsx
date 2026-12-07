@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DIPLOMACY_COST, estimateMarchFoodCost, listLegalCommands, planStrategyPolicy, previewGeneralRecruitment, previewNegotiation, strategyAdvisor } from "../../core/src/game.js";
 import { estimateMarchStrength } from "../../core/src/automation.js";
+import { assessDecisionRisks, type DecisionRiskItem } from "../../core/src/decision-risks.js";
 import { assessMarchBattlefield } from "../../core/src/battle-map.js";
 import { assessStrategyPolicies } from "../../core/src/strategy.js";
 import type { StepGameOptions } from "../../core/src/game.js";
@@ -265,12 +266,14 @@ export function describeAdvisorDecision(current: GameState, order: AdvisorDecisi
               ? ` ${terrainLabel} 요충지로 제한된 진입로와 성벽 방어가 견고합니다.`
               : ` ${terrainLabel} 요충지로 정면 돌파 시 수비가 유리합니다.`
         : "";
+      const risks = assessDecisionRisks(state, order, rules.simulationModelingRules !== false);
       return {
         order: `${source?.name} → ${target?.name} · ${number.format(order.troops)}명 출진`,
         reason: `${remembered}${assessment.isChokepoint ? `${terrainLabel} · ` : ""}적 주둔 병력 ${number.format(target?.troops ?? 0)}명${estimate === null || intellect < 90 ? "" : ` · 관측 전력 중 아군 비중 약 ${Math.round(100 * estimate.attack / (estimate.attack + estimate.defense))}%`}`,
         cost: `군량 ${number.format(estimateMarchFoodCost(state, order.sourceCityId, order.targetCityId, order.troops, rules.simulationModelingRules !== false))} · 출진 도시 행동력`,
         approved: `${target?.name ?? "상대 거점"}을 확보하기 위해 출진합니다.`,
-        risk: `${source?.name ?? "출진 도시"}에 주둔 ${number.format(Math.max(0, (source?.troops ?? 0) - committedFromSource))}명이 남습니다.${chokepointNote} 교전에서 병력을 잃을 수 있습니다.`,
+        risk: `${source?.name ?? "출진 도시"}에 주둔 ${number.format(Math.max(0, (source?.troops ?? 0) - committedFromSource))}명이 남습니다.${chokepointNote}`,
+        risks,
         declined: "제안한 도시에 출진하지 않고 나머지 월 명령을 검토합니다.",
       };
     }
@@ -509,14 +512,26 @@ export function AdvisorDecisionDialog({ state, decision, disabled, apply, rules 
 }
 
 function DecisionPreview({ preview, heading, testId }: {
-  preview: ReturnType<typeof describeAdvisorDecision>;
+  preview: ReturnType<typeof describeAdvisorDecision> & { readonly risks?: readonly DecisionRiskItem[] };
   heading: string;
   testId: string;
 }) {
+  const risks = preview.risks ?? [];
   return <section data-testid={testId}>
     <span className="eyebrow">{heading}</span>
     <h3>{preview.order}</h3>
     {preview.reason !== "" && <p>{preview.reason}</p>}
-    <dl><dt>비용</dt><dd>{preview.cost}</dd><dt>집행</dt><dd>{preview.approved}</dd><dt>위험</dt><dd>{preview.risk}</dd></dl>
+    <dl>
+      <dt>비용</dt><dd>{preview.cost}</dd>
+      <dt>집행</dt><dd>{preview.approved}</dd>
+      {risks.length > 0 && <dt>위험</dt>}
+      {risks.length > 0 && <dd data-testid={`${testId}-risks`}>
+        <ul className="decision-risk-list">
+          {risks.map((item, idx) => <li key={idx}>
+            <strong>{item.evidence}</strong> — {item.impact}{item.mitigation === undefined ? "" : ` (${item.mitigation})`}
+          </li>)}
+        </ul>
+      </dd>}
+    </dl>
   </section>;
 }

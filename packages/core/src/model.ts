@@ -569,8 +569,15 @@ export interface AdvisorDecisionOption {
   readonly order: AdvisorDecisionOrder;
 }
 
+export interface AdvisorDecisionGoal {
+  readonly kind: "capture" | "defend" | "stabilize-front" | "recover";
+  readonly label: string;
+  readonly targetCityId?: CityId;
+  readonly targetFactionId?: FactionId;
+}
+
 export type PendingDecision =
-  | { readonly kind: "strategy"; readonly order: AdvisorDecisionOrder; readonly alternative?: AdvisorDecisionOrder; readonly choices?: readonly AdvisorDecisionOption[]; readonly agendaItemId?: string }
+  | { readonly kind: "strategy"; readonly goal?: AdvisorDecisionGoal; readonly order: AdvisorDecisionOrder; readonly alternative?: AdvisorDecisionOrder; readonly choices?: readonly AdvisorDecisionOption[]; readonly agendaItemId?: string }
   | { readonly kind: "prisoners"; readonly cityId: CityId; readonly generalIds: readonly GeneralId[] };
 
 export type CouncilOpinionRole = "front-governor" | "rear-governor" | "advisor" | "high-intellect";
