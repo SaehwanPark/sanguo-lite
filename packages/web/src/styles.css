@@ -98,7 +98,7 @@
 @media (min-width: 1600px) {
   .app-shell { grid-template-rows: 76px minmax(0, 1fr) 176px; gap: 15px; padding: 18px 24px; }
   .topbar { padding: 0 22px; }
-  .main-grid { grid-template-columns: minmax(0, 1fr) minmax(350px, 420px); gap: 15px; }
+  .main-grid { grid-template-columns: minmax(0, 1fr) clamp(520px, 36%, 760px); gap: 15px; }
   .panel-toolbar { height: 72px; padding: 0 25px; }
   .panel-toolbar h2 { font-size: 18px; }
   .context-content { padding: 21px 21px 18px; }
@@ -117,7 +117,7 @@
   .topbar { grid-template-columns: auto 1fr; row-gap: 6px; padding: 8px 12px; }
   .campaign-status { justify-content: flex-end; }
   .top-controls { grid-column: 1 / -1; justify-content: flex-end; }
-  .main-grid { grid-template-columns: minmax(0, 1fr) 320px; }
+  .main-grid { grid-template-columns: minmax(0, 1fr) clamp(340px, 38%, 420px); }
 }
 
 .app-shell.battle-shell { grid-template-rows: auto minmax(0, 1fr) 112px; }
@@ -423,3 +423,18 @@
 .advisor-decision dd { margin: 0; }
 .roster-controls select { background: var(--ink); color: var(--cream); border: 1px solid var(--line-strong); border-radius: 5px; }
 .stat-mini abbr { text-decoration: none; }
+.initial-advisor-dialog { width: min(680px, 94vw); max-height: calc(100dvh - 36px); overflow-y: auto; }
+.initial-advisor-list { display: grid; gap: 8px; margin: 12px 0 16px; max-height: 48dvh; overflow-y: auto; padding-right: 4px; }
+.initial-advisor-option { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(17, 26, 34, .62); cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+.initial-advisor-option:hover { border-color: var(--line-strong); }
+.initial-advisor-option.selected { border-color: var(--gold); background: rgba(207, 172, 110, .1); }
+.initial-advisor-option input { margin-top: 3px; accent-color: var(--gold); }
+.initial-advisor-body { min-width: 0; flex: 1; }
+.initial-advisor-body header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.initial-advisor-body small { color: var(--muted); font-size: var(--text-small); }
+.initial-advisor-body p { margin: 5px 0 0; color: #c7cecb; font-size: var(--text-small); line-height: 1.45; }
+.advisor-badge-recommended { padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(207, 172, 110, .55); background: rgba(207, 172, 110, .16); color: var(--gold-bright); font-size: 11px; font-weight: 700; }
+.council-meeting-dialog { width: min(780px, 94vw); }
+.council-meeting-brief { display: grid; gap: 8px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgba(17, 26, 34, .66); }
+.council-meeting-brief p { margin: 0; font-size: var(--text-support); line-height: 1.5; }
+.council-meeting-brief small { color: var(--muted); font-size: var(--text-small); }

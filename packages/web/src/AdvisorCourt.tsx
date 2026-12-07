@@ -9,7 +9,7 @@ import { recaptureTarget } from "../../core/src/recapture-memory.js";
 import { previewSupportRequest } from "../../core/src/support-contracts.js";
 import { COOPERATION_CONFIG } from "../../core/src/cooperation-config.js";
 import { absoluteMonth } from "../../core/src/calendar.js";
-import type { AdvisorDecisionOrder, AdvisorStyle, CouncilAgendaItem, GameCommand, GameState, GeneralId, PendingDecision } from "../../core/src/model.js";
+import type { AdvisorDecisionOrder, AdvisorStyle, CouncilAgendaItem, FactionId, GameCommand, GameState, GeneralId, PendingDecision, ScenarioData } from "../../core/src/model.js";
 import { advisorStyleLabels, describeCourtDirective, describeStrategyForecast, strategyPolicyLabels } from "./advice.js";
 import { battlefieldArchetypeLabel } from "./BattleDeployment.js";
 import { CourtDirectiveEditor } from "./CourtDirectiveEditor.js";
@@ -134,10 +134,6 @@ function CouncilAgendaCard({ item, state, legal, disabled, apply }: {
     <header><strong>{item.title}</strong><span>{councilStatusLabels[status]}</span></header>
     <p>{item.context}</p>
     {item.confidence !== undefined && <small>관측 신뢰도 {item.confidence}% · {absoluteMonthLabel(item.expiresAtMonth)}까지</small>}
-    <ul className="council-opinions">{item.opinions.map((opinion) => <li key={`${opinion.generalId}-${opinion.role}`}>
-      <strong>{state.generals[opinion.generalId]?.name ?? "중신"} · {councilRoleLabels[opinion.role]}</strong><span>{opinion.text}</span>
-    </li>)}</ul>
-    <p className="council-advisor-summary">{item.advisorSummary}</p>
     {status === "open" && <div className="council-agenda-actions">
       {available ? <button type="button" className="secondary-button small" data-testid="open-council-agenda"
         disabled={disabled} onClick={() => apply(command)}>회의 열기</button>
@@ -370,28 +366,122 @@ export function describeAdvisorDecision(current: GameState, order: AdvisorDecisi
   }
 }
 
+export function InitialAdvisorDialog({ scenario, factionId, onConfirm, onCancel }: {
+  scenario: ScenarioData;
+  factionId: FactionId;
+  onConfirm: (advisorId: GeneralId | null) => void;
+  onCancel: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const faction = scenario.factions.find((item) => item.id === factionId);
+  const rulerId = faction?.rulerGeneralId;
+  const candidates = scenario.generals
+    .filter((general) => general.factionId === factionId && general.id !== rulerId)
+    .sort((left, right) => right.stats.intellect - left.stats.intellect || left.id.localeCompare(right.id));
+  const recommendedId = candidates[0]?.id ?? null;
+  const [selectedId, setSelectedId] = useState<GeneralId | null>(recommendedId);
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const element = dialog.current;
+    element?.showModal();
+    return () => {
+      element?.close();
+      previous?.focus();
+    };
+  }, []);
+
+  const traitById = new Map(scenario.traits.map((trait) => [trait.id, trait]));
+  const depthLabel = (intellect: number) => intellect >= 90 ? "탐색 3개월" : intellect >= 70 ? "탐색 2개월" : "탐색 1개월";
+
+  return <dialog ref={dialog} className="event-dialog initial-advisor-dialog" aria-labelledby="initial-advisor-title"
+    data-testid="initial-advisor-dialog"
+    onCancel={(event) => {
+      event.preventDefault();
+      onCancel();
+    }}>
+    <span className="eyebrow">{faction?.name ?? "출정 준비"} · 첫 월 진행 전 임명</span>
+    <h2 id="initial-advisor-title">초대 책사 선택</h2>
+    <p className="muted-note">첫 월을 시작하기 전에 국정을 맡길 책사를 임명하거나 군주 친정(직접 조종)을 선택하세요. 초기 임명은 비용과 교체 대기 없이 적용됩니다.</p>
+    {candidates.length === 0 && <p className="muted-note" data-testid="initial-advisor-empty">임명 가능한 책사 후보가 없습니다. 군주 친정으로 시작합니다.</p>}
+    <div className="initial-advisor-list" role="radiogroup" aria-label="초대 책사 후보">
+      {candidates.map((general) => {
+        const style = general.advisorStyle ?? "balanced";
+        const trait = general.traitId === null ? undefined : traitById.get(general.traitId);
+        const isRecommended = general.id === recommendedId;
+        const checked = selectedId === general.id;
+        return <label key={general.id} className={`initial-advisor-option${checked ? " selected" : ""}${isRecommended ? " recommended" : ""}`}
+          data-testid={`initial-advisor-option-${general.id}`} data-selected={checked ? "true" : "false"}>
+          <input type="radio" name="initial-advisor" value={general.id} checked={checked}
+            onChange={() => setSelectedId(general.id)} />
+          <div className="initial-advisor-body">
+            <header>
+              <strong>{general.name}</strong>
+              {isRecommended && <span className="advisor-badge-recommended">추천</span>}
+              <small>지력 {general.stats.intellect} · {advisorStyleLabels[style]} · {depthLabel(general.stats.intellect)}{trait === undefined ? "" : ` · ${trait.name}`}</small>
+            </header>
+            <p>{styleSummaries[style]}</p>
+          </div>
+        </label>;
+      })}
+      <label className={`initial-advisor-option${selectedId === null ? " selected" : ""}`}
+        data-testid="initial-advisor-option-direct" data-selected={selectedId === null ? "true" : "false"}>
+        <input type="radio" name="initial-advisor" value="" checked={selectedId === null}
+          onChange={() => setSelectedId(null)} />
+        <div className="initial-advisor-body">
+          <header>
+            <strong>직접 조종 (친정)</strong>
+            <small>위임 없음 · 모든 도시 직접 명령</small>
+          </header>
+          <p>책사를 두지 않고 군주가 직접 내정과 출진을 지휘합니다. 이후 언제든 책사를 임명할 수 있습니다.</p>
+        </div>
+      </label>
+    </div>
+    <div className="replace-actions">
+      <button type="button" className="quiet-button" data-testid="cancel-initial-advisor" onClick={onCancel}>취소</button>
+      <button type="button" className="turn-button" data-testid="confirm-initial-advisor"
+        onClick={() => onConfirm(selectedId)}>{selectedId === null ? "친정으로 출정" : "임명 후 출정"}</button>
+    </div>
+  </dialog>;
+}
+
 export function AdvisorDecisionDialog({ state, decision, disabled, apply, rules }: {
   state: GameState; decision: PendingDecision; disabled: boolean; apply: (command: GameCommand) => void; rules: StepGameOptions;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const element = dialog.current;
     element?.showModal();
-    return () => element?.close();
+    return () => {
+      element?.close();
+      previous?.focus();
+    };
   }, []);
   const preview = decision.kind === "strategy" ? describeAdvisorDecision(state, decision.order, rules.legacyNestedRules ? {} : rules) : null;
   const choices = decision.kind === "strategy" ? decision.choices : undefined;
   const alternative = decision.kind === "strategy" && decision.alternative !== undefined
     ? describeAdvisorDecision(state, decision.alternative, rules.legacyNestedRules ? {} : rules) : null;
   const agendaDecision = decision.kind === "strategy" && decision.agendaItemId !== undefined;
+  const agendaItem = agendaDecision
+    ? state.quarterlyBriefing?.councilAgenda?.find((item) => item.id === decision.agendaItemId)
+    : undefined;
   const action = (choice: Extract<GameCommand, { type: "advisorDecision" }>["choice"], label: string) =>
     <button className={choice === "approve" || choice === "invite" || choice === "delegate" ? "turn-button" : "quiet-button"} type="button"
       disabled={disabled} data-testid={`advisor-decision-${choice}`} data-state={disabled ? "waiting" : "ready"}
       onClick={() => apply({ type: "advisorDecision", choice })}>{label}</button>;
-  return <dialog ref={dialog} className={`event-dialog advisor-decision${alternative === null ? "" : " with-alternative"}`} aria-labelledby="advisor-decision-title"
-    data-testid="advisor-decision" data-state={decision.kind}
+  return <dialog ref={dialog} className={`event-dialog advisor-decision${alternative === null ? "" : " with-alternative"}${agendaItem === undefined ? "" : " council-meeting-dialog"}`}
+    aria-labelledby="advisor-decision-title" data-testid="advisor-decision" data-state={decision.kind}
     onCancel={(event) => event.preventDefault()}>
-    <h2 id="advisor-decision-title">국운 결재</h2>
+    <h2 id="advisor-decision-title">{agendaItem === undefined ? "국운 결재" : `어전회의 · ${agendaItem.title}`}</h2>
+    {agendaItem !== undefined && <section className="council-meeting-brief" data-testid="council-meeting-brief">
+      <p>{agendaItem.context}</p>
+      {agendaItem.confidence !== undefined && <small>관측 신뢰도 {agendaItem.confidence}% · {absoluteMonthLabel(agendaItem.expiresAtMonth)}까지</small>}
+      <ul className="council-opinions">{agendaItem.opinions.map((opinion) => <li key={`${opinion.generalId}-${opinion.role}`}>
+        <strong>{state.generals[opinion.generalId]?.name ?? "중신"} · {councilRoleLabels[opinion.role]}</strong><span>{opinion.text}</span>
+      </li>)}</ul>
+      <p className="council-advisor-summary"><strong>책사 종합</strong> · {agendaItem.advisorSummary}</p>
+    </section>}
     {decision.kind === "prisoners" ? <>
       <p>{state.cities[decision.cityId]?.name}에서 {decision.generalIds.map((id) => state.generals[id]?.name).join(", ")}을 확보했습니다.</p>
       <p>옛 세력에 대한 충성도가 55 이하인 장수는 등용 제안을 받아들입니다.</p>

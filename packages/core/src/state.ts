@@ -1,7 +1,7 @@
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { cityActionPoints, defaultCityTraining } from "./city-actions.js";
 import { initializeCitySpecializations } from "./city-specialization.js";
-import type { CampaignDifficulty, FactionId, GameState, General, ScenarioData } from "./model.js";
+import type { CampaignDifficulty, FactionId, GameState, General, GeneralId, ScenarioData } from "./model.js";
 
 export function isAppearanceDue(appearance: General["appearance"], date: { readonly year: number; readonly month: number }): boolean {
   return appearance !== undefined && (appearance.year < date.year || appearance.year === date.year && appearance.month <= date.month);
@@ -24,6 +24,7 @@ export function createInitialState(
   intrigueRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
   infiltrationRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
   moraleTransferRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
+  initialAdvisorId?: GeneralId | null,
 ): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;
@@ -34,8 +35,21 @@ export function createInitialState(
 
   const useCourt = scenario.campaignRules.advisorCourt !== undefined;
   const ruler = scenario.factions.find(({ id }) => id === activeFactionId)?.rulerGeneralId;
-  const advisor = useCourt ? scenario.generals.filter((general) => general.factionId === activeFactionId && general.id !== ruler)
+  const defaultAdvisor = useCourt ? scenario.generals.filter((general) => general.factionId === activeFactionId && general.id !== ruler)
     .sort((a, b) => b.stats.intellect - a.stats.intellect || a.id.localeCompare(b.id))[0] : undefined;
+  let advisor = defaultAdvisor;
+  if (useCourt && initialAdvisorId !== undefined) {
+    if (initialAdvisorId === null) {
+      advisor = undefined;
+    } else {
+      const chosen = scenario.generals.find((general) => general.id === initialAdvisorId
+        && general.factionId === activeFactionId && general.id !== ruler);
+      if (chosen === undefined) {
+        throw new RangeError(`Initial advisor '${initialAdvisorId}' is not eligible for faction '${activeFactionId}'.`);
+      }
+      advisor = chosen;
+    }
+  }
   const delegatedCityIds = scenario.campaignRules.strategyBriefing === undefined || (useCourt && advisor === undefined) ? [] : scenario.cities
     .filter((city) => city.factionId === activeFactionId).map(({ id }) => id).sort();
   const delegated = new Set(delegatedCityIds);

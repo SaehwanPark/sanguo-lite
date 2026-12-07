@@ -96,6 +96,7 @@ export class GameSessionManager {
       readonly intrigueRulesVersion?: 0 | 1;
       readonly infiltrationRulesVersion?: 0 | 1;
       readonly moraleTransferRulesVersion?: 0 | 1;
+      readonly initialAdvisorId?: GeneralId | null;
       readonly advisorOverride?: { readonly intellect: number; readonly style?: AdvisorStyle };
     } = {},
   ): ServiceResult<{ readonly sessionId: string; readonly state: GameState; readonly scenarioDigest: string; readonly advisorId?: GeneralId }> {
@@ -123,7 +124,8 @@ export class GameSessionManager {
       realm ? 1 : 0, realm ? 1 : 0, options.annexationRulesVersion ?? (realm ? 1 : 0),
       options.antiHegemonyRulesVersion ?? (realm ? 1 : 0), options.intelligenceRulesVersion ?? (realm ? 1 : 0),
       options.councilRulesVersion ?? (realm ? 1 : 0), options.intrigueRulesVersion ?? (realm ? 1 : 0),
-      options.infiltrationRulesVersion ?? (realm ? 1 : 0), options.moraleTransferRulesVersion ?? (realm ? 1 : 0));
+      options.infiltrationRulesVersion ?? (realm ? 1 : 0), options.moraleTransferRulesVersion ?? (realm ? 1 : 0),
+      options.initialAdvisorId);
     const rng = createRng(seed);
     const sessionId = `session-${this.nextSessionNumber++}`;
     const replay: SessionReplay = {
@@ -132,6 +134,7 @@ export class GameSessionManager {
       scenarioDigest: asset.digest,
       seed,
       activeFactionId: state.activeFactionId,
+      ...(options.initialAdvisorId === undefined ? {} : { initialAdvisorId: options.initialAdvisorId }),
       ...(state.difficulty === undefined ? {} : { difficulty: state.difficulty }),
       ...(options.advisorOverride === undefined ? {} : {
         advisorOverride: {
@@ -442,7 +445,7 @@ export class GameSessionManager {
       replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0,
       replay.annexationRulesVersion ?? 0, replay.antiHegemonyRulesVersion ?? 0, replay.intelligenceRulesVersion ?? 0,
       replay.councilRulesVersion ?? 0, replay.intrigueRulesVersion ?? 0, replay.infiltrationRulesVersion ?? 0,
-      replay.moraleTransferRulesVersion ?? 0);
+      replay.moraleTransferRulesVersion ?? 0, replay.initialAdvisorId);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -694,6 +697,7 @@ const replaySchema = z.object({
   scenarioDigest: z.string().regex(/^[0-9a-f]{64}$/),
   seed: z.number().int().min(0).max(0xffff_ffff),
   activeFactionId: z.string().min(1),
+  initialAdvisorId: z.string().min(1).nullable().optional(),
   difficulty: z.enum(campaignDifficulties).optional(),
   advisorOverride: z.object({
     factionId: z.string().min(1),
