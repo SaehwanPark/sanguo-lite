@@ -8,6 +8,7 @@ import { cancelCooperation, canAcceptCooperation, reconcileCooperationOperations
   requestCooperation, respondCooperation } from "./cooperation-contracts.js";
 import { canAcceptCoercion, coercionHostilityError, previewCoercionOffer, reconcileCoercionOffers,
   requestCoercion, respondCoercion } from "./coercion-contracts.js";
+import { proposeDiplomaticContract, reconcileDiplomaticContracts, respondDiplomaticContract } from "./diplomatic-contracts.js";
 import { canAcceptAnnexation, previewAnnexationOffer, reconcileAnnexationOffers,
   requestAnnexation, respondAnnexation } from "./annexation-contracts.js";
 import { canAcceptAntiHegemonyInvitation, canProposeAntiHegemonyRenewal,
@@ -16,6 +17,7 @@ import { canAcceptAntiHegemonyInvitation, canProposeAntiHegemonyRenewal,
   respondAntiHegemonyInvitation, respondAntiHegemonyRenewal } from "./anti-hegemony-contracts.js";
 export { annexationAcceptanceScore, previewAnnexationOffer } from "./annexation-contracts.js";
 export { coercionAcceptanceScore, estimatePublicFactionPower, previewCoercionOffer, publicFactionPowerRatio } from "./coercion-contracts.js";
+export { evaluateDiplomaticContract, previewDiplomaticContract } from "./diplomatic-contracts.js";
 export { antiHegemonyAcceptanceScore, previewAntiHegemonyInvitation } from "./anti-hegemony-contracts.js";
 export { DIPLOMACY_COST, estimateDiplomacySuccessChance, previewNegotiation } from "./diplomacy-commands.js";
 export { INTRIGUE_CONFIG } from "./intrigue-config.js";
@@ -839,6 +841,14 @@ function listCommandsForFaction(state: GameState, factionId: FactionId, includeD
       commands.push({ type: "respondCoercion", offerId: offer.offerId, response: "accept" });
     }
   }
+  for (const contract of state.diplomaticContractRulesVersion === 1 ? state.diplomaticContracts ?? [] : []) {
+    if (contract.status !== "pending" && contract.status !== "countered") continue;
+    const responder = contract.counterCount % 2 === 0 ? contract.targetFactionId : contract.proposerFactionId;
+    if (responder === faction.id) {
+      commands.push({ type: "respondDiplomaticContract", contractId: contract.contractId, response: "accept", expectedRevision: contract.revision });
+      commands.push({ type: "respondDiplomaticContract", contractId: contract.contractId, response: "reject", expectedRevision: contract.revision });
+    }
+  }
   for (const offer of state.annexationRulesVersion === 1 ? state.annexationOffers ?? [] : []) {
     if (offer.targetFactionId !== faction.id || offer.status !== "pending"
       || absoluteMonth(state.year, state.month) >= offer.responseDueMonth
@@ -1099,6 +1109,10 @@ function applyCommand(
       const respond = () => respondCoercion(state, command.offerId, command.response, rng);
       return command.response === "accept" ? applyDiplomaticAction(state, "support", respond) : respond();
     }
+    case "proposeDiplomaticContract":
+      return applyDiplomaticAction(state, "support", () => proposeDiplomaticContract(state, command, rng));
+    case "respondDiplomaticContract":
+      return respondDiplomaticContract(state, command, rng);
     case "requestAnnexation":
       return applyDiplomaticAction(state, "support", () => requestAnnexation(state, command.offerId, command.targetFactionId, rng));
     case "respondAnnexation": {
@@ -1388,9 +1402,12 @@ function endTurn(
         .filter(([, entry]) => currentMonthKey - entry.lastMonthKey <= 1),
     );
   const { expeditionCarryover: _discardCarryover, ...baseNextState } = delegatedActions.state;
-  const expired = expireTruces(delegatedActions.state.diplomacy, year, month);
+  const reconciledContractEvents: DomainEvent[] = [];
+  const reconciledContracts = reconcileDiplomaticContracts({ ...delegatedActions.state, year, month }, reconciledContractEvents);
+  const expired = expireTruces(reconciledContracts.diplomacy, year, month);
   const nextState: GameState = {
     ...baseNextState,
+    ...(reconciledContracts.diplomaticContracts === undefined ? {} : { diplomaticContracts: reconciledContracts.diplomaticContracts }),
     year,
     month,
     phase: "strategy",
@@ -1590,8 +1607,9 @@ function matchesEvent(state: GameState, event: GameState["events"][number]): boo
 export function projectStrategyMonth(state: GameState, factionIds: readonly FactionId[]): GameState {
   const year = state.year + Number(state.month === 12);
   const month = state.month % 12 + 1;
+  const reconciledContracts = reconcileDiplomaticContracts({ ...state, year, month }, []);
   return settleMonthlyEconomy({
-    ...state, year, month, diplomacy: expireTruces(state.diplomacy, year, month).diplomacy,
+    ...reconciledContracts, year, month, diplomacy: expireTruces(reconciledContracts.diplomacy, year, month).diplomacy,
     cities: Object.fromEntries(Object.entries(state.cities).map(([id, city]) =>
       [id, city.actedThisTurn || city.actionHistoryThisTurn?.length ? resetCityActions(city) : city])),
   }, [...factionIds]).state;

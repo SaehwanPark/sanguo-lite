@@ -311,6 +311,21 @@ export function summarizeDomainEvent(
     const reason = event.reason === "alliance-formed" ? "동맹 성립" : "세력 소멸";
     return `위압 협약 종료 · ${reason} · ${factionName(event.proposerFactionId)} ↔ ${factionName(event.targetFactionId)}`;
   }
+  if (event.type === "diplomaticContractProposed") {
+    const kind = event.kind === "ultimatum" ? "최후통첩" : "계약형 휴전";
+    return `${factionName(event.proposerFactionId)} → ${factionName(event.targetFactionId)} ${kind} 제안 (${event.terms.durationMonths}개월 · ${formatAbsoluteMonth(event.expiresAtMonth)}까지)`;
+  }
+  if (event.type === "diplomaticContractResolved") {
+    const kind = event.kind === "ultimatum" ? "최후통첩" : "계약형 휴전";
+    const outcomeLabels = {
+      "accepted-executed": "합의 이행",
+      countered: "역제안",
+      rejected: "거절",
+      expired: "만료",
+      withdrawn: "철회",
+    } as const;
+    return `${kind} ${outcomeLabels[event.status]} · ${factionName(event.proposerFactionId)} ↔ ${factionName(event.targetFactionId)}`;
+  }
   if (event.type === "annexationOffered") {
     return `${factionName(event.proposerFactionId)} → ${factionName(event.targetFactionId)} 평화 합병 제안 · 국력 ${event.powerRatio.toFixed(1)}배 · ${formatAbsoluteMonth(event.responseDueMonth)}까지 응답`;
   }

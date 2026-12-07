@@ -40,6 +40,8 @@ import {
   estimatePublicFactionPower,
   publicFactionPowerRatio,
   previewCoercionOffer,
+  evaluateDiplomaticContract,
+  previewDiplomaticContract,
   previewAnnexationOffer,
   annexationAcceptanceScore,
   antiHegemonyAcceptanceScore,
@@ -312,6 +314,8 @@ function labelForCommand(command: GameCommand, state?: GameState): string {
     case "respondCooperation": return command.response === "accept" ? "합공 수락" : "합공 거절";
     case "cancelCooperation": return "합공 약속 취소";
     case "requestCoercion": return "위압 종속 제안";
+    case "proposeDiplomaticContract": return command.kind === "ultimatum" ? "최후통첩 발송" : "계약형 휴전 제안";
+    case "respondDiplomaticContract": return "외교 계약 응답";
     case "respondCoercion": return command.response === "accept" ? "위압 요구 수락" : "위압 요구 거절";
     case "requestAnnexation": return "평화 합병 제안";
     case "respondAnnexation": return command.response === "accept" ? "평화 합병 수락" : "평화 합병 거절";
@@ -369,6 +373,8 @@ const eventLabels: Readonly<Record<DomainEvent["type"], string>> = {
     coercionRejected: "위압 요구 거절",
     coercionExpired: "위압 협약 만료",
     coercionCancelled: "위압 협약 취소",
+    diplomaticContractProposed: "외교 계약 제안",
+    diplomaticContractResolved: "외교 계약 결과",
     annexationOffered: "평화 합병 제안",
     annexationRejected: "평화 합병 거절",
     annexationExpired: "평화 합병 제안 만료",
@@ -2694,6 +2700,9 @@ function DiplomacyInspector({ state, targetFactionId, legal, apply, delegation }
           {coercionOffers[0]!.closedAtMonth === undefined ? "" : ` · ${formatAbsoluteMonth(coercionOffers[0]!.closedAtMonth)}`}
         </p>}
       </section>}
+      {state.diplomaticContractRulesVersion === 1 && target !== undefined && status !== "allied" && (
+        <DiplomaticContractPanel state={state} targetFactionId={target.id} status={status} disabled={delegation !== null} apply={apply} />
+      )}
       {state.annexationRulesVersion === 1 && (state.campaignRules.strategy === "realm") && (target !== undefined || annexationOffers.length > 0) && <section className="support-contract-panel annexation-panel" aria-label="평화 합병 협약" data-testid="annexation-panel">
         <div className="subsection-heading"><span>평화 합병</span><small>공개 국력 {MODELING_CONFIG.diplomacy.annexation.minimumPowerRatio}배 이상 · 응답 {MODELING_CONFIG.diplomacy.annexation.offerExpiresAfterMonths}개월</small></div>
         <p className="support-contract-guidance">고립된 세력만 제안할 수 있습니다. 제안은 자동 성공하지 않으며, 대상은 안전성·관계·군주 성향·제안자의 평판을 따져 결정합니다. 수락하면 도시·병력·금·군량과 현지 장수들이 한 번에 합류합니다.</p>
@@ -3399,4 +3408,90 @@ function AuditInspector({ replay, step }: { replay: ReplayDocument; step: number
 
 function eventSummary(event: DomainEvent, state?: GameState, before?: GameState): string {
   return summarizeDomainEvent(event, state, before);
+}
+
+function DiplomaticContractPanel({ state, targetFactionId, status, disabled, apply }: {
+  state: GameState;
+  targetFactionId: FactionId;
+  status: "hostile" | "neutral";
+  disabled: boolean;
+  apply: (command: GameCommand) => void;
+}) {
+  const kind = status === "hostile" ? "truce" : "ultimatum";
+  const [goldDelta, setGoldDelta] = useState(status === "hostile" ? 200 : -500);
+  const [foodDelta, setFoodDelta] = useState(0);
+  const [durationMonths, setDurationMonths] = useState<3 | 6 | 12>(6);
+  const [cedeCityId, setCedeCityId] = useState<string>("");
+  const terms = {
+    goldDelta,
+    foodDelta,
+    durationMonths,
+    ...(cedeCityId === "" ? {} : { cedeCityId: cedeCityId as CityId }),
+  };
+  const preview = previewDiplomaticContract(state, state.playerFactionId, targetFactionId, kind, terms);
+  const activeContracts = (state.diplomaticContracts ?? []).filter((contract) =>
+    (contract.status === "pending" || contract.status === "countered")
+    && ((contract.proposerFactionId === state.playerFactionId && contract.targetFactionId === targetFactionId)
+      || (contract.proposerFactionId === targetFactionId && contract.targetFactionId === state.playerFactionId)));
+  const eligibleCedeCities = Object.values(state.cities).filter((city) => {
+    if (city.factionId !== state.playerFactionId && city.factionId !== targetFactionId) return false;
+    const owner = state.factions[city.factionId];
+    const receiverId = city.factionId === state.playerFactionId ? targetFactionId : state.playerFactionId;
+    const ownerCities = Object.values(state.cities).filter((c) => c.factionId === city.factionId);
+    return owner?.capitalCityId !== city.id && ownerCities.length > 1
+      && city.adjacentCityIds.some((adjId) => state.cities[adjId]?.factionId === receiverId);
+  });
+  const contractId = `contract-${kind}-${state.playerFactionId}-${targetFactionId}-${state.year}-${state.month}`;
+  return <section className="support-contract-panel" aria-label={kind === "truce" ? "계약형 휴전" : "전쟁 전 최후통첩"} data-testid="diplomatic-contract-panel">
+    <div className="subsection-heading">
+      <span>{kind === "truce" ? "계약형 휴전" : "최후통첩 · 전쟁 전 교섭"}</span>
+      <small>{kind === "truce" ? "양방향 조건 · 합의 시 100% 이행" : "요구/양보 조건 · 결렬 시 개전 또는 철회"}</small>
+    </div>
+    {activeContracts.length === 0 ? <>
+      <div className="diplomatic-contract-inputs">
+        <label><span>금 (+제공 / -요구)</span><input type="number" step={100} value={goldDelta} onChange={(e) => setGoldDelta(Number(e.currentTarget.value) || 0)} /></label>
+        <label><span>군량 (+제공 / -요구)</span><input type="number" step={200} value={foodDelta} onChange={(e) => setFoodDelta(Number(e.currentTarget.value) || 0)} /></label>
+        <label><span>기간</span><select value={durationMonths} onChange={(e) => setDurationMonths(Number(e.currentTarget.value) as 3 | 6 | 12)}>
+          <option value={3}>3개월</option><option value={6}>6개월</option><option value={12}>12개월</option>
+        </select></label>
+        {eligibleCedeCities.length > 0 && <label><span>인접 거점 할양 (선택)</span><select value={cedeCityId} onChange={(e) => setCedeCityId(e.currentTarget.value)}>
+          <option value="">없음</option>
+          {eligibleCedeCities.map((city) => <option key={city.id} value={city.id}>{city.name} ({state.factions[city.factionId]?.name})</option>)}
+        </select></label>}
+      </div>
+      <p className="support-contract-guidance" data-testid="diplomatic-contract-assessment">
+        {preview.available
+          ? `${preview.evaluation.tier === "acceptable" ? "수락 가능" : preview.evaluation.tier === "counterable" ? "추가 조건 필요 (역제안 가능)" : "거절 예상"}${preview.evaluation.reasonTags.length > 0 ? ` · ${preview.evaluation.reasonTags.join(" · ")}` : ""}`
+          : "현재 조건으로 제안할 수 없습니다."}
+      </p>
+      <button type="button" className="secondary-button" disabled={disabled || !preview.available}
+        data-testid="propose-diplomatic-contract"
+        onClick={() => apply({ type: "proposeDiplomaticContract", contractId, targetFactionId, kind, terms })}>
+        {kind === "truce" ? "계약형 휴전 제안" : "최후통첩 발송"}
+      </button>
+    </> : <ul className="support-contract-list" data-testid="diplomatic-contract-list">
+      {activeContracts.map((contract) => {
+        const responder = contract.counterCount % 2 === 0 ? contract.targetFactionId : contract.proposerFactionId;
+        const canRespond = responder === state.playerFactionId;
+        const evalResult = evaluateDiplomaticContract(state, contract.proposerFactionId, contract.targetFactionId, contract.kind, contract.terms, responder);
+        return <li className="support-contract-row" key={contract.contractId}>
+          <div>
+            <strong>{contract.kind === "truce" ? "계약형 휴전" : "최후통첩"} · 개정 {contract.revision}</strong>
+            <span>금 {formatNumber(contract.terms.goldDelta)} · 군량 {formatNumber(contract.terms.foodDelta)} · {contract.terms.durationMonths}개월{contract.terms.cedeCityId === undefined ? "" : ` · 할양 ${state.cities[contract.terms.cedeCityId]?.name}`}</span>
+          </div>
+          <div className="support-contract-actions">
+            {canRespond ? <>
+              <button type="button" className="secondary-button small" disabled={disabled}
+                onClick={() => apply({ type: "respondDiplomaticContract", contractId: contract.contractId, response: "accept", expectedRevision: contract.revision })}>수락</button>
+              {evalResult.counterTerms !== undefined && contract.counterCount < 2 && <button type="button" className="quiet-button small" disabled={disabled}
+                onClick={() => apply({ type: "respondDiplomaticContract", contractId: contract.contractId, response: "counter", expectedRevision: contract.revision, ...(evalResult.counterTerms === undefined ? {} : { counterTerms: evalResult.counterTerms }) })}>역제안</button>}
+              <button type="button" className="quiet-button small" disabled={disabled}
+                onClick={() => apply({ type: "respondDiplomaticContract", contractId: contract.contractId, response: "reject", expectedRevision: contract.revision })}>거절</button>
+            </> : <button type="button" className="quiet-button small" disabled={disabled}
+              onClick={() => apply({ type: "respondDiplomaticContract", contractId: contract.contractId, response: "withdraw", expectedRevision: contract.revision })}>철회</button>}
+          </div>
+        </li>;
+      })}
+    </ul>}
+  </section>;
 }

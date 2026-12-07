@@ -190,6 +190,33 @@ export interface DiplomacyRelation {
 
 export type SupportContractStatus = "pending" | "accepted" | "fulfilled" | "rejected" | "expired" | "cancelled";
 
+export type DiplomaticContractKind = "truce" | "ultimatum";
+export type DiplomaticContractStatus = "pending" | "countered" | "accepted-executed" | "rejected" | "expired" | "withdrawn";
+
+export interface DiplomaticContractTerms {
+  /** Positive = proposer pays target; negative = proposer demands from target. */
+  readonly goldDelta: number;
+  readonly foodDelta: number;
+  readonly durationMonths: 3 | 6 | 12;
+  /** Optional adjacent non-capital city ceded by its current owner. */
+  readonly cedeCityId?: CityId;
+}
+
+export interface DiplomaticContract {
+  readonly contractId: string;
+  readonly kind: DiplomaticContractKind;
+  readonly proposerFactionId: FactionId;
+  readonly targetFactionId: FactionId;
+  readonly revision: number;
+  readonly counterCount: number;
+  readonly status: DiplomaticContractStatus;
+  readonly issuedAtMonth: number;
+  readonly expiresAtMonth: number;
+  readonly preexistingStatus: RelationStatus;
+  readonly terms: DiplomaticContractTerms;
+  readonly nonAggressionExpiresAtMonth?: number;
+}
+
 export type CooperationOperationStatus = "pending" | "accepted" | "fulfilled" | "rejected" | "expired" | "cancelled";
 
 export interface CooperationOperation {
@@ -678,6 +705,8 @@ export interface GameState {
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   /** Post-capture military morale transfer and civic morale separation; absent means historical capture morale reset. */
   readonly moraleTransferRulesVersion?: 1;
+  /** Contract-based truce, ultimatum, and territory ceding; absent means legacy probabilistic truce only. */
+  readonly diplomaticContractRulesVersion?: 1;
   readonly difficulty?: CampaignDifficulty;
   readonly scenarioId: ScenarioId;
   readonly year: number;
@@ -697,6 +726,7 @@ export interface GameState {
   readonly supportDebts?: readonly SupportDebt[];
   readonly cooperationOperations?: readonly CooperationOperation[];
   readonly coercionOffers?: readonly CoercionOffer[];
+  readonly diplomaticContracts?: readonly DiplomaticContract[];
   readonly annexationOffers?: readonly AnnexationOffer[];
   readonly antiHegemonyInvitations?: readonly AntiHegemonyInvitation[];
   readonly antiHegemonyCoalitions?: readonly AntiHegemonyCoalition[];
@@ -773,6 +803,8 @@ export type GameCommand =
   | { readonly type: "cancelCooperation"; readonly operationId: string }
   | { readonly type: "requestCoercion"; readonly offerId: string; readonly targetFactionId: FactionId }
   | { readonly type: "respondCoercion"; readonly offerId: string; readonly response: "accept" | "reject" }
+  | { readonly type: "proposeDiplomaticContract"; readonly contractId: string; readonly targetFactionId: FactionId; readonly kind: DiplomaticContractKind; readonly terms: DiplomaticContractTerms }
+  | { readonly type: "respondDiplomaticContract"; readonly contractId: string; readonly response: "accept" | "reject" | "counter" | "withdraw"; readonly expectedRevision?: number; readonly counterTerms?: DiplomaticContractTerms }
   | { readonly type: "requestAnnexation"; readonly offerId: string; readonly targetFactionId: FactionId }
   | { readonly type: "respondAnnexation"; readonly offerId: string; readonly response: "accept" | "reject" }
   | { readonly type: "inviteAntiHegemony"; readonly invitationId: string; readonly inviteeFactionId: FactionId; readonly targetFactionId: FactionId }
@@ -824,6 +856,8 @@ export type FactionActionCommand =
   | { readonly type: "cancelCooperation"; readonly operationId: string }
   | { readonly type: "requestCoercion"; readonly offerId: string; readonly targetFactionId: FactionId }
   | { readonly type: "respondCoercion"; readonly offerId: string; readonly response: "accept" | "reject" }
+  | { readonly type: "proposeDiplomaticContract"; readonly contractId: string; readonly targetFactionId: FactionId; readonly kind: DiplomaticContractKind; readonly terms: DiplomaticContractTerms }
+  | { readonly type: "respondDiplomaticContract"; readonly contractId: string; readonly response: "accept" | "reject" | "counter" | "withdraw"; readonly expectedRevision?: number; readonly counterTerms?: DiplomaticContractTerms }
   | { readonly type: "requestAnnexation"; readonly offerId: string; readonly targetFactionId: FactionId }
   | { readonly type: "respondAnnexation"; readonly offerId: string; readonly response: "accept" | "reject" }
   | { readonly type: "inviteAntiHegemony"; readonly invitationId: string; readonly inviteeFactionId: FactionId; readonly targetFactionId: FactionId }
@@ -917,7 +951,10 @@ export type DomainError =
   | { readonly code: "annexation-offer-unavailable"; readonly reason: "phase" | "faction" | "power" | "isolation" | "safety" | "offer-id" | "active-offer" | "cooldown" | "diplomacy-action" | "rules" | "response-expired" | "references" }
   | { readonly code: "annexation-offer-state"; readonly offerId: string; readonly status: AnnexationOfferStatus }
   | { readonly code: "anti-hegemony-contract-unavailable"; readonly reason: "rules" | "phase" | "faction" | "target" | "threat" | "distance" | "relationship" | "diplomacy-action" | "active-coalition" | "active-invitation" | "cooldown" | "invitation-id" | "response-expired" | "coalition" | "membership" | "renewal" }
-  | { readonly code: "anti-hegemony-contract-state"; readonly contractId: string; readonly status: AntiHegemonyInvitationStatus | AntiHegemonyRenewalStatus };
+  | { readonly code: "anti-hegemony-contract-state"; readonly contractId: string; readonly status: AntiHegemonyInvitationStatus | AntiHegemonyRenewalStatus }
+  | { readonly code: "diplomatic-contract-unavailable"; readonly reason: string }
+  | { readonly code: "diplomatic-contract-not-found"; readonly contractId: string }
+  | { readonly code: "diplomatic-contract-stale-revision"; readonly contractId: string; readonly expectedRevision: number; readonly currentRevision: number };
 
 
 export type DomainEvent =
@@ -953,6 +990,8 @@ export type DomainEvent =
   | { readonly type: "coercionRejected"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId }
   | { readonly type: "coercionExpired"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly phase: "offer" | "agreement" }
   | { readonly type: "coercionCancelled"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly reason: "faction-eliminated" | "alliance-formed" }
+  | { readonly type: "diplomaticContractProposed"; readonly contractId: string; readonly kind: DiplomaticContractKind; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly revision: number; readonly terms: DiplomaticContractTerms; readonly expiresAtMonth: number }
+  | { readonly type: "diplomaticContractResolved"; readonly contractId: string; readonly kind: DiplomaticContractKind; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly status: Exclude<DiplomaticContractStatus, "pending">; readonly revision: number; readonly terms: DiplomaticContractTerms }
   | { readonly type: "annexationOffered"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId; readonly powerRatio: number; readonly responseDueMonth: number }
   | { readonly type: "annexationRejected"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId }
   | { readonly type: "annexationExpired"; readonly offerId: string; readonly proposerFactionId: FactionId; readonly targetFactionId: FactionId }
