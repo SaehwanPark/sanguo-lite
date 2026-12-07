@@ -4,7 +4,8 @@
     {
       "placement": "guandu-realm-200.json",
       "map": "han-map-v1.json",
-      "generals": "han-generals-v1.json",
+      "generals": "han-generals-v2.json",
+      "legacyGenerals": "han-generals-v1.json",
       "battlefields": "battlefields-v1.json",
       "battlefieldGeopolitics": "battlefields-v2.json",
       "battlefieldCrossing": "battlefields-v3.json",
@@ -18,7 +19,8 @@
     {
       "placement": "coalition-realm-190.json",
       "map": "han-map-v1.json",
-      "generals": "han-generals-v1.json",
+      "generals": "han-generals-v2.json",
+      "legacyGenerals": "han-generals-v1.json",
       "battlefields": "battlefields-v1.json",
       "battlefieldGeopolitics": "battlefields-v2.json",
       "battlefieldCrossing": "battlefields-v3.json",
@@ -32,7 +34,8 @@
     {
       "placement": "red-cliffs-realm-208.json",
       "map": "han-map-v1.json",
-      "generals": "han-generals-v1.json",
+      "generals": "han-generals-v2.json",
+      "legacyGenerals": "han-generals-v1.json",
       "battlefields": "battlefields-v1.json",
       "battlefieldGeopolitics": "battlefields-v2.json",
       "battlefieldCrossing": "battlefields-v3.json",

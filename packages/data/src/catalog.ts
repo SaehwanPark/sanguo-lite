@@ -14,6 +14,7 @@ const indexSchema = z.object({
     placement: fileName,
     map: fileName,
     generals: fileName,
+    legacyGenerals: fileName.optional(),
     battlefields: fileName.optional(),
     battlefieldGeopolitics: fileName.optional(),
     battlefieldCrossing: fileName.optional(),
@@ -163,6 +164,9 @@ function buildWorld(
   sources: Readonly<Record<string, string>>,
   files: z.infer<typeof indexSchema>["worlds"][number],
 ): CampaignAsset {
+  const legacyAsset = files.legacyGenerals === undefined
+    ? undefined
+    : buildWorld(sources, { ...files, generals: files.legacyGenerals, legacyGenerals: undefined });
   const map = decode(sources, files.map, worldMap);
   const figures = decode(sources, files.generals, personnel);
   const start = decode(sources, files.placement, placement);
@@ -399,7 +403,7 @@ function buildWorld(
   return {
     scenario: scenarioWithPreferences,
     source: JSON.stringify(currentFiles),
-    previousRules: [
+    previousRules: legacyAsset === undefined ? [
       ...(files.cityActions === undefined ? [] : [{ scenario: baseScenario, source: JSON.stringify(legacyFiles) }]),
       ...(files.advisorStyles === undefined ? [] : [{ scenario: apScenario, source: JSON.stringify([...legacyFiles, ...apRules]) }]),
       ...(files.advisorCourt === undefined ? [] : [{ scenario: styledScenario, source: JSON.stringify(styledFiles) }]),
@@ -407,6 +411,9 @@ function buildWorld(
       ...(files.battlefieldCrossing === undefined ? [] : [{ scenario: geopoliticsScenario, source: JSON.stringify(geopoliticsFiles) }]),
       ...(files.battlefieldFortress === undefined ? [] : [{ scenario: crossingScenario, source: JSON.stringify(crossingFiles) }]),
       ...(files.diplomaticPreferences === undefined ? [] : [{ scenario, source: JSON.stringify(fortressFiles) }]),
+    ] : [
+      ...(legacyAsset.previousRules ?? []),
+      { scenario: legacyAsset.scenario, source: legacyAsset.source },
     ],
     world: true, description: start.description, epilogue: start.epilogue ?? null, map, roads: map.roads, briefings, capitals,
   };

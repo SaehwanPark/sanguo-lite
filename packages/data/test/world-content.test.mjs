@@ -10,7 +10,7 @@ import { summarizeDomainEvent, summarizeEventChoice } from "../../../dist/packag
 const worlds = [...(await readCampaignCatalog()).values()].filter(({ world }) => world);
 
 test("three campaigns provide 15 opening paths, 120+ eligible people each, and authored outcomes", async () => {
-  const { generals } = JSON.parse(await readFile(new URL("../campaigns/han-generals-v1.json", import.meta.url), "utf8"));
+  const { generals } = JSON.parse(await readFile(new URL("../campaigns/han-generals-v2.json", import.meta.url), "utf8"));
   assert.ok(new Set(generals.map(({ id }) => id)).size >= 200);
   assert.equal(worlds.length, 3);
   assert.equal(worlds.reduce((total, { briefings }) => total + briefings.length, 0), 15);

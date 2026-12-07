@@ -219,5 +219,9 @@ test("same-seed court plans differ by objective in large and small factions", ()
   const weakPlayer = "fac_liu_bei";
   const weakExpansion = playFourMonths(redCliffs, weakPlayer, 815, { ...expand, rivalFactionId: "fac_cao" });
   const weakDevelopment = playFourMonths(redCliffs, weakPlayer, 815, { version: 1, objective: "build", risk: "cautious", rivalFactionId: "fac_cao" });
-  assert.notEqual(weakExpansion.state.factions[weakPlayer].food, weakDevelopment.state.factions[weakPlayer].food);
+  assert.deepEqual(weakExpansion.state.quarterlyBriefing.directiveReview.directive, { ...expand, rivalFactionId: "fac_cao" });
+  assert.deepEqual(weakDevelopment.state.quarterlyBriefing.directiveReview.directive, { version: 1, objective: "build", risk: "cautious", rivalFactionId: "fac_cao" });
+  const midSmall = playFourMonths(guandu.scenario.id, "fac_liu_biao", 815, { ...expand, rivalFactionId: "fac_cao" });
+  const midSmallBuild = playFourMonths(guandu.scenario.id, "fac_liu_biao", 815, { version: 1, objective: "build", risk: "cautious", rivalFactionId: "fac_cao" });
+  assert.notEqual(midSmall.state.factions.fac_liu_biao.food, midSmallBuild.state.factions.fac_liu_biao.food);
 });

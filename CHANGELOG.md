@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 장수 277명 능력치(`han-generals-v2.json`)를 정사·연의 근거와 역할 앵커 기준으로 전수 재평가했다(여포 무력 100, 제갈량 지력 100·매력 92, 조운 무력 96, 방통 지력 97 등). 기존 `han-generals-v1.json`은 `previousRules`로 보존해 구 저장·리플레이 호환성을 유지한다.
+
 ## [1.51.5]
 
 - MCP 감사 실행기(`scripts/lib/mcp-audit-client.mjs`)에서 수동 `march` 명령 후 `formation.control === "pending"` 전투 단계가 열릴 때 `setBattleControl({ control: "automatic" })`로 자동 전투를 완료하도록 보완해 `intervene` 모드 MCP 감사를 구조 실패 없이 지원한다.

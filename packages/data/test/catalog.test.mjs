@@ -74,13 +74,18 @@ test("realm diplomacy preferences are scenario data and retain the exact pre-pre
     assert.ok(asset.scenario.factions.every(({ diplomaticPreferences }) =>
       diplomaticPreferences?.length >= 1 && diplomaticPreferences.length <= 2
       && new Set(diplomaticPreferences).size === diplomaticPreferences.length));
-    const prior = asset.previousRules.at(-1);
+    const prior = asset.previousRules.find(({ scenario }) =>
+      scenario.campaignRules.battlefieldArchetypes === "archetypes-v3"
+      && scenario.factions.every(({ diplomaticPreferences }) => diplomaticPreferences === undefined));
+    assert.ok(prior);
     assert.equal(prior.scenario.campaignRules.battlefieldArchetypes, "archetypes-v3");
     assert.ok(prior.scenario.factions.every(({ diplomaticPreferences }) => diplomaticPreferences === undefined));
   }
 
   const current = catalog.get("scen_guandu_realm_200");
-  const prior = current.previousRules.at(-1);
+  const prior = current.previousRules.find(({ scenario }) =>
+    scenario.campaignRules.battlefieldArchetypes === "archetypes-v3"
+    && scenario.factions.every(({ diplomaticPreferences }) => diplomaticPreferences === undefined));
   const browserReplay = await createBrowserSession(prior.scenario, prior.source, 4_201, "fac_cao");
   const manager = new GameSessionManager(await loadScenarioCatalog());
   const audit = manager.auditReplay(JSON.stringify(browserReplay.replay));
@@ -478,7 +483,7 @@ test("battlefields validation requires exactly one castle victory objective per 
   const index = JSON.parse(await readFile(new URL("index.json", campaignsDir), "utf8"));
   const fileNames = new Set(["guandu-local-map.json"]);
   for (const world of index.worlds) {
-    for (const key of ["placement", "map", "generals", "battlefields", "cityEvents", "diplomaticPreferences"]) {
+    for (const key of ["placement", "map", "generals", "legacyGenerals", "battlefields", "cityEvents", "diplomaticPreferences"]) {
       if (world[key]) fileNames.add(world[key]);
     }
   }

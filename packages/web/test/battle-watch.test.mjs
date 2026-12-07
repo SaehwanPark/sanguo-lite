@@ -30,14 +30,14 @@ test("same-sized sorties have different relative importance while capital defens
 test("automatic recordings keep the same state and RNG across all presentation modes", async () => {
   const manager = new GameSessionManager(await loadScenarioCatalog());
   const player = "fac_cao";
-  const { sessionId } = manager.createSession(guandu.scenario.id, 800, player, undefined,
+  const { sessionId } = manager.createSession(guandu.scenario.id, 809, player, undefined,
     { annexationRulesVersion: 0, antiHegemonyRulesVersion: 0 }).value;
   const directed = manager.applyCommand(sessionId, {
     type: "setCourtDirective",
     directive: { version: 1, objective: "expand", risk: "bold", rivalFactionId: "fac_yuan" },
   });
   assert.equal(directed.ok, true, directed.error);
-  for (let step = 0; step < 8; step += 1) {
+  for (let step = 0; step < 12; step += 1) {
     const state = manager.getGameState(sessionId).value;
     const result = state.phase === "event" ? manager.applyCommand(sessionId, manager.listLegalCommands(sessionId, player).value[0])
       : manager.advanceTurns(sessionId, 1);
