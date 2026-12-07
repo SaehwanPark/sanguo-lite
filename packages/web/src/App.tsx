@@ -19,7 +19,7 @@ import { SUPPORT_CONTRACT_CONFIG } from "../../core/src/support-contract-config.
 import { COOPERATION_CONFIG } from "../../core/src/cooperation-config.js";
 import { ANTI_HEGEMONY_CONFIG } from "../../core/src/anti-hegemony-config.js";
 import { relationBetween } from "../../core/src/relations.js";
-import { cityAdministrativeEfficiency, foodStorageCapacity } from "../../core/src/economy.js";
+import { cityAdministrativeEfficiency, cityCivicMorale, foodStorageCapacity } from "../../core/src/economy.js";
 import { MODELING_CONFIG } from "../../core/src/modeling-config.js";
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { CampaignDifficulty, City, CityAction, CityId, CitySpecialization, DiplomaticPreference, DomainEvent, FactionId, GameCommand, DomainError, GameState, General, GeneralId } from "../../core/src/model.js";
@@ -3058,7 +3058,7 @@ function CityInspector({ state, cityId, onSelectCity, recruits, onRecruit, first
                 <CommandTile command={{ type: "improveCityIrrigation", cityId: city.id }} label="치수" detail={agricultureRules
                   ? `치수 ${city.irrigation} → ${Math.min(100, city.irrigation + diminishingImprovementGain(city, city.irrigation, cityEfficiency))} · 수확 재해 완화 · 기대 군량 +${formatNumber(irrigationIncomeIncrease)}/월`
                   : `치수 ${city.irrigation} → ${Math.min(100, city.irrigation + diminishingImprovementGain(city, city.irrigation, cityEfficiency))} · 군량 수입 +${formatNumber(irrigationIncomeIncrease)}/월`} cost={`금 ${DEVELOPMENT_COST}${apCost("improveCityIrrigation")}`} unavailableReason={commandErrorLabel(validateCommand(state, { type: "improveCityIrrigation", cityId: city.id }))} apply={apply} />
-                {state.realmEconomyRulesVersion !== undefined && city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale && <CommandTile
+                {state.realmEconomyRulesVersion !== undefined && cityCivicMorale(city) < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale && <CommandTile
                   command={{ type: "stabilizeCity", cityId: city.id }} label="민심 안정"
                   detail={`민충성 ${city.morale} → ${Math.min(100, city.morale + MODELING_CONFIG.economy.occupation.stabilizationMoraleGain)}`}
                   cost={`금 ${MODELING_CONFIG.economy.occupation.stabilizationCost}${apCost("stabilizeCity")}`}

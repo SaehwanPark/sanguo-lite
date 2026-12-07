@@ -6,7 +6,7 @@ import { recaptureTarget } from "./recapture-memory.js";
 import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
 import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
-import { cityAdministrativeEfficiency } from "./economy.js";
+import { cityAdministrativeEfficiency, cityCivicMorale } from "./economy.js";
 import { projectedTradeIncomeChange } from "./trade.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { canAcceptSupport, canFulfillSupport, previewSupportRequest, supportDebtBetween,
@@ -1118,7 +1118,7 @@ function chooseAiCityAction(
   if (march !== undefined) return march;
 
   if (realm && (state.realmEconomyRulesVersion ?? 0) >= 1
-    && city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) {
+    && cityCivicMorale(city) < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) {
     const stabilization = legal.find((command) => command.type === "stabilizeCity" && command.cityId === cityId);
     if (stabilization !== undefined) return stabilization as Extract<FactionActionCommand, { type: "stabilizeCity" }>;
   }

@@ -95,6 +95,7 @@ export class GameSessionManager {
       readonly councilRulesVersion?: 0 | 1;
       readonly intrigueRulesVersion?: 0 | 1;
       readonly infiltrationRulesVersion?: 0 | 1;
+      readonly moraleTransferRulesVersion?: 0 | 1;
       readonly advisorOverride?: { readonly intellect: number; readonly style?: AdvisorStyle };
     } = {},
   ): ServiceResult<{ readonly sessionId: string; readonly state: GameState; readonly scenarioDigest: string; readonly advisorId?: GeneralId }> {
@@ -122,7 +123,7 @@ export class GameSessionManager {
       realm ? 1 : 0, realm ? 1 : 0, options.annexationRulesVersion ?? (realm ? 1 : 0),
       options.antiHegemonyRulesVersion ?? (realm ? 1 : 0), options.intelligenceRulesVersion ?? (realm ? 1 : 0),
       options.councilRulesVersion ?? (realm ? 1 : 0), options.intrigueRulesVersion ?? (realm ? 1 : 0),
-      options.infiltrationRulesVersion ?? (realm ? 1 : 0));
+      options.infiltrationRulesVersion ?? (realm ? 1 : 0), options.moraleTransferRulesVersion ?? (realm ? 1 : 0));
     const rng = createRng(seed);
     const sessionId = `session-${this.nextSessionNumber++}`;
     const replay: SessionReplay = {
@@ -154,6 +155,7 @@ export class GameSessionManager {
       ...(state.councilRulesVersion === 1 ? { councilRulesVersion: 1 as const } : {}),
       ...(state.intrigueRulesVersion === 1 ? { intrigueRulesVersion: 1 as const } : {}),
       ...(state.infiltrationRulesVersion === 1 ? { infiltrationRulesVersion: 1 as const } : {}),
+      ...(state.moraleTransferRulesVersion === 1 ? { moraleTransferRulesVersion: 1 as const } : {}),
       strategicDecisionsRulesVersion: 1,
       recaptureMemoryRulesVersion: 1,
       battlefieldRulesVersion: 3,
@@ -439,7 +441,8 @@ export class GameSessionManager {
       replay.supplyEconomyRulesVersion === 1, replay.realmEconomyRulesVersion ?? 0,
       replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0,
       replay.annexationRulesVersion ?? 0, replay.antiHegemonyRulesVersion ?? 0, replay.intelligenceRulesVersion ?? 0,
-      replay.councilRulesVersion ?? 0, replay.intrigueRulesVersion ?? 0, replay.infiltrationRulesVersion ?? 0);
+      replay.councilRulesVersion ?? 0, replay.intrigueRulesVersion ?? 0, replay.infiltrationRulesVersion ?? 0,
+      replay.moraleTransferRulesVersion ?? 0);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -712,6 +715,7 @@ const replaySchema = z.object({
   councilRulesVersion: z.literal(1).optional(),
   intrigueRulesVersion: z.literal(1).optional(),
   infiltrationRulesVersion: z.literal(1).optional(),
+  moraleTransferRulesVersion: z.literal(1).optional(),
   realmEconomyRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
   recaptureMemoryRulesVersion: z.literal(1).optional(),

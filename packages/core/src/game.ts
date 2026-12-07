@@ -39,7 +39,7 @@ import { advisorProfiles, type AdvisorProfile } from "./advisor-styles.js";
 import { battleMoraleLoss, cityActionError, cityImprovementGain, diminishingImprovementGain, mergeTraining,  resetCityActions, spendCityAction, trainingCost, trainingDamageMultiplier } from "./city-actions.js";
 import { analyzeEnvelopment, coordinateKey, crossingArchetypeActive, effectiveLanchesterTroops, findVictoryObjective, hexDistance, isTacticalOutpost, lanchesterAlpha, moraleCohesionMultiplier, reachableBattlePositions } from "./battle-map.js";
 import { drawCityEvent } from "./city-events.js";
-import { capturedCityMorale, cityAdministrativeEfficiency, monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction } from "./economy.js";
+import { capturedCityMorale, cityAdministrativeEfficiency, cityCivicMorale, monthlyIncomeForCity, settleMonthlyEconomy, suppliedCitiesForFaction, victoryTransferredMorale } from "./economy.js";
 import { computeTradeSettlement } from "./trade.js";
 import { adjustFactionReputation, applyQuarterlyReputationUpdates, factionReputation, identifyHegemon } from "./diplomacy.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
@@ -2831,12 +2831,18 @@ function finishRoutedBattle(
   let nextRng = rng;
 
   if (attackerWon) {
+    const moraleTransfer = state.moraleTransferRulesVersion === 1;
+    const nextCivicMorale = capturedCityMorale(state, targetCity);
+    const nextMorale = moraleTransfer
+      ? victoryTransferredMorale(battle, cause, sourceCity.morale)
+      : nextCivicMorale;
     cities[targetCity.id] = {
       ...targetCity,
       factionId: battle.attackerFactionId,
       troops: attacker.troops,
       ...(attacker.training === undefined ? {} : { training: attacker.training, actionPoints: 0, actionHistoryThisTurn: [] }),
-      morale: capturedCityMorale(state, targetCity),
+      morale: nextMorale,
+      ...(moraleTransfer ? { civicMorale: nextCivicMorale } : {}),
       delegationPolicy: null,
       ...(targetCity.governorGeneralId === undefined ? {} : { governorGeneralId: null }),
       actedThisTurn: true,
@@ -3006,9 +3012,16 @@ function finishFormationBattle(
 
   if (attackerWins) {
     const stationed = Math.min(attackers, MAX_CITY_TROOPS);
+    const moraleTransfer = state.moraleTransferRulesVersion === 1;
+    const nextCivicMorale = capturedCityMorale(state, target);
+    const nextMorale = moraleTransfer
+      ? victoryTransferredMorale(battle, cause, source.morale)
+      : nextCivicMorale;
     cities[targetId] = { ...target, factionId: attackerFactionId, troops: stationed,
       ...(source.training === undefined ? {} : { training: source.training, actionPoints: 0, actionHistoryThisTurn: [] }),
-      morale: capturedCityMorale(state, target), delegationPolicy: state.campaignRules.strategyBriefing !== undefined
+      morale: nextMorale,
+      ...(moraleTransfer ? { civicMorale: nextCivicMorale } : {}),
+      delegationPolicy: state.campaignRules.strategyBriefing !== undefined
         && attackerFactionId === state.playerFactionId && (state.campaignRules.advisorCourt === undefined || advisorActive(state))
         ? "balanced" : null,
       ...(target.governorGeneralId === undefined ? {} : { governorGeneralId: null }),
@@ -3374,9 +3387,9 @@ function greedyCityAction(
   const gamma = MODELING_CONFIG.economy.diminishingReturnsGamma;
   const occupation = MODELING_CONFIG.economy.occupation;
   if (policy === "stabilize" && state.campaignRules.strategy === "realm"
-    && (state.realmEconomyRulesVersion ?? 0) >= 1 && city.morale < occupation.stabilizationPriorityMorale
+    && (state.realmEconomyRulesVersion ?? 0) >= 1 && cityCivicMorale(city) < occupation.stabilizationPriorityMorale
     && faction.gold >= occupation.stabilizationCost) {
-    offer({ type: "stabilizeCity", cityId: city.id }, 185 + (occupation.stabilizationPriorityMorale - city.morale));
+    offer({ type: "stabilizeCity", cityId: city.id }, 185 + (occupation.stabilizationPriorityMorale - cityCivicMorale(city)));
   }
   if (faction.gold >= DEVELOPMENT_COST) {
     const investments = { commerce: "improveCityCommerce", irrigation: "improveCityIrrigation", development: "developCity" } as const;
@@ -3599,7 +3612,7 @@ function chooseDelegatedCommand(state: GameState, cityId: CityId, policy: Delega
   const balancedStatOrder = [...(["development", "commerce", "irrigation"] as const)]
     .sort((left, right) => city[left] - city[right]);
   const order: GameCommand["type"][] = policy === "economy"
-    ? city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale
+    ? cityCivicMorale(city) < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale
       ? ["stabilizeCity", "improveCityCommerce", "developCity", "improveCityIrrigation", "recruitTroops"]
       : ["improveCityCommerce", "developCity", "improveCityIrrigation", "recruitTroops"]
     : policy === "military"

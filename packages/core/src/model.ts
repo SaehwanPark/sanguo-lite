@@ -122,6 +122,8 @@ export interface City {
   readonly commerce: number;
   readonly irrigation: number;
   readonly morale: number;
+  /** Occupation civic stability (0..100). When present, administrative efficiency and stabilization use this instead of military morale. */
+  readonly civicMorale?: number;
   readonly troops: number;
   readonly isSupplied: boolean;
   readonly delegationPolicy: DelegationPolicy | null;
@@ -674,6 +676,8 @@ export interface GameState {
   readonly infiltrationRulesVersion?: 1;
   /** Realm-economy rules: 1 adds occupation, 2 agriculture, 3 trade, 4 city specialization; absent means historical behavior. */
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
+  /** Post-capture military morale transfer and civic morale separation; absent means historical capture morale reset. */
+  readonly moraleTransferRulesVersion?: 1;
   readonly difficulty?: CampaignDifficulty;
   readonly scenarioId: ScenarioId;
   readonly year: number;

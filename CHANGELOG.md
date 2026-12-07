@@ -4,6 +4,7 @@
 
 ## [Unreleased]
 
+- 승전 후 점령 도시의 군사 사기가 피점령 도시 사기를 상속해 급감하던 문제를 수정해(`moraleTransferRulesVersion: 1`), 생존 공격군의 병력 가중평균 사기와 제한된 승전 보너스를 이전하고 점령지 민심(`civicMorale`)을 행정 효율·안정화(`stabilizeCity`)에 분리 적용했다.
 - 장수 277명 능력치(`han-generals-v2.json`)를 정사·연의 근거와 역할 앵커 기준으로 전수 재평가했다(여포 무력 100, 제갈량 지력 100·매력 92, 조운 무력 96, 방통 지력 97 등). 기존 `han-generals-v1.json`은 `previousRules`로 보존해 구 저장·리플레이 호환성을 유지한다.
 
 ## [1.51.5]
