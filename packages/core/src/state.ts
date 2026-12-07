@@ -25,6 +25,7 @@ export function createInitialState(
   infiltrationRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
   moraleTransferRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
   initialAdvisorId?: GeneralId | null,
+  diplomaticContractRulesVersion: 0 | 1 = scenario.campaignRules.strategy === "realm" ? 1 : 0,
 ): GameState {
   const defaultFactionId = scenario.factions[0]?.id;
   const activeFactionId = playerFactionId ?? defaultFactionId;
@@ -71,6 +72,8 @@ export function createInitialState(
     ...(intrigueRulesVersion === 1 ? { intrigueRulesVersion: 1 as const, intrigueCooldowns: [] } : {}),
     ...(infiltrationRulesVersion === 1 ? { infiltrationRulesVersion: 1 as const, infiltrationOperations: [], infiltrationCooldowns: [] } : {}),
     ...(scenario.campaignRules.strategy === "realm" && moraleTransferRulesVersion === 1 ? { moraleTransferRulesVersion: 1 as const } : {}),
+    ...(scenario.campaignRules.strategy === "realm" && diplomaticContractRulesVersion === 1
+      ? { diplomaticContractRulesVersion: 1 as const, diplomaticContracts: [] } : {}),
     ...(scenario.campaignRules.strategy === "realm" && realmEconomyRulesVersion !== 0 ? { realmEconomyRulesVersion } : {}),
     ...(supportsDifficulty ? { difficulty } : {}),
     year: scenario.startYear,

@@ -62,6 +62,7 @@ export interface ReplayDocument {
   readonly infiltrationRulesVersion?: 1;
   readonly realmEconomyRulesVersion?: 1 | 2 | 3 | 4;
   readonly moraleTransferRulesVersion?: 1;
+  readonly diplomaticContractRulesVersion?: 1;
   readonly strategicDecisionsRulesVersion?: 1;
   readonly recaptureMemoryRulesVersion?: 1;
   readonly battlefieldRulesVersion?: 1 | 2 | 3;

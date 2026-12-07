@@ -7,6 +7,7 @@ import { assessStrategyPolicies, factionDecisionProfile } from "./strategy.js";
 import { diminishingImprovementGain, trainingDamageMultiplier } from "./city-actions.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { cityAdministrativeEfficiency, cityCivicMorale } from "./economy.js";
+import { chooseAiDiplomaticContractResponse } from "./diplomatic-contracts.js";
 import { projectedTradeIncomeChange } from "./trade.js";
 import { evaluateFactionThreat, identifyHegemon } from "./diplomacy.js";
 import { canAcceptSupport, canFulfillSupport, previewSupportRequest, supportDebtBetween,
@@ -299,6 +300,15 @@ export function nextMonthCommand(
     if (antiHegemonyPriority !== null) {
       return {
         command: { type: "aiAction", factionId, command: antiHegemonyPriority },
+        progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
+          factionIndex, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
+      };
+    }
+    const diplomaticContractPriority = aiState.diplomaticContractRulesVersion === 1
+      ? chooseAiDiplomaticContractResponse(aiState, factionId) : null;
+    if (diplomaticContractPriority !== null) {
+      return {
+        command: { type: "aiAction", factionId, command: diplomaticContractPriority },
         progress: { ...progress, ...(state.campaignRules.advisorCourt === undefined ? {} : { advisorStage: 4 }),
           factionIndex, remainingCities, marched, battleCommands: 0, ...(realm ? { marches } : {}) },
       };

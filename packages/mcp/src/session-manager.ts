@@ -96,6 +96,7 @@ export class GameSessionManager {
       readonly intrigueRulesVersion?: 0 | 1;
       readonly infiltrationRulesVersion?: 0 | 1;
       readonly moraleTransferRulesVersion?: 0 | 1;
+      readonly diplomaticContractRulesVersion?: 0 | 1;
       readonly initialAdvisorId?: GeneralId | null;
       readonly advisorOverride?: { readonly intellect: number; readonly style?: AdvisorStyle };
     } = {},
@@ -125,7 +126,7 @@ export class GameSessionManager {
       options.antiHegemonyRulesVersion ?? (realm ? 1 : 0), options.intelligenceRulesVersion ?? (realm ? 1 : 0),
       options.councilRulesVersion ?? (realm ? 1 : 0), options.intrigueRulesVersion ?? (realm ? 1 : 0),
       options.infiltrationRulesVersion ?? (realm ? 1 : 0), options.moraleTransferRulesVersion ?? (realm ? 1 : 0),
-      options.initialAdvisorId);
+      options.initialAdvisorId, options.diplomaticContractRulesVersion ?? (realm ? 1 : 0));
     const rng = createRng(seed);
     const sessionId = `session-${this.nextSessionNumber++}`;
     const replay: SessionReplay = {
@@ -159,6 +160,7 @@ export class GameSessionManager {
       ...(state.intrigueRulesVersion === 1 ? { intrigueRulesVersion: 1 as const } : {}),
       ...(state.infiltrationRulesVersion === 1 ? { infiltrationRulesVersion: 1 as const } : {}),
       ...(state.moraleTransferRulesVersion === 1 ? { moraleTransferRulesVersion: 1 as const } : {}),
+      ...(state.diplomaticContractRulesVersion === 1 ? { diplomaticContractRulesVersion: 1 as const } : {}),
       strategicDecisionsRulesVersion: 1,
       recaptureMemoryRulesVersion: 1,
       battlefieldRulesVersion: 3,
@@ -445,7 +447,7 @@ export class GameSessionManager {
       replay.supportContractsRulesVersion ?? 0, replay.cooperationRulesVersion ?? 0, replay.coercionRulesVersion ?? 0,
       replay.annexationRulesVersion ?? 0, replay.antiHegemonyRulesVersion ?? 0, replay.intelligenceRulesVersion ?? 0,
       replay.councilRulesVersion ?? 0, replay.intrigueRulesVersion ?? 0, replay.infiltrationRulesVersion ?? 0,
-      replay.moraleTransferRulesVersion ?? 0, replay.initialAdvisorId);
+      replay.moraleTransferRulesVersion ?? 0, replay.initialAdvisorId, replay.diplomaticContractRulesVersion ?? 0);
     let rng = createRng(replay.seed);
     const initialMismatch = compareSnapshot(replay.snapshots[0], { afterCommandCount: 0, state, rng });
     if (initialMismatch !== null) {
@@ -599,6 +601,30 @@ const factionActionCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cancelCooperation"), operationId: z.string().min(1).max(128) }),
   z.object({ type: z.literal("requestCoercion"), offerId: z.string().min(1).max(128), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("respondCoercion"), offerId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) }),
+  z.object({
+    type: z.literal("proposeDiplomaticContract"),
+    contractId: z.string().min(1).max(128),
+    targetFactionId: z.string().min(1),
+    kind: z.enum(["truce", "ultimatum"]),
+    terms: z.object({
+      goldDelta: z.number().int().min(-100_000).max(100_000),
+      foodDelta: z.number().int().min(-200_000).max(200_000),
+      durationMonths: z.union([z.literal(3), z.literal(6), z.literal(12)]),
+      cedeCityId: z.string().min(1).optional(),
+    }),
+  }),
+  z.object({
+    type: z.literal("respondDiplomaticContract"),
+    contractId: z.string().min(1).max(128),
+    response: z.enum(["accept", "reject", "counter", "withdraw"]),
+    expectedRevision: z.number().int().positive().optional(),
+    counterTerms: z.object({
+      goldDelta: z.number().int().min(-100_000).max(100_000),
+      foodDelta: z.number().int().min(-200_000).max(200_000),
+      durationMonths: z.union([z.literal(3), z.literal(6), z.literal(12)]),
+      cedeCityId: z.string().min(1).optional(),
+    }).optional(),
+  }),
   z.object({ type: z.literal("requestAnnexation"), offerId: z.string().min(1).max(128), targetFactionId: z.string().min(1) }),
   z.object({ type: z.literal("respondAnnexation"), offerId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) }),
   z.object({ type: z.literal("inviteAntiHegemony"), invitationId: z.string().min(1).max(128), inviteeFactionId: z.string().min(1), targetFactionId: z.string().min(1) }),
@@ -632,6 +658,26 @@ export const respondCooperationCommandSchema = z.object({ type: z.literal("respo
 export const cancelCooperationCommandSchema = z.object({ type: z.literal("cancelCooperation"), operationId: z.string().min(1).max(128) });
 export const requestCoercionCommandSchema = z.object({ type: z.literal("requestCoercion"), offerId: z.string().min(1).max(128), targetFactionId: z.string().min(1) });
 export const respondCoercionCommandSchema = z.object({ type: z.literal("respondCoercion"), offerId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
+const diplomaticContractTermsSchema = z.object({
+  goldDelta: z.number().int().min(-100_000).max(100_000),
+  foodDelta: z.number().int().min(-200_000).max(200_000),
+  durationMonths: z.union([z.literal(3), z.literal(6), z.literal(12)]),
+  cedeCityId: z.string().min(1).optional(),
+});
+export const proposeDiplomaticContractCommandSchema = z.object({
+  type: z.literal("proposeDiplomaticContract"),
+  contractId: z.string().min(1).max(128),
+  targetFactionId: z.string().min(1),
+  kind: z.enum(["truce", "ultimatum"]),
+  terms: diplomaticContractTermsSchema,
+});
+export const respondDiplomaticContractCommandSchema = z.object({
+  type: z.literal("respondDiplomaticContract"),
+  contractId: z.string().min(1).max(128),
+  response: z.enum(["accept", "reject", "counter", "withdraw"]),
+  expectedRevision: z.number().int().positive().optional(),
+  counterTerms: diplomaticContractTermsSchema.optional(),
+});
 export const requestAnnexationCommandSchema = z.object({ type: z.literal("requestAnnexation"), offerId: z.string().min(1).max(128), targetFactionId: z.string().min(1) });
 export const respondAnnexationCommandSchema = z.object({ type: z.literal("respondAnnexation"), offerId: z.string().min(1).max(128), response: z.enum(["accept", "reject"]) });
 export const inviteAntiHegemonyCommandSchema = z.object({ type: z.literal("inviteAntiHegemony"), invitationId: z.string().min(1).max(128), inviteeFactionId: z.string().min(1), targetFactionId: z.string().min(1) });
@@ -676,7 +722,7 @@ const replayCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("breakAlliance"), targetFactionId: z.string().min(1) }),
   requestSupportCommandSchema, respondSupportCommandSchema, fulfillSupportCommandSchema, cancelSupportCommandSchema,
   requestCooperationCommandSchema, respondCooperationCommandSchema, cancelCooperationCommandSchema,
-  requestCoercionCommandSchema, respondCoercionCommandSchema, requestAnnexationCommandSchema, respondAnnexationCommandSchema,
+  requestCoercionCommandSchema, respondCoercionCommandSchema, proposeDiplomaticContractCommandSchema, respondDiplomaticContractCommandSchema, requestAnnexationCommandSchema, respondAnnexationCommandSchema,
   inviteAntiHegemonyCommandSchema, respondAntiHegemonyInvitationCommandSchema, leaveAntiHegemonyCoalitionCommandSchema,
   proposeAntiHegemonyRenewalCommandSchema, respondAntiHegemonyRenewalCommandSchema,
   z.object({ type: z.literal("march"), sourceCityId: z.string().min(1), targetCityId: z.string().min(1), generalId: z.string().min(1), troops: z.number().int(), wings: z.array(z.object({ generalId: z.string().min(1), troops: z.number().int() })).max(2).optional(), reinforcements: z.array(z.object({ cityId: z.string().min(1), troops: z.number().int().positive() })).max(12).optional() }),
@@ -720,6 +766,7 @@ const replaySchema = z.object({
   intrigueRulesVersion: z.literal(1).optional(),
   infiltrationRulesVersion: z.literal(1).optional(),
   moraleTransferRulesVersion: z.literal(1).optional(),
+  diplomaticContractRulesVersion: z.literal(1).optional(),
   realmEconomyRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
   strategicDecisionsRulesVersion: z.literal(1).optional(),
   recaptureMemoryRulesVersion: z.literal(1).optional(),
