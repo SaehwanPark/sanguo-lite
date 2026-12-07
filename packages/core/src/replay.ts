@@ -7,6 +7,7 @@ import type {
   DomainEvent,
   GameCommand,
   GameState,
+  GeneralId,
   RngState,
   ScenarioId,
   FactionId,
@@ -39,6 +40,7 @@ export interface ReplayDocument {
   readonly scenarioDigest: string;
   readonly seed: number;
   readonly activeFactionId: FactionId;
+  readonly initialAdvisorId?: GeneralId | null;
   readonly difficulty?: CampaignDifficulty;
   readonly advisorOverride?: { readonly factionId: FactionId; readonly intellect: number; readonly style?: AdvisorStyle };
   readonly diplomacyRetryRulesVersion?: 1;

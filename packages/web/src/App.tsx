@@ -10,7 +10,7 @@ import { createBrowserCommandRun } from "./command-run.js";
 import { advisorActive } from "../../core/src/advisor-court.js";
 import { effectiveCitySpecialization } from "../../core/src/city-specialization.js";
 import { absoluteMonth } from "../../core/src/calendar.js";
-import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard } from "./AdvisorCourt.js";
+import { AdvisorCourt, AdvisorDecisionDialog, AdvisorDelegationCard, InitialAdvisorDialog } from "./AdvisorCourt.js";
 import { cityActionCost, cityActionError, cityActionPoints, diminishingImprovementGain, trainingCost, trainingGain } from "../../core/src/city-actions.js";
 import { recruitmentResourceCost } from "../../core/src/city-economy.js";
 import { diplomacyReasonTags } from "../../core/src/diplomacy.js";
@@ -501,6 +501,11 @@ export function App() {
   const [savedReplay, setSavedReplay] = useState<ReplayDocument | null>(null);
   const [completedReplay, setCompletedReplay] = useState<ReplayDocument | null>(null);
   const [confirmNewGame, setConfirmNewGame] = useState(false);
+  const [pendingInitialAdvisor, setPendingInitialAdvisor] = useState<{
+    readonly campaign: CampaignAsset;
+    readonly factionId: FactionId;
+    readonly seed: number;
+  } | null>(null);
   const [manualPlayerDefense, setManualPlayerDefense] = useState(false);
   const [notice, setNotice] = useState("도시를 선택해 다음 명령을 준비하세요.");
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "new" });
@@ -602,7 +607,12 @@ export function App() {
     dispatchScreen(play ? { type: "play", tab: "map" } : { type: "title" });
   };
 
-  const beginGame = async (campaign = choosing, factionId = selectedFactionId, nextSeed = seed) => {
+  const beginGame = async (
+    campaign = choosing,
+    factionId = selectedFactionId,
+    nextSeed = seed,
+    initialAdvisorId?: GeneralId | null,
+  ) => {
     if (isApplyingRef.current) return;
     retrySaveRef.current = null;
     recoverySessionRef.current = null;
@@ -616,7 +626,28 @@ export function App() {
         allowReplacement: true,
       } as const;
       const validSeed = Number.isFinite(nextSeed) ? Math.max(0, Math.min(0xffff_ffff, Math.floor(nextSeed))) : 809;
-      const candidate = await createBrowserSession(campaign.scenario, campaign.source, validSeed, factionId, persistence, difficulty);
+      const candidate = await createBrowserSession(
+        campaign.scenario,
+        campaign.source,
+        validSeed,
+        factionId,
+        persistence,
+        difficulty,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        initialAdvisorId,
+      );
       const finish = async (): Promise<BrowserGameSession | null> => {
         const save = await persistBrowserSession(candidate);
         if (save.status === "saved") {
@@ -1259,13 +1290,21 @@ export function App() {
     dispatchScreen({ type: "title" });
   };
 
+  const requestStartGame = (campaign = choosing, factionId = selectedFactionId, nextSeed = seed) => {
+    if (campaign.scenario.campaignRules.advisorCourt !== undefined) {
+      setPendingInitialAdvisor({ campaign, factionId, seed: nextSeed });
+      return;
+    }
+    void beginGame(campaign, factionId, nextSeed);
+  };
+
   const startNewGame = () => {
     if (isApplyingRef.current) return;
     if (session !== null) {
       newGameDialogReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setConfirmNewGame(true);
     } else {
-      void beginGame();
+      requestStartGame();
     }
   };
 
@@ -1315,6 +1354,10 @@ export function App() {
   const replaceCurrentGame = () => {
     setConfirmNewGame(false);
     newGameDialogReturnFocusRef.current = null;
+    if (choosing.scenario.campaignRules.advisorCourt !== undefined) {
+      setPendingInitialAdvisor({ campaign: choosing, factionId: selectedFactionId, seed });
+      return;
+    }
     void beginGame().then(() => {
       window.requestAnimationFrame(() => monthCloseButtonRef.current?.focus());
     });
@@ -1422,7 +1465,7 @@ export function App() {
     || (session === null && (saveStatus.kind === "recovery" || saveStatus.kind === "unavailable"));
   const isCampaignOutcomeOpen = pageMode === "game" && state?.phase === "ended";
 
-  const backgroundInactive = introductionOpen || advisorDecision != null || isEventDialogOpen || isSaveDialogOpen || confirmNewGame || isCampaignOutcomeOpen || activeBattleSummary !== null;
+  const backgroundInactive = introductionOpen || advisorDecision != null || isEventDialogOpen || isSaveDialogOpen || confirmNewGame || pendingInitialAdvisor !== null || isCampaignOutcomeOpen || activeBattleSummary !== null;
   const backgroundAccessibility = { inert: backgroundInactive, "aria-hidden": backgroundInactive ? "true" as const : undefined };
 
   useEffect(() => {
@@ -1465,6 +1508,20 @@ export function App() {
       onContinue={() => { if (session !== null) activate(session, liveCampaign, true); }}
       onSave={(slot, name, revision) => void writeManualSlot(slot, name, revision)}
       onLoad={(slot, revision) => void openManualSlot(slot, revision)} />
+      {pendingInitialAdvisor !== null && (
+        <InitialAdvisorDialog
+          scenario={pendingInitialAdvisor.campaign.scenario}
+          factionId={pendingInitialAdvisor.factionId}
+          onCancel={() => setPendingInitialAdvisor(null)}
+          onConfirm={(advisorId) => {
+            const pending = pendingInitialAdvisor;
+            setPendingInitialAdvisor(null);
+            void beginGame(pending.campaign, pending.factionId, pending.seed, advisorId).then(() => {
+              window.requestAnimationFrame(() => monthCloseButtonRef.current?.focus());
+            });
+          }}
+        />
+      )}
       {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
       {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onPreview={() => { audio.unlock(); audio.play("decision-request"); }} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
     </>;
@@ -1781,7 +1838,7 @@ export function App() {
           state={state}
           replay={session?.replay}
           newGameButtonRef={campaignNewGameButton}
-          isInactive={confirmNewGame || isSaveDialogOpen}
+          isInactive={confirmNewGame || isSaveDialogOpen || pendingInitialAdvisor !== null}
           replaySaved={completedReplay !== null && replay !== undefined && completedReplay.seed === replay.seed
             && completedReplay.activeFactionId === replay.activeFactionId && completedReplay.scenarioDigest === replay.scenarioDigest
             && completedReplay.commands.length === replay.commands.length}
@@ -1853,7 +1910,7 @@ export function App() {
             <p className="event-narrative" id="saved-recovery-description">{saveStatus.reason} 원본을 JSON으로 내려받거나, 새 게임을 선택해 현재 저장 슬롯을 교체할 수 있습니다.</p>
             <div className="replace-actions">
               <button type="button" className="quiet-button" onClick={downloadRecoveryCopy}>저장 원본 내려받기</button>
-              <button type="button" className="turn-button" onClick={() => void beginGame()}>새 게임 시작</button>
+              <button type="button" className="turn-button" onClick={() => requestStartGame()}>새 게임 시작</button>
             </div>
           </section>
         </div>
@@ -1865,10 +1922,24 @@ export function App() {
             <h2 id="storage-unavailable-title">저장된 진행을 확인하지 못했습니다</h2>
             <p className="event-narrative" id="storage-unavailable-description">{saveStatus.reason} 현재 진행을 덮어쓰지 않았습니다. 새 게임을 시작하면 저장 상태를 다시 확인합니다.</p>
             <div className="replace-actions">
-              <button type="button" className="turn-button" onClick={() => void beginGame()}>새 게임 시작</button>
+              <button type="button" className="turn-button" onClick={() => requestStartGame()}>새 게임 시작</button>
             </div>
           </section>
         </div>
+      )}
+      {pendingInitialAdvisor !== null && (
+        <InitialAdvisorDialog
+          scenario={pendingInitialAdvisor.campaign.scenario}
+          factionId={pendingInitialAdvisor.factionId}
+          onCancel={() => setPendingInitialAdvisor(null)}
+          onConfirm={(advisorId) => {
+            const pending = pendingInitialAdvisor;
+            setPendingInitialAdvisor(null);
+            void beginGame(pending.campaign, pending.factionId, pending.seed, advisorId).then(() => {
+              window.requestAnimationFrame(() => monthCloseButtonRef.current?.focus());
+            });
+          }}
+        />
       )}
       {helpOpen && <CampaignHelp onClose={() => setHelpOpen(false)} />}
       {presentationOpen && <PresentationOptions settings={settings} activeTrack={activeTrack} onPreview={() => { audio.unlock(); audio.play("decision-request"); }} onChange={changeSettings} onClose={() => setPresentationOpen(false)} />}
