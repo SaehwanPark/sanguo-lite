@@ -470,7 +470,12 @@ function nextCourtOrder(
         if (planned.type === "march") order = planned;
         major = requiresMarchApproval(state, selected);
         if (strategicDecisions && major && progress.defensePolicy === "player") {
-          alternative = courtTruce(state, legal, state.cities[selected.targetCityId]!.factionId)
+          const targetOwner = state.cities[selected.targetCityId]!.factionId;
+          const otherHostile = Object.values(state.factions).find((other) =>
+            other.id !== player && other.id !== targetOwner
+            && relationBetween(state.diplomacy, player, other.id) === "hostile"
+            && Object.values(state.cities).some((c) => c.factionId === other.id));
+          alternative = (otherHostile === undefined ? undefined : courtTruce(state, legal, otherHostile.id))
             ?? courtReinforcements(state, selected.sourceCityId, balanceConfig);
         }
         if (playerMarches + 1 < playerMarchLimit) {
@@ -586,7 +591,10 @@ function advisorDecisionOptions(
   };
 
   add(order);
-  add(alternative);
+  const marchTargetFactionId = order.type === "march" ? state.cities[order.targetCityId]?.factionId : undefined;
+  if (alternative !== undefined && !(order.type === "march" && alternative.type === "negotiate" && alternative.objective === "truce" && alternative.targetFactionId === marchTargetFactionId)) {
+    add(alternative);
+  }
 
   const support = chooseAiSupportRequest(state, factionId);
   if (support !== null) add(support as AdvisorDecisionOrder);

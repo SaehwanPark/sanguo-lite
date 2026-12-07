@@ -18,6 +18,7 @@ import { canAcceptAntiHegemonyInvitation, canProposeAntiHegemonyRenewal,
 export { annexationAcceptanceScore, previewAnnexationOffer } from "./annexation-contracts.js";
 export { coercionAcceptanceScore, estimatePublicFactionPower, previewCoercionOffer, publicFactionPowerRatio } from "./coercion-contracts.js";
 export { evaluateDiplomaticContract, previewDiplomaticContract } from "./diplomatic-contracts.js";
+export { assessDecisionRisks } from "./decision-risks.js";
 export { antiHegemonyAcceptanceScore, previewAntiHegemonyInvitation } from "./anti-hegemony-contracts.js";
 export { DIPLOMACY_COST, estimateDiplomacySuccessChance, previewNegotiation } from "./diplomacy-commands.js";
 export { INTRIGUE_CONFIG } from "./intrigue-config.js";
