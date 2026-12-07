@@ -1,6 +1,6 @@
 import { cityActionError, diminishingImprovementGain, mergeTraining, recruitMoraleCost, recruitTraining, spendCityAction, trainingCost, trainingGain } from "./city-actions.js";
 import { getAvailableOwnedCity, reject } from "./command-context.js";
-import { cityAdministrativeEfficiency, cityMoraleEfficiency } from "./economy.js";
+import { cityAdministrativeEfficiency, cityCivicMorale, cityMoraleEfficiency } from "./economy.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { CITY_GARRISON_CAP } from "./siege-concentration.js";
 import type { City, CityId, DomainError, DomainEvent, Faction, FactionId, GameCommand, GameState, RngState, StepGameResult } from "./model.js";
@@ -58,7 +58,7 @@ function cityEconomyError(state: GameState, city: City, faction: Faction, comman
   }
   if (command.type === "stabilizeCity") {
     if (state.campaignRules.strategy !== "realm" || (state.realmEconomyRulesVersion ?? 0) < 1
-      || city.morale >= MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) {
+      || cityCivicMorale(city) >= MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) {
       return { code: "city-stabilization-unavailable", cityId };
     }
     const required = MODELING_CONFIG.economy.occupation.stabilizationCost;
@@ -91,7 +91,7 @@ export function cityEconomyCommands(state: GameState, city: City, faction: Facti
     ...TROOP_RECRUITMENT_COUNTS.map((count) => ({ type: "recruitTroops" as const, cityId, count })),
   ];
   if (state.campaignRules.strategy === "realm" && (state.realmEconomyRulesVersion ?? 0) >= 1
-    && city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) {
+    && cityCivicMorale(city) < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) {
     candidates.push({ type: "stabilizeCity", cityId });
   }
   return candidates.filter((command) => cityActionError(city, command.type) === null
@@ -221,15 +221,20 @@ export function stabilizeCity(state: GameState, cityId: CityId, rng: RngState): 
   if (!context.ok) return context.result;
   const { city, faction } = context;
   const { stabilizationCost, stabilizationMoraleGain } = MODELING_CONFIG.economy.occupation;
-  const newMorale = Math.min(100, city.morale + stabilizationMoraleGain);
+  const previousMorale = cityCivicMorale(city);
+  const newMorale = Math.min(100, previousMorale + stabilizationMoraleGain);
+  const spent = spendCityAction(city, "stabilizeCity");
+  const updatedCity = city.civicMorale !== undefined
+    ? { ...spent, civicMorale: newMorale }
+    : { ...spent, morale: newMorale };
   return {
     ok: true,
     nextState: {
       ...state,
       factions: { ...state.factions, [faction.id]: { ...faction, gold: faction.gold - stabilizationCost } },
-      cities: { ...state.cities, [city.id]: { ...spendCityAction(city, "stabilizeCity"), morale: newMorale } },
+      cities: { ...state.cities, [city.id]: updatedCity },
     },
     nextRng: rng,
-    events: [{ type: "cityStabilized", cityId, factionId: faction.id, previousMorale: city.morale, newMorale, goldSpent: stabilizationCost }],
+    events: [{ type: "cityStabilized", cityId, factionId: faction.id, previousMorale, newMorale, goldSpent: stabilizationCost }],
   };
 }

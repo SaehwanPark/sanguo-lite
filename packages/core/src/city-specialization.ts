@@ -1,4 +1,5 @@
 import { absoluteMonth } from "./calendar.js";
+import { cityCivicMorale } from "./economy.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { computeTradeSettlement } from "./trade.js";
 import type { City, CitySpecialization, DomainEvent, GameState } from "./model.js";
@@ -34,7 +35,7 @@ function recommendWithTradeCities(
   city: City,
   tradingCities: ReadonlySet<string>,
 ): CitySpecialization {
-  if (city.morale < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) return "royalGovernance";
+  if (cityCivicMorale(city) < MODELING_CONFIG.economy.occupation.stabilizationPriorityMorale) return "royalGovernance";
   if (hasHostileNeighbor(state, city)) return "militaryFortress";
   if (tradingCities.has(city.id)) return "commercialTrade";
   return city.development >= city.commerce ? "farmingLogistics" : "commercialTrade";

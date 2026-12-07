@@ -1,6 +1,6 @@
 import { ADVISOR_BALANCE_CONFIG, type AdvisorBalanceConfig } from "./advisor-balance-config.js";
 import { applyMonthlyCitySpecializations } from "./city-specialization.js";
-import type { City, CityId, DomainEvent, FactionId, GameState } from "./model.js";
+import type { BattleState, BattleSummary, City, CityId, DomainEvent, FactionId, GameState } from "./model.js";
 import { MODELING_CONFIG } from "./modeling-config.js";
 import { nextUnitFloat, seededDecisionRng } from "./rng.js";
 import { cityCapitalDistance, factionSupplyDistances } from "./supply.js";
@@ -61,12 +61,18 @@ export function cityAdministrativeEfficiency(
   return efficiency * cityMoraleEfficiency(state, city);
 }
 
+/** Returns civic stability (0..100), falling back to city morale for legacy saves and uncaptured cities. */
+export function cityCivicMorale(city: City): number {
+  return city.civicMorale ?? city.morale;
+}
+
 /** Returns the settlement efficiency imposed by public order in a new realm economy. */
 export function cityMoraleEfficiency(state: GameState, city: City): number {
   if (state.campaignRules.strategy !== "realm" || (state.realmEconomyRulesVersion ?? 0) < 1) return 1;
   const { fullEfficiencyMorale, minAdministrativeEfficiency } = MODELING_CONFIG.economy.occupation;
-  if (city.morale >= fullEfficiencyMorale) return 1;
-  const moraleRatio = Math.max(0, city.morale) / fullEfficiencyMorale;
+  const civic = cityCivicMorale(city);
+  if (civic >= fullEfficiencyMorale) return 1;
+  const moraleRatio = Math.max(0, civic) / fullEfficiencyMorale;
   return minAdministrativeEfficiency + (1 - minAdministrativeEfficiency) * moraleRatio;
 }
 
@@ -94,13 +100,42 @@ function realizedHarvestRetention(state: GameState, city: City, seed: number): n
   return 1 - disasterFoodLossRate * (1 - irrigationDisasterMitigation(city));
 }
 
-/** Returns post-capture morale while keeping historical campaigns on their original loss rule. */
+/** Returns post-capture civic order while keeping historical campaigns on their original loss rule. */
 export function capturedCityMorale(state: GameState, city: City): number {
+  const civic = cityCivicMorale(city);
   if (state.campaignRules.strategy !== "realm" || (state.realmEconomyRulesVersion ?? 0) < 1) {
-    return Math.max(30, city.morale - 15);
+    return Math.max(30, civic - 15);
   }
   const { captureMoraleLoss, captureMoraleCeiling } = MODELING_CONFIG.economy.occupation;
-  return Math.max(0, Math.min(captureMoraleCeiling, city.morale - captureMoraleLoss));
+  return Math.max(0, Math.min(captureMoraleCeiling, civic - captureMoraleLoss));
+}
+
+/** Transfers surviving attackers' troop-weighted morale to a newly captured city with a bounded victory adjustment. */
+export function victoryTransferredMorale(
+  battle: BattleState,
+  cause: BattleSummary["cause"],
+  fallbackMorale: number,
+): number {
+  const surviving = Object.values(battle.units).filter(
+    (unit) => unit.factionId === battle.attackerFactionId && unit.troops > 0 && unit.morale > 0,
+  );
+  const survivingTroops = surviving.reduce((sum, unit) => sum + unit.troops, 0);
+  const weightedMorale = survivingTroops > 0
+    ? Math.round(surviving.reduce((sum, unit) => sum + unit.troops * unit.morale, 0) / survivingTroops)
+    : fallbackMorale;
+  if (cause === "empty" || battle.initialDefenderTroops <= 0) {
+    return Math.max(1, Math.min(100, weightedMorale));
+  }
+  const casualtyRate = battle.initialAttackerTroops > 0
+    ? Math.max(0, battle.initialAttackerTroops - survivingTroops) / battle.initialAttackerTroops
+    : 0;
+  const defenderRatio = battle.initialAttackerTroops > 0
+    ? Math.min(1, battle.initialDefenderTroops / (battle.initialAttackerTroops * 0.25))
+    : 0;
+  const rawBonus = casualtyRate <= 0.15 ? 8 : casualtyRate <= 0.30 ? 4 : casualtyRate <= 0.50 ? 0 : -5;
+  const fatigue = ((battle.carryoverMonths ?? 0) + (battle.expeditionExcessHops ?? 0)) * 2;
+  const adjustedBonus = rawBonus > 0 ? Math.max(0, Math.round(rawBonus * defenderRatio) - fatigue) : rawBonus;
+  return Math.max(1, Math.min(100, weightedMorale + adjustedBonus));
 }
 
 export function monthlyIncomeForCity(
